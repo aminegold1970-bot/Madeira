@@ -343,6 +343,10 @@ struct SettingsSplit<Results: View>: View {
     var active = true
     @ViewBuilder let results: () -> Results
     @AppStorage("madeiraSettingsPage") private var picked = SettingsPages.Page.appearance.key
+    /// The row just tapped: its highlight moves at once, and the page behind it (which can take
+    /// a moment to build) follows on the next turn of the run loop (Cameron, Wave 9: the
+    /// highlight felt laggy because it waited for the page).
+    @State private var tapped: String?
     @State private var memory = false
     @State private var free: Int64?
     @ObservedObject private var jitState = LibraryJITState.shared
@@ -387,11 +391,7 @@ struct SettingsSplit<Results: View>: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Settings").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                    Text(verbatim: "Madeira \(BuildStamp.text)").font(.footnote).foregroundStyle(.secondary)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                }
+                Text("Settings").font(.title.bold()).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 Button(action: library) {
                     Image(systemName: "square.grid.2x2").font(.title3).frame(width: 42, height: 42)
@@ -426,10 +426,18 @@ struct SettingsSplit<Results: View>: View {
                                         row(page)
                                     }
                                 }
-                                .background(LibrarySidebar.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(LibrarySidebar.card)
+                                // The picked row's highlight fills its row to the group's own corners
+                                // (Cameron, Wave 9: a smaller rounded highlight left the card's corners showing).
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                         }
                     }
+                    // The installed build, at the very bottom of the list (Cameron, Wave 9).
+                    Text(verbatim: "Madeira \(BuildStamp.text)").font(.footnote).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity).padding(.top, 6)
+                        .accessibilityLabel(Text(verbatim: "Madeira \(BuildStamp.text)"))
                 }
                 .padding(.bottom, 12)
             }
@@ -476,11 +484,14 @@ struct SettingsSplit<Results: View>: View {
     }
 
     private func row(_ page: SettingsPages.Page) -> some View {
-        let selected = !searching && page == current
+        let selected = !searching && page.key == (tapped ?? current.key)
         return Button {
-            search = ""
-            picked = page.key
-            LogStore.shared.log("[settings-split] page=\(page.key)")
+            var instant = Transaction(); instant.disablesAnimations = true
+            withTransaction(instant) { tapped = page.key }
+            DispatchQueue.main.async {
+                withTransaction(instant) { search = ""; picked = page.key; tapped = nil }
+                LogStore.shared.log("[settings-split] page=\(page.key)")
+            }
         } label: {
             HStack(spacing: 11) {
                 SettingsPageIcon(page: page, size: 28)
@@ -489,9 +500,9 @@ struct SettingsSplit<Results: View>: View {
                 if let value = summary(page) { Text(value).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             }
             .padding(.horizontal, 10).frame(minHeight: 44)
-            .background(selected ? LibrarySidebar.picked : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(selected ? LibrarySidebar.picked : .clear)
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(LibrarySidebar.blue, lineWidth: 3)
+                Rectangle().strokeBorder(LibrarySidebar.blue, lineWidth: 3)
                     .opacity(selected && pad.ring ? 1 : 0).allowsHitTesting(false)
             }
             .contentShape(Rectangle())

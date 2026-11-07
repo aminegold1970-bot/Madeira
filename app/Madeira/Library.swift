@@ -4026,6 +4026,9 @@ struct LibraryView: View {
             }
             .refreshable { await SteamGamesSection.refresh() }
             .id(shelf)
+            // A new store's page replaces the old one at once: no cross-fade, which looked like
+            // ghosting and felt slow (Cameron, Wave 9).
+            .transition(.identity)
             // The ringed cover stays on screen.
             .onReceive(MenuPad.shared.$focus) { id in
                 guard let id, !id.hasPrefix("side:") else { return }
@@ -4049,7 +4052,10 @@ struct LibraryView: View {
         }
         .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit))
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.refreshFlag() } }
-        .onAppear { GlassSkin.shared.start() }
+        .onAppear {
+            GlassSkin.shared.start()
+            if MenuPad.enabled { MenuPad.shared.claimControllerEvents() }
+        }
         // A game page closed (B on a controller closes it): that press is not the library's too.
         .onChange(of: selected == nil) { _, closed in if closed { MenuPad.shared.quietUntil = Date().addingTimeInterval(0.3) } }
     }
@@ -4070,7 +4076,11 @@ struct LibraryView: View {
         let focus = pad.focus ?? MenuPad.side(current)
         func pick(_ next: LibraryShelf, enter: Bool) {
             next.unfold()
-            if next != current { shelf = next.rawValue; pad.frames = [:] }
+            if next != current {
+                var instant = Transaction(); instant.disablesAnimations = true
+                withTransaction(instant) { shelf = next.rawValue }
+                pad.frames = [:]
+            }
             LogStore.shared.log("[menu-pad] store=\(next.rawValue)")
             // The ring goes to the store's row, and into its page once the page is laid out
             // (it stays on the row when the page has nothing to ring).
@@ -4253,6 +4263,9 @@ private struct LibrarySheets: ViewModifier {
                     // madeira-bcd: the page shows the entry as stored, with its recommended settings.
                     model.save(entry); browser = false; selected = model.entries.first { $0.id == entry.id } ?? entry
                 } }
+                // A sheet is its own hosting view: without this, iOS 18 lets the controller also move
+                // the system's own focus and press buttons on it, besides Madeira's commands.
+                .modifier(ClaimGamepadEvents())
             }
             .sheet(item: $selected) { entry in
                 // The details page stays up until the session's starting screen takes over (or an error needs the library's alert).
@@ -4264,6 +4277,10 @@ private struct LibrarySheets: ViewModifier {
                         if selected?.id == entry.id, model.startingJIT != entry.id { selected = nil }
                     }
                 })
+                // The game page: A is Play and B is back (LibraryDetail); the system's own focus must
+                // not also walk its rows and press them (Cameron, Wave 9: A on a game card "clicks
+                // through the options"). MenuPad also claims the window.
+                .modifier(ClaimGamepadEvents())
             }
             .onChange(of: model.current) { _, current in if current != nil { selected = nil } }
             .onChange(of: model.error) { _, error in if error != nil { selected = nil } }

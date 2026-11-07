@@ -223,7 +223,11 @@ struct LibrarySidebarFrame<Page: View>: View {
 
     private func pick(_ shelf: LibraryShelf) {
         shelf.unfold()
-        withAnimation(animation) { selection = shelf.rawValue; drawer = false }
+        // The highlight and the page change at once, unanimated (Cameron, Wave 9: an animated
+        // change waited on the new page and felt laggy); only the slid-out list slides away.
+        var instant = Transaction(); instant.disablesAnimations = true
+        withTransaction(instant) { selection = shelf.rawValue }
+        if drawer { withAnimation(animation) { drawer = false } }
     }
 
     /// The list with names: the sidebar sideways on an iPad, and the drawer ≡ opens.
