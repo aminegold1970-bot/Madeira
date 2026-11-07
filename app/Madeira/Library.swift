@@ -1771,6 +1771,11 @@ final class LibraryModel: ObservableObject {
         let canSwitch: Bool   // a Steam game on "Start with: The game"
     }
     @Published var steamNeeded: SteamNeededHint? { didSet { if steamNeeded != nil { preparing = nil } } }
+    /// The JIT pool ran out while the starting screen was up (JITPoolAuto): the start has
+    /// failed, so the starting screen says so in plain words at once and offers Close
+    /// Madeira, which keeps the game (NextLibraryGame) so the next app run starts it.
+    @Published var poolRestartNote: String?
+    private var poolRestartEntry: UUID?
     /// CS_DEBUGGED is set but no debugger is attached (JIT was enabled outside
     /// Madeira): the text of the alert that offers Madeira's own Enable JIT.
     @Published var jitNotice: String? { didSet { if jitNotice != nil { preparing = nil } } }
@@ -1833,7 +1838,7 @@ final class LibraryModel: ObservableObject {
     func begin(_ entry: LibraryEntry, remember: Bool = true, dock: DockGame? = nil) {
         wine_exit_status_reset()
         LogTrail.began(entry, dock: dock != nil)
-        JITPoolMeter.reset(); smallPoolNoted = false; poolAutoChecked = false; poolAutoTitle = nil
+        JITPoolMeter.reset(); smallPoolNoted = false; poolAutoChecked = false; poolAutoTitle = nil; poolRestartNote = nil; poolRestartEntry = nil
         quitRequested = false
  quitRequestedAt = nil; forceCloseOffered = false; dockGameEnded = false; dockGameEndedAt = nil; installsRestartReady = false
         LibraryController.shared.configure(enabled: enabled, ownsInput: false)
@@ -1914,9 +1919,16 @@ final class LibraryModel: ObservableObject {
         // The JIT pool ran out: a library game gets the bigger-pool lines for its next start.
         if !poolAutoChecked, JITPoolMeter.current.exhausted > 0 {
             poolAutoChecked = true
-            if let entry = activeEntry, entry.desktop != true, entries.contains(where: { $0.id == entry.id }),
-               JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title) {
-                poolAutoTitle = entry.title
+            if let entry = activeEntry, entry.desktop != true, entries.contains(where: { $0.id == entry.id }) {
+                let added = JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title)
+                // Still on the starting screen: the game's program or a DLL found no room, so
+                // the start has failed. Say so now with Close Madeira, instead of a screen that
+                // waits on (Steam's code 45 comes ~10 s later) and an alert only after the session.
+                if startingScreen, MadeiraConfig.flag("MADEIRA_JIT_POOL_NOTICE_NOW") {
+                    poolRestartEntry = entry.id
+                    poolRestartNote = JITPoolAuto.startMessage(entry.title, added: added)
+                    LogStore.shared.log("[jit-pool-auto] \(entry.title): the starting screen says so now and offers Close Madeira (\(added ? "lines added" : "no lines added"))")
+                } else if added { poolAutoTitle = entry.title }
             }
         }
         if wine_process_is_running() != 0 {
@@ -2021,6 +2033,14 @@ final class LibraryModel: ObservableObject {
     }
     /// Close Madeira on the starting screen of a finished session of one-time installs: the
     /// same exit as the Restart Madeira alert's Close Madeira (ContentView).
+    /// Close Madeira on the starting screen after the JIT pool ran out: the pool is set up
+    /// once per app run, so the game's new lines (or a bigger pool) need a fresh run, and
+    /// that run starts the game by itself (NextLibraryGame, as the Restart Madeira alert does).
+    func closeForPoolRestart() {
+        if let id = poolRestartEntry { NextLibraryGame.set(id) }
+        LogStore.shared.log("[jit-pool-auto] closed by the user for a restart; the next app run starts the game")
+        exit(0)
+    }
     func closeForInstallsRestart() {
         LogStore.shared.log("[session-once] closed by the user for a restart (one-time installs finished)")
         exit(0)
@@ -2103,7 +2123,7 @@ final class LibraryModel: ObservableObject {
         else if let title = poolAutoTitle { error = JITPoolAuto.message(title) }
         else if sawProcess, let hint = steamNeededHint() { steamNeeded = hint }
         else if sawProcess, let report = exitReport() { if !getHelpInstead(report, entry: activeEntry) { error = report } }
-        poolAutoTitle = nil
+        poolAutoTitle = nil; poolRestartNote = nil; poolRestartEntry = nil
         timer?.invalidate(); timer = nil
         saveCurrentProfile()
         controllerMode = nil
@@ -6469,10 +6489,13 @@ struct LibraryHUD: View {
                     .modifier(LaunchEntrance(visible: launchVisible, step: 0, rise: CGSize(width: 0, height: 26), scale: 0.84, still: curtained))
                 Text(entry.title).font(.title2.bold()).multilineTextAlignment(.center)
                     .modifier(LaunchEntrance(visible: launchVisible, step: 1, rise: CGSize(width: 0, height: 14), still: curtained))
-                if dockStart.failure == nil {
+                if dockStart.failure == nil && model.poolRestartNote == nil {
                     ProgressView().tint(.white).modifier(LaunchEntrance(visible: launchVisible, step: 2, still: curtained))
                 }
-                if let failure = dockStart.failure {
+                if let note = model.poolRestartNote {
+                    Text(JITPoolAuto.startHeadline).font(.headline)
+                    Text(note).font(.caption).multilineTextAlignment(.center).frame(maxWidth: 360)
+                } else if let failure = dockStart.failure {
                     Text("Madeira Dock stopped").font(.headline)
                     Text(failure).font(.caption).multilineTextAlignment(.center).frame(maxWidth: 360)
                     // The elapsed time stays on a stopped start too, as while it ran.
@@ -6516,6 +6539,9 @@ struct LibraryHUD: View {
                     }
                     if model.installsRestartReady {
                         launchGlyph(L("Close Madeira"), "arrow.clockwise.circle") { model.closeForInstallsRestart() }
+                    }
+                    if model.poolRestartNote != nil, !model.installsRestartReady {
+                        launchGlyph(L("Close Madeira"), "arrow.clockwise.circle") { model.closeForPoolRestart() }
                     }
                     launchGlyph(showLogs ? L("Hide live log") : L("Show live log"), "text.alignleft", on: showLogs) {
                         model.toggleLaunchLogs()
@@ -6572,6 +6598,9 @@ struct LibraryHUD: View {
                     if model.installsRestartReady {
                         launchGlyph(L("Close Madeira"), "arrow.clockwise.circle") { model.closeForInstallsRestart() }
                     }
+                    if model.poolRestartNote != nil, !model.installsRestartReady {
+                        launchGlyph(L("Close Madeira"), "arrow.clockwise.circle") { model.closeForPoolRestart() }
+                    }
                     launchGlyph(showLogs ? L("Hide live log") : L("Show live log"), "text.alignleft", on: showLogs) {
                         model.toggleLaunchLogs()
                     }
@@ -6604,7 +6633,12 @@ struct LibraryHUD: View {
     /// The landscape status: a small spinner and one line of what the start is doing,
     /// the one-time-install note and the elapsed time under it; or why the Dock stopped.
     @ViewBuilder private var launchWideStatus: some View {
-        if let failure = dockStart.failure {
+        if let note = model.poolRestartNote {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(JITPoolAuto.startHeadline).font(.headline)
+                Text(note).font(.subheadline).foregroundStyle(.white.opacity(0.75)).frame(maxWidth: 440, alignment: .leading)
+            }
+        } else if let failure = dockStart.failure {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Madeira Dock stopped").font(.headline)

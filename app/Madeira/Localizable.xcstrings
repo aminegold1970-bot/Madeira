@@ -38800,6 +38800,126 @@
           }
         }
       }
+    },
+    "Not enough memory": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht genug Speicher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay suficiente memoria"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메모리가 부족합니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memória insuficiente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно памяти"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存不足"
+          }
+        }
+      }
+    },
+    "%@ ran out of JIT memory, so Madeira gave it bigger memory settings. Tap Close Madeira (the round arrow below), then open Madeira again: %@ starts by itself.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ hatte nicht genug JIT-Speicher, darum hat Madeira dem Spiel größere Speichereinstellungen gegeben. Tippe auf „Madeira schließen“ (der runde Pfeil unten) und öffne Madeira erneut: %2$@ startet dann von selbst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ se quedó sin memoria JIT, así que Madeira le dio ajustes de memoria más grandes. Toca Cerrar Madeira (la flecha redonda de abajo) y vuelve a abrir Madeira: %2$@ se iniciará solo."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@의 JIT 메모리가 부족해서 Madeira가 더 큰 메모리 설정을 적용했습니다. 아래의 둥근 화살표(Madeira 닫기)를 누른 뒤 Madeira를 다시 여세요. %2$@이(가) 자동으로 시작됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ficou sem memória JIT, então o Madeira deu a ele configurações de memória maiores. Toque em Fechar o Madeira (a seta redonda abaixo) e abra o Madeira de novo: %2$@ inicia sozinho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ не хватило JIT-памяти, поэтому Madeira дала игре больше памяти в настройках. Нажмите «Закрыть Madeira» (круглая стрелка внизу) и откройте Madeira снова: %2$@ запустится сама."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 的 JIT 内存不足，Madeira 已为它设置了更大的内存。轻点“关闭 Madeira”（下方的圆形箭头），然后重新打开 Madeira：%2$@ 会自动启动。"
+          }
+        }
+      }
+    },
+    "%@ ran out of JIT memory. Tap Close Madeira (the round arrow below), then open Madeira again; that often gives more memory, and %@ starts by itself.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ hatte nicht genug JIT-Speicher. Tippe auf „Madeira schließen“ (der runde Pfeil unten) und öffne Madeira erneut; das gibt oft mehr Speicher, und %2$@ startet dann von selbst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ se quedó sin memoria JIT. Toca Cerrar Madeira (la flecha redonda de abajo) y vuelve a abrir Madeira; eso suele dar más memoria, y %2$@ se iniciará solo."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@의 JIT 메모리가 부족합니다. 아래의 둥근 화살표(Madeira 닫기)를 누른 뒤 Madeira를 다시 여세요. 그러면 메모리를 더 받는 경우가 많고, %2$@이(가) 자동으로 시작됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ficou sem memória JIT. Toque em Fechar o Madeira (a seta redonda abaixo) e abra o Madeira de novo; isso costuma dar mais memória, e %2$@ inicia sozinho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ не хватило JIT-памяти. Нажмите «Закрыть Madeira» (круглая стрелка внизу) и откройте Madeira снова: так памяти часто становится больше, и %2$@ запустится сама."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 的 JIT 内存不足。轻点“关闭 Madeira”（下方的圆形箭头），然后重新打开 Madeira；这样通常能获得更多内存，%2$@ 会自动启动。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
