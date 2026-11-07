@@ -368,6 +368,20 @@ assert(lockAction(locked: true, byUs: true, sinceReport: 3) == .unlock)      // 
 assert(lockAction(locked: true, byUs: true, sinceReport: 3, sinceMotion: 3) == .none)
 assert(lockAction(locked: true, byUs: true, over: false) == .none)           // locked pointers do not hover
 assert(lockAction(locked: true, byUs: false, shown: true) == .none)          // the user's own lock stays
+
+// iPadOS refused the lock: tell the player once per game, only while Madeira is in front.
+func refusedNotice(enabled: Bool = true, requested: Bool = true, locked: Bool = false, active: Bool = true,
+                   shown: Bool = false) -> Bool {
+    LockRefusedNotice.shouldShow(enabled: enabled, requested: requested, locked: locked, active: active,
+                                 shownThisGame: shown)
+}
+assert(refusedNotice())
+assert(!refusedNotice(enabled: false))                       // MADEIRA_POINTER_LOCK_NOTICE=0
+assert(!refusedNotice(requested: false))                     // nothing was asked for
+assert(!refusedNotice(locked: true))                         // iPadOS granted it
+assert(!refusedNotice(active: false))                        // Control Center or another app in front
+assert(!refusedNotice(shown: true))                          // once per game
+assert(LockRefusedNotice.settle > 0.25 && LockRefusedNotice.visibleFor >= 5)
 print("SWIFT-OK")
 '''
 
@@ -773,7 +787,8 @@ check('HardwareInput.swift in Sources */,' in pbx and 'path = HardwareInput.swif
 check('Winios/WiniosCursor.c in Sources */,' in pbx and 'path = "Winios/WiniosCursor.c";' in pbx,
       'WiniosCursor.c is built')
 switches = ('MADEIRA_HWINPUT', 'MADEIRA_INPUT_FOCUS', 'MADEIRA_DIRECT_CURSOR', 'MADEIRA_POINTER_ABSOLUTE',
-            'MADEIRA_POINTER_LOCK', 'MADEIRA_POINTER_AUTOLOCK', 'MADEIRA_MOUSE_ROUTING')
+            'MADEIRA_POINTER_LOCK', 'MADEIRA_POINTER_AUTOLOCK', 'MADEIRA_POINTER_LOCK_NOTICE',
+            'MADEIRA_MOUSE_ROUTING')
 for switch in switches:
     check(f'flag("{switch}", defaultOn: true)' in source, f'{switch} switch, default on')
 glue = source.split('// MARK: - Device glue', 1)[1]
@@ -858,6 +873,20 @@ check(re.search(r'm\.scroll\.valueChangedHandler = \{ \[weak self\] _, x, y in\s
                 r'let wheel = GCMouseWheel\.axes\(Double\(x\), Double\(y\)\)\s*'
                 r'self\?\.scrolled\(wheel\.dx, wheel\.dy\)', glue) is not None,
       'the GCMouse wheel goes through GCMouseWheel.axes')
+# iPadOS refusing the lock: checked once the request has settled, shown once per game.
+check('DispatchQueue.main.asyncAfter(deadline: .now() + LockRefusedNotice.settle) { settle() }' in glue
+      and 'HardwareInput.shared.systemLockSettled(requested: wanted,' in glue
+      and 'shownThisGame: lockRefusedShown' in glue,
+      'a refused pointer lock raises the once-per-game notice through LockRefusedNotice')
+check('HardwareInput.shared.dismissLockRefusedHint("the lock was granted")' in glue,
+      'a lock granted later hides the notice')
+check('HardwareInput.shared.gameSessionStarted()' in (app / 'ContentView.swift').read_text(),
+      'each library launch resets the once-per-game notice')
+check('if hw.lockRefusedHint && !model.startingScreen && !model.menu' in (app / 'Library.swift').read_text(),
+      'the game shows the notice (LibraryHUD)')
+strings = (app / 'Localizable.xcstrings').read_text()
+check('"Mouse leaving the game? In iPad Settings > Multitasking & Gestures, choose Full Screen Apps."' in strings,
+      'the notice is in the string catalog')
 docs = (root / 'docs/KEYBOARD_MOUSE.md').read_text()
 for name in switches + ('MADEIRA_NAV_KEYS_E0', 'sensMouse', 'padRightStickMouse', 'ignoreTouchesWithMouse',
                         'Ctrl+Alt+P'):

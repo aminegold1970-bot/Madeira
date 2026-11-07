@@ -503,6 +503,22 @@ enum SynthesizedTouch {
     }
 }
 
+/// iPadOS locks the pointer only for an app running in Full Screen Apps; in
+/// Windowed Apps or Stage Manager it refuses the request, the hidden iPad pointer
+/// wanders off the game's own arrow and reaches the screen edges, where iPadOS
+/// shows its status bar and Control Center. The player is told once per game,
+/// when a request has stood unanswered for `settle` seconds while the app is in
+/// front.
+enum LockRefusedNotice {
+    static let settle = 1.5
+    static let visibleFor = 10.0
+
+    static func shouldShow(enabled: Bool, requested: Bool, locked: Bool, active: Bool,
+                           shownThisGame: Bool) -> Bool {
+        enabled && requested && !locked && active && !shownThisGame
+    }
+}
+
 /// The drawn cursor of the desktop session follows relative motion, clamped
 /// the way the wineserver clamps its own cursor.
 enum DesktopCursor {
@@ -736,6 +752,8 @@ final class HardwareInput: ObservableObject {
     /// program that shows its cursor follows the pointer's position even while
     /// it reads raw or hooked mouse motion (see `MouseReader`).
     static let readerEnabled = enabled && flag("MADEIRA_POINTER_READER", defaultOn: true)
+    /// MADEIRA_POINTER_LOCK_NOTICE=0: no notice when iPadOS refuses the pointer lock (see `LockRefusedNotice`).
+    static let lockNoticeEnabled = lockEnabled && flag("MADEIRA_POINTER_LOCK_NOTICE", defaultOn: true)
 
     /// MADEIRA_MOUSE_ROUTING=0 restores the pre-PR desktop cursor routing,
     /// button callbacks, surface touches and key-window-only pointer lock.
@@ -808,6 +826,11 @@ final class HardwareInput: ObservableObject {
     /// iPhone: a mouse enumerated but nothing came out of it in 10 s. Raised
     /// once per session, dismissable, cleared the instant a delta lands.
     @Published private(set) var assistiveTouchHint = false
+    /// iPad: iPadOS refused the pointer lock (`LockRefusedNotice`). Raised once
+    /// per game, gone after a few seconds or as soon as the lock is granted.
+    @Published private(set) var lockRefusedHint = false
+    private var lockRefusedShown = false
+    private var lockRefusedGeneration = 0
 
     /// Which path is carrying the mouse. Pointer lock is correct for `.gcmouse`
     /// and fatal for `.uikit` (`prefersPointerLocked` is exactly the switch
@@ -1966,6 +1989,35 @@ final class HardwareInput: ObservableObject {
         log("assistive-touch hint dismissed")
     }
 
+    /// A new game starts: its own once-per-game notices may show again.
+    func gameSessionStarted() {
+        lockRefusedShown = false
+        lockRefusedHint = false
+    }
+
+    /// PointerLock: a request has stood for `LockRefusedNotice.settle` seconds.
+    func systemLockSettled(requested: Bool, locked: Bool, active: Bool) {
+        if locked { dismissLockRefusedHint("the lock was granted"); return }
+        guard !Self.isPhone else { return }   // iPhone has no lockable pointer (AssistiveTouch)
+        guard LockRefusedNotice.shouldShow(enabled: Self.lockNoticeEnabled, requested: requested, locked: locked,
+                                           active: active, shownThisGame: lockRefusedShown) else { return }
+        lockRefusedShown = true
+        lockRefusedHint = true
+        lockRefusedGeneration += 1
+        let generation = lockRefusedGeneration
+        log("pointer lock refused notice shown: iPadOS did not lock the pointer (it locks only in Full Screen Apps)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + LockRefusedNotice.visibleFor) { [weak self] in
+            guard let self, self.lockRefusedGeneration == generation else { return }
+            self.dismissLockRefusedHint("timed out")
+        }
+    }
+
+    func dismissLockRefusedHint(_ why: String = "dismissed") {
+        guard lockRefusedHint else { return }
+        lockRefusedHint = false
+        log("pointer lock refused notice hidden (\(why))")
+    }
+
     // MARK: - UIKit pointer: position (every path) and the indirect-pointer fallback
     //
     // Hover and pointer-drag positions drive the absolute route and pointer
@@ -2230,14 +2282,31 @@ enum PointerLock {
             if !observing {
                 observing = true
                 NotificationCenter.default.addObserver(forName: UIPointerLockState.didChangeNotification,
-                                                       object: nil, queue: .main) { _ in reportState("changed") }
+                                                       object: nil, queue: .main) { _ in
+                    reportState("changed")
+                    if (MetalBackedView.keyboardTarget?.window?.windowScene ?? lastScene)?.pointerLockState?.isLocked == true {
+                        HardwareInput.shared.dismissLockRefusedHint("the lock was granted")
+                    }
+                }
             }
             for root in controllers {
                 if request { install(on: root) }
                 root.setNeedsUpdateOfPrefersPointerLocked()
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { reportState("request") }
+            if request {
+                DispatchQueue.main.asyncAfter(deadline: .now() + LockRefusedNotice.settle) { settle() }
+            }
         }
+    }
+
+    /// The request has had time to take. Only the lock's own answer counts:
+    /// iPadOS grants or refuses it, and a refusal is what the notice is for.
+    private static func settle() {
+        guard let scene = MetalBackedView.keyboardTarget?.window?.windowScene ?? lastScene else { return }
+        HardwareInput.shared.systemLockSettled(requested: wanted,
+                                               locked: scene.pointerLockState?.isLocked == true,
+                                               active: scene.activationState == .foregroundActive)
     }
 
     private static func install(on root: UIViewController) {
@@ -2271,6 +2340,13 @@ enum PointerLock {
         guard line != lastReport else { return }
         lastReport = line
         fputs("[hwinput] system pointer lock (\(why)): \(line)\n", stderr)
+    }
+}
+
+extension LockRefusedNotice {
+    /// Shown on the game (LibraryHUD) and in the developer layout's pointer row.
+    static var text: String {
+        L("Mouse leaving the game? In iPad Settings > Multitasking & Gestures, choose Full Screen Apps.")
     }
 }
 
@@ -2703,7 +2779,8 @@ struct HardwareInputSettings: View {
     @ObservedObject private var input = InputSettings.shared
 
     var body: some View {
-        if HardwareInput.enabled && (hw.assistiveTouchHint || open && (hw.mouseConnected || pad.controllerConnected)) {
+        if HardwareInput.enabled && (hw.assistiveTouchHint || hw.lockRefusedHint
+                                     || open && (hw.mouseConnected || pad.controllerConnected)) {
             VStack(alignment: .leading, spacing: 4) {
                 if open && hw.mouseConnected {
                     HStack(spacing: 8) {
@@ -2726,6 +2803,12 @@ struct HardwareInputSettings: View {
                     }
                 }
                 if hw.assistiveTouchHint { hint }
+                if hw.lockRefusedHint {
+                    Text(LockRefusedNotice.text)
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 4)
