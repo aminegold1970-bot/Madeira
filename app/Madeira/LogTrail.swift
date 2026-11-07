@@ -307,6 +307,8 @@ enum LogTrail {
     /// that ends in a crash still has them at the next start ([last-run]).
     final class Session {
         var title: String?
+        /// (get-help) The game's Windows path: its own config, for Get Help's offer.
+        var windowsPath: String?
         var started = Date()
         var steps: [(String, Double)] = []
         var reason: String?
@@ -336,6 +338,7 @@ enum LogTrail {
             LogTrail.lock.lock()
             guard let title, began, backAt == nil else { LogTrail.lock.unlock(); return }
             var lines = ["game=\(title)", "started=\(LogTrail.clock(started))", "steps=\(stepsLine())"]
+            if let windowsPath { lines.append("path=\(windowsPath)") }
             if let background { lines.append("background=\(LogTrail.clock(background))") }
             if let lastError { lines.append("last-error=\(lastError)") }
             LogTrail.lock.unlock()
@@ -366,13 +369,17 @@ enum LogTrail {
         if let steps = fields["steps"], !steps.isEmpty { words += "; steps: \(steps)" }
         if let error = fields["last-error"] { words += "; last error: \(error)" }
         LogStore.shared.log(words, level: .error)
+        // (get-help) Not after the background: iOS ending it there, or a swipe, is no game problem.
+        if fields["background"] == nil, let game = fields["game"] {
+            GetHelpCenter.stopped(title: game, windowsPath: fields["path"], why: "Madeira closed while it ran")
+        }
     }
 
     /// Play in the library (ContentView.launchLibraryEntry): the clock starts.
     static func play(_ entry: LibraryEntry) {
         guard enabled else { return }
         lock.lock()
-        session.title = entry.title; session.started = Date(); session.steps = [("play", 0)]
+        session.title = entry.title; session.windowsPath = entry.windowsPath; session.started = Date(); session.steps = [("play", 0)]
         session.reason = nil; session.exitDetail = nil; session.lastError = nil; session.crash = nil
         session.dockResult = nil; session.inMenu = false; session.backAt = nil; session.background = nil
         session.warningsAtStart = warnings; session.began = false
@@ -393,7 +400,7 @@ enum LogTrail {
         // A start that did not come through Play (a Dock start, a shortcut's held game) starts the clock here.
         let fresh = session.title != entry.title || Date().timeIntervalSince(session.started) > 180
         if fresh {
-            session.title = entry.title; session.started = Date(); session.steps = []
+            session.title = entry.title; session.windowsPath = entry.windowsPath; session.started = Date(); session.steps = []
             session.reason = nil; session.exitDetail = nil; session.lastError = nil; session.crash = nil
             session.dockResult = nil; session.backAt = nil; session.background = nil
             session.warningsAtStart = warnings
@@ -466,6 +473,7 @@ enum LogTrail {
         let steps = session.stepsLine(), total = Date().timeIntervalSince(session.started)
         let newWarnings = warnings - session.warningsAtStart
         let shown = session.steps.first { $0.0.hasPrefix("game shown") || $0.0 == "Steam screen ended (game-window)" }
+        let windowsPath = session.windowsPath
         session.title = nil; session.inMenu = false
         lock.unlock()
         Session.clearMarker()
@@ -487,6 +495,12 @@ enum LogTrail {
         line += " | \(String(format: "%.0f", total)) s in all: \(steps)"
         if let error { line += " | last error: \(error)" }
         LogStore.shared.log(line, level: why == "it closed by itself" && code.hasPrefix("exit code 0") ? .info : .error)
+        // (get-help) The game stopped by itself: a Windows error, an exit code other than 0, or no
+        // window at all. Not when the player quit or stopped it (reason).
+        if reason == nil, code.hasPrefix("Windows error") || (code.hasPrefix("exit code ") && !code.hasPrefix("exit code 0"))
+            || why == "it stopped before its window showed" {
+            GetHelpCenter.stopped(title: title, windowsPath: windowsPath, why: "\(why); \(code)")
+        }
     }
 
     // MARK: Reading the log
