@@ -5392,7 +5392,7 @@ struct RuntimeMemorySyncSettings: View {
     var open: (SettingsSheet) -> Void = { _ in }
     /// Bumped when a Settings sheet closes, so the rows re-read madeira.cfg.
     var refresh = 0
-    /// The keys this section and Settings › Graphics own; All settings and the Settings
+    /// The keys this section and Settings › Display and Graphics own; All settings and the Settings
     /// search leave them out.
     static let featuredKeys: Set<String> = Set(["pool", "vram-mb", "swap-mb", "env.MADEIRA_SWAP_COVERAGE", "donor-pool-mb", "swap-wow64",
                                                 "inproc-sync", "env.MADEIRA_FASTSYNC", "eco"]).union(GraphicsSettings.featuredKeys)
@@ -5548,7 +5548,7 @@ struct LibraryPointerSettings: View {
     }
 }
 
-/// Settings › Graphics: the Direct3D 9, 11 and 12 routes and the Vulkan driver as plain
+/// Settings › Display and Graphics: the Direct3D 9, 11 and 12 routes and the Vulkan driver as plain
 /// controls for madeira.cfg d3d9, d3d11, d3d12 and vulkan (read at each session start by
 /// ContentView.swift and WineProcessBridge.m; docs/BUILDING.md 6b, 6c and 6d). Default
 /// removes the key. The rows show the global file only: a game's own config lines
