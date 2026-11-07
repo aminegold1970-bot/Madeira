@@ -2956,6 +2956,37 @@ struct LibraryBadges: View {
     }
 }
 
+/// The library's top row, right of Desktop: the installed Madeira (BuildStamp) and the free
+/// space on the drive games go to. Players asked for both on the front screen. Read when the
+/// library appears and every 30 s. env.MADEIRA_LIBRARY_INFO = 0 hides it.
+struct LibraryInfoLine: View {
+    @State private var free: Int64?
+    let ticks = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+    static let shown = MadeiraConfig.flag("MADEIRA_LIBRARY_INFO")
+    static func freeText(_ bytes: Int64?) -> String? {
+        guard let bytes, bytes >= 0 else { return nil }
+        return String(format: L("%@ free"), ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+    }
+    var body: some View {
+        if Self.shown {
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(verbatim: "Madeira \(BuildStamp.text)").lineLimit(1).minimumScaleFactor(0.7)
+                if let text = Self.freeText(free) { Text(text).lineLimit(1) }
+            }
+            .font(.caption2).foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            .onAppear { update() }.onReceive(ticks) { _ in update() }
+        }
+    }
+    private func update() {
+        let drive = LibraryModel.drive
+        DispatchQueue.global(qos: .utility).async {
+            let bytes = drive.freeSpace
+            DispatchQueue.main.async { free = bytes }
+        }
+    }
+}
+
 /// JIT and Memory+ at the top of Settings, each with a green check or a red cross (the
 /// developer interface's badges), and "Ready to play" beside them once both are there.
 /// Checked every 2 s.
@@ -3860,6 +3891,9 @@ struct LibraryView: View {
                     .accessibilityHint("Steam's gamepad interface in the Wine desktop")
             }
 #endif
+            // Which Madeira this is and the space left for games, at a glance (LibraryInfoLine).
+            Spacer(minLength: 8)
+            LibraryInfoLine()
         }
     }
     /// The zoomable page (LibraryGridPage.swift): the card layouts as one pinchable collection view, with the same sheets and rules as `library`.
