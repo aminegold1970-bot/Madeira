@@ -1167,6 +1167,59 @@ enum GameRecommendations {
         """,
         launchMode: "desktop", startServices: true)
 
+    /// [battle-net] Blizzard's Battle.net app (Battle.net Launcher.exe, which starts
+    /// Battle.net.exe), our list version 4 from the old builds (63 and 67, 2026-11-01):
+    /// home page at 60 FPS, and it starts StarCraft. Battle.net.exe is a 32-bit
+    /// Chromium, so none of the 64-bit Chromium lines (no Social Club pool layout, no
+    /// pool-low): spare window slots instead (WOW placeholders, 2 GB margin), the swap
+    /// file, small DXMT rings for its three programs, and Windows services first for
+    /// its Agent. Its web pages get one renderer, in-process GPU and V8 interpreted
+    /// (--jitless gave a blank page); YouTube is blocked (its videos on the store
+    /// page ran out of memory) and videos don't play by themselves. locationapi off:
+    /// the app hung waiting for it under Wine (Lutris's line). Switch it all off by
+    /// removing the lines in the app's own settings (Reset to Recommended brings them back).
+    static let battleNet = GameRecommendation(
+        id: "battle-net", title: "Battle.net", version: 4,
+        config: """
+        # Madeira's recommended settings for Battle.net.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        swap-mb = 4096
+        swap-min-mb = 1
+        pool-split = 1
+        env.MADEIRA_SWAP_COVERAGE = broad
+        env.MADEIRA_LOCK_ORPHAN = stamped
+        env.MADEIRA_TOUCH_MOUSE = 1
+        env.MADEIRA_WOW_MIN_FREE_GB = 2
+        env.MADEIRA_WOW_PLACEHOLDERS = 1
+        env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
+        env.WINEDLLOVERRIDES = locationapi=d
+        env.MADEIRA_CHILD_ARGS = Battle.net.exe --renderer-process-limit=1 --in-process-gpu --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND"
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        fastSync: true, display: "fit", launchMode: "desktop", startServices: true)
+
+    /// [battle-net] Battle.net's installer (Battle.net-Setup.exe): it installs the Agent
+    /// and its service, so the Wine desktop with Windows services first, and the
+    /// standard line.
+    static let battleNetSetup = GameRecommendation(
+        id: "battle-net-setup", title: "Battle.net installer", version: 1,
+        config: """
+        # Madeira's recommended settings for the Battle.net installer.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        launchMode: "desktop", startServices: true)
+
     /// ml2021: Valve's client in Big Picture (the library's Big Picture button;
     /// C:\big-picture.bat in the Wine desktop, LibraryEntry.bigPictureEntry). A
     /// 64-bit Chromium host like the publisher launcher's helper, so it takes that
@@ -1238,7 +1291,8 @@ enum GameRecommendations {
 
     static let all = [rdr2Steam, rdr2Other, gta5EnhancedSteam, gta5EnhancedOther, gta5LegacySteam, gta5LegacyOther, gta4Steam,
                       ghostOfTsushima, godOfWar, horizonZeroDawn, horizonForbiddenWest, ratchetClankRiftApart, crysisRemastered,
-                      crysis2Remastered, crysis3Remastered, rockstarLauncher, rockstarLauncherSetup, steamBigPicture,
+                      crysis2Remastered, crysis3Remastered, rockstarLauncher, rockstarLauncherSetup, battleNet, battleNetSetup,
+                      steamBigPicture,
                       darkSoulsRemastered, darkSoulsIII, falloutNewVegas, fallout3, blackOps1, blackOps2, borderlands2, standard]
         + steamTitles.map(\.list)
 
@@ -1361,6 +1415,11 @@ enum GameRecommendations {
             return rockstarLauncher
         case "rockstar-games-launcher.exe":
             return rockstarLauncherSetup
+        case "battle.net launcher.exe", "battle.net.exe":
+            // [battle-net] Blizzard's Battle.net app, wherever it was installed.
+            return battleNet
+        case "battle.net-setup.exe":
+            return battleNetSetup
         default:
             return steamTitles.first { $0.programs.contains(last) || (inSteam && $0.steamPrograms.contains(last)) }?.list
         }
