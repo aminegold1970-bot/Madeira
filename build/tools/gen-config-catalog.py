@@ -154,6 +154,11 @@ OVERLAY = {
                         "pool: reusable 3 seconds later, once no thread runs in them. Before, they stayed in use "
                         "until Madeira closed, and a game started after many such exits got 16 MB code buffers and "
                         "ran slowly. 0 keeps them in use, as before."},
+    "env.MADEIRA_JIT_SMALL_NOTICE": {"category": "Memory & JIT pool", "title": "Banner when the JIT pool came out smaller",
+                "kind": "bool", "default": "0",
+                "note": "Default off. 1: once a game is up, a banner says JIT memory is small this time whenever iPadOS "
+                        "gave the pool less than asked (nearly every start without pool-split, and most games are fine). "
+                        "A start that really runs out says Not enough memory either way."},
     "env.MADEIRA_JIT_POOL_NOTICE_NOW": {"category": "Memory & JIT pool", "title": "Say at once when a game ran out of JIT memory",
                 "kind": "bool", "default": "1",
                 "note": "Default on. When a library game's start runs out of JIT pool ([jit-pool] EXHAUSTED) while the "

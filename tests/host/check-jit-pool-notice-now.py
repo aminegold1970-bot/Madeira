@@ -69,5 +69,10 @@ check("the catalog lists the switch, on by default",
       re.search(r'key: "env\.MADEIRA_JIT_POOL_NOTICE_NOW", [^\n]*kind: \.bool, defaultValue: "1"', cat) is not None
       and '"env.MADEIRA_JIT_POOL_NOTICE_NOW"' in gen)
 
+check("the 'JIT memory is small' banner is off unless MADEIRA_JIT_SMALL_NOTICE = 1",
+      re.search(r"JITPoolMeter\.current\.shrunk,\s*\n\s*MadeiraConfig\.flag\(\"MADEIRA_JIT_SMALL_NOTICE\", fallback: false\) \{", poll) is not None
+      and re.search(r'key: "env\.MADEIRA_JIT_SMALL_NOTICE", [^\n]*kind: \.bool, defaultValue: "0"', cat) is not None
+      and '"env.MADEIRA_JIT_SMALL_NOTICE"' in gen)
+
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
