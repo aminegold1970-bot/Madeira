@@ -511,6 +511,11 @@ enum LogTrail {
             || why == "it stopped before its window showed" {
             GetHelpCenter.stopped(title: title, windowsPath: windowsPath, why: "\(why); \(code)")
         }
+        // (fix-check) A run since Get Help's Apply: ask whether the fix worked (GetHelpView.swift).
+        let stoppedByItself = reason == nil && (code.hasPrefix("Windows error") || (code.hasPrefix("exit code ") && !code.hasPrefix("exit code 0"))
+            || why == "it stopped before its window showed")
+        GetHelpCenter.gameFinished(windowsPath: windowsPath, started: Date().addingTimeInterval(-total), seconds: total,
+                                   ended: stoppedByItself ? "crash" : (reason != nil ? "quit" : "normal"))
         LogRuns.ended(why + ", " + code + (dock.map { ", Madeira Dock result \($0)" } ?? "") + (crash.map { ", Wine: \($0)" } ?? ""), seconds: total)
     }
 
