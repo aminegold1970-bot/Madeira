@@ -4546,6 +4546,7 @@ struct LibraryDetail: View {
             case .achievements: return "Achievements"
             case .library: return "Library details"
             case .iniFiles: return "Settings files"
+            case .mods: return "Mods"
             case .advanced: return "Advanced"
             }
         }
@@ -4567,6 +4568,7 @@ struct LibraryDetail: View {
             case .achievements: return "trophy"
             case .library: return "info.circle"
             case .iniFiles: return "doc.text"
+            case .mods: return "puzzlepiece.extension"
             case .advanced: return "wrench.and.screwdriver"
             }
         }
@@ -4578,6 +4580,8 @@ struct LibraryDetail: View {
         /// An Epic or EA game's store page (repair, version, cloud saves, uninstall): on the
         /// details page itself before the rebuild, a page like Steam's, GOG's and itch.io's now.
         case epic, ea
+        /// The game's mods (ModsView.swift), above Advanced.
+        case mods
     }
     @State private var path: [Page] = []
     /// The controller's ring on this page (Cameron, Wave 11: A on a row played the game and the
@@ -4699,7 +4703,7 @@ struct LibraryDetail: View {
             : (SteamOwnedLibrary.cloudEnabled ? [.steam, .cloud, .achievements] : [.steam, .achievements])
                 + (SteamOwnedLibrary.workshopEnabled && Self.showsWorkshop(entry.steamAppID) ? [.workshop] : [])
         let tuning: [Page] = launch ? [.display, .controls, .launch, .compatibility] : [.display, .controls, .compatibility]
-        let more: [Page] = entry.desktop == true ? [.advanced] : [.library, .iniFiles, .advanced]
+        let more: [Page] = entry.desktop == true ? [.advanced] : [.library, .iniFiles, .mods, .advanced]
         return [tuning, steam, more].filter { !$0.isEmpty }
     }
     /// Steam Workshop is offered unless Steam says the game has none
@@ -4741,6 +4745,7 @@ struct LibraryDetail: View {
             case .achievements: if let appID = entry.steamAppID { SteamAchievementsSection(appID: appID) }
             case .library: libraryPage
             case .iniFiles: GameIniFilesSection(windowsPath: entry.windowsPath, gameFolder: iniGameFolder)
+            case .mods: ModsPage(game: modGame)
             case .advanced: advancedPage
             case .epic:
                 if let appName = entry.epicAppName {
@@ -5009,6 +5014,21 @@ struct LibraryDetail: View {
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: LibraryModel.drive.appendingPathComponent(entry.relativePath).path, isDirectory: &isDirectory)
         return GameIniFiles.gameFolder(relativePath: entry.relativePath, isDirectory: exists && isDirectory.boolValue)
+    }
+
+    /// What Mods (ModsView.swift) works on: the game's folder, its program, drive_c (for
+    /// plugins.txt and Fallout.ini) and the game's own config (the BepInEx line).
+    private var modGame: ModGame {
+        let folder = iniGameFolder
+        let launch = entry.launchRelativePath
+        let program = !folder.isEmpty && launch.hasPrefix(folder + "/") ? String(launch.dropFirst(folder.count + 1)) : nil
+        let gameFolder = folder.isEmpty ? LibraryModel.drive : LibraryModel.drive.appendingPathComponent(folder, isDirectory: true)
+        let windowsPath = entry.windowsPath
+        return ModGame(id: entry.id.uuidString, gameFolder: gameFolder, drive: LibraryModel.drive, program: program,
+                       bethesda: BethesdaGame.detect(steamAppID: entry.steamAppID, program: program.map { ($0 as NSString).lastPathComponent },
+                                                     gameFolder: gameFolder),
+                       readConfig: { GameProfile(windowsPath: windowsPath).text },
+                       writeConfig: { GameProfile(windowsPath: windowsPath).text = $0 })
     }
 
     @ViewBuilder private var advancedPage: some View {
