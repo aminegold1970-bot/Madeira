@@ -23,6 +23,12 @@ enum LibrarySidebar {
     static let picked = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0x30 / 255, green: 0x32 / 255, blue: 0x3a / 255, alpha: 1) : .tertiarySystemFill })
     static let line = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0x2c / 255, green: 0x2d / 255, blue: 0x33 / 255, alpha: 1) : .separator })
     static let blue = Color(red: 0x4a / 255, green: 0x8c / 255, blue: 0xff / 255)
+    static let green = Color(red: 0x34 / 255, green: 0xc7 / 255, blue: 0x59 / 255)
+    /// Search fields, the page's buttons and the status card.
+    static let chip = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0x2a / 255, green: 0x2b / 255, blue: 0x31 / 255, alpha: 1) : .tertiarySystemFill })
+    static let card = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0x22 / 255, green: 0x23 / 255, blue: 0x28 / 255, alpha: 1) : .systemBackground })
+    /// Settings laid out like the iPad's own Settings app: the list always on the left.
+    @MainActor static var padSettings: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 }
 
 /// One entry of the sidebar.
@@ -152,10 +158,14 @@ struct LibrarySidebarFrame<Page: View>: View {
     /// How many games Ready to play and Other games hold, for the list.
     let readyCount: Int
     let otherCount: Int
+    /// The library's search: its field is at the top of the list, and 🔍 on the rail opens it.
+    @Binding var search: String
     let desktop: () -> Void
     let settings: () -> Void
-    @ViewBuilder let page: (LibraryShelf, CGFloat) -> Page
+    /// The page for a shelf, its width, and whether the icon rail is showing (no names).
+    @ViewBuilder let page: (LibraryShelf, CGFloat, Bool) -> Page
     @State private var drawer = false
+    @FocusState private var searchFocused: Bool
     // The stores' sign-in and game counts redraw the list when they change.
     @ObservedObject private var steamGames = SteamGamesModel.shared
     @ObservedObject private var steam = SteamOwnedLibrary.shared
@@ -175,9 +185,10 @@ struct LibrarySidebarFrame<Page: View>: View {
                 Group { if names { list(closing: false) } else { rail(tall: geometry.size.height >= 480) } }
                     .frame(width: barWidth)
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .background(LibrarySidebar.bar.ignoresSafeArea(edges: [.bottom, .leading]))
-                    .overlay(alignment: .trailing) { LibrarySidebar.line.frame(width: 1).ignoresSafeArea(edges: .bottom) }
-                page(current, max(1, geometry.size.width - barWidth))
+                    // Top to bottom of the screen: no edge where the bar used to end.
+                    .background(LibrarySidebar.bar.ignoresSafeArea(edges: [.top, .bottom, .leading]))
+                    .overlay(alignment: .trailing) { LibrarySidebar.line.frame(width: 1).ignoresSafeArea(edges: [.top, .bottom]) }
+                page(current, max(1, geometry.size.width - barWidth), !names)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             // ≡ on the rail: the full list slides out over the page; a tap outside closes it.
@@ -190,12 +201,13 @@ struct LibrarySidebarFrame<Page: View>: View {
                         list(closing: true)
                             .frame(width: min(300, geometry.size.width - 56))
                             .frame(maxHeight: .infinity, alignment: .top)
-                            .background(LibrarySidebar.bar.ignoresSafeArea(edges: [.bottom, .leading]))
+                            .background(LibrarySidebar.bar.ignoresSafeArea(edges: [.top, .bottom, .leading]))
                             .transition(.move(edge: .leading))
                     }
                 }
             }
             .onChange(of: names) { _, wide in if wide { drawer = false } }
+            .onChange(of: drawer) { _, open in if !open { searchFocused = false } }
         }
         .background(LibrarySidebar.page.ignoresSafeArea())
         .onAppear { LogStore.shared.log("[library-sidebar] shelf=\(current.rawValue)") }
@@ -210,15 +222,20 @@ struct LibrarySidebarFrame<Page: View>: View {
     private func list(closing: Bool) -> some View {
         let note = LibraryShelfNote(ready: readyCount, others: otherCount)
         return VStack(alignment: .leading, spacing: 2) {
-            if closing {
-                Button { withAnimation(animation) { drawer = false } } label: {
-                    Image(systemName: "line.3.horizontal").font(.title3.weight(.semibold))
-                        .frame(width: 44, height: 44)
+            HStack(spacing: 4) {
+                if closing {
+                    Button { withAnimation(animation) { drawer = false } } label: {
+                        Image(systemName: "line.3.horizontal").font(.title3.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hide store names")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Hide store names")
-                .padding(.leading, 6)
+                LibrarySidebarTitle()
             }
+            .padding(.leading, closing ? 6 : 14).padding(.top, closing ? 0 : 10)
+            searchField
+                .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(LibraryShelf.available) { shelf in
@@ -238,7 +255,7 @@ struct LibrarySidebarFrame<Page: View>: View {
                         .accessibilityAddTraits(current == shelf ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 10).padding(.top, closing ? 0 : 12)
+                .padding(.horizontal, 10)
             }
             LibrarySidebar.line.frame(height: 1).padding(.horizontal, 10)
             VStack(alignment: .leading, spacing: 2) {
@@ -247,6 +264,24 @@ struct LibrarySidebarFrame<Page: View>: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
         }
+    }
+
+    /// Search, at the top of the list: it filters the page beside it as you type.
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(L("Search your library"), text: $search)
+                .focused($searchFocused)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+                // Over the page (the drawer), Search closes the list to show what was found.
+                .onSubmit { withAnimation(animation) { drawer = false } }
+            if !search.isEmpty {
+                Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 12).frame(minHeight: 38)
+        .background(LibrarySidebar.chip, in: Capsule())
     }
 
     private func bottomRow(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
@@ -269,6 +304,16 @@ struct LibrarySidebarFrame<Page: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Show store names")
+            // 🔍: the list slides out with its search field ready to type in.
+            Button {
+                withAnimation(animation) { drawer = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { searchFocused = true }
+            } label: {
+                Image(systemName: "magnifyingglass").font(.title3.weight(.semibold)).frame(width: 48, height: 44)
+                    .foregroundStyle(search.isEmpty ? Color.primary : LibrarySidebar.blue)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Search your library")
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 6) {
                     ForEach(LibraryShelf.available) { shelf in
@@ -300,6 +345,90 @@ struct LibrarySidebarFrame<Page: View>: View {
         .padding(.top, 6)
         .foregroundStyle(.primary)
     }
+}
+
+/// "Madeira" and its JIT bolt, at the top of the store list.
+struct LibrarySidebarTitle: View {
+    @ObservedObject private var jitState = LibraryJITState.shared
+    var body: some View {
+        let jit = jitState.enabled
+        HStack(spacing: 8) {
+            Text(LibraryHeaderAlignment.title).font(.title.bold()).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Image(systemName: jit ? "bolt.fill" : "bolt")
+                .font(.headline)
+                .foregroundStyle(jit ? LibrarySidebar.blue : Color.secondary)
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityLabel(jit ? L("JIT enabled") : L("JIT not enabled"))
+        }
+        .frame(minHeight: 44)
+    }
+}
+
+/// The top of the sidebar's page, which hides the navigation bar so the sidebar can run the
+/// full height: JIT and Memory+ when the list is folded to icons (iPad upright, iPhone),
+/// what is being searched for, and the library menu with + at the right.
+struct LibrarySidebarHeader<Options: View>: View {
+    @Binding var search: String
+    /// The icon rail is showing, so the list's title and search are out of sight.
+    let rail: Bool
+    @ViewBuilder let options: () -> Options
+    let add: () -> Void
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            if rail { LibraryStatusChips() }
+            if rail && !search.isEmpty {
+                // The search field is in the folded list: show what it holds, and clear it here.
+                Button { search = "" } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                        Text(verbatim: search).lineLimit(1)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .font(.footnote.weight(.semibold)).padding(.horizontal, 10).frame(height: 28)
+                    .background(LibrarySidebar.chip, in: Capsule())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Clear")
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 2) {
+                options()
+                    .labelStyle(.iconOnly).font(.title3).frame(width: 42, height: 42)
+                Button(action: add) { Label("Add executable", systemImage: "plus").labelStyle(.iconOnly).font(.title3) }
+                    .frame(width: 42, height: 42)
+            }
+            .padding(.horizontal, 4)
+            .background(LibrarySidebar.chip, in: Capsule())
+        }
+        .padding(.top, 4)
+    }
+}
+
+/// JIT and Memory+, green when on and grey when off; checked every 2 s, as Settings' status is.
+struct LibraryStatusChips: View {
+    @State private var jit = false
+    @State private var memory = false
+    let ticks = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    var body: some View {
+        HStack(spacing: 8) {
+            chip("JIT", jit, icon: "bolt.fill")
+            chip("Memory+", memory, icon: "circle.fill")
+        }
+        .onAppear { update() }.onReceive(ticks) { _ in update() }
+    }
+    private func chip(_ name: String, _ on: Bool, icon: String) -> some View {
+        let color = on ? LibrarySidebar.green : Color.secondary
+        return HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: icon == "circle.fill" ? 7 : 11, weight: .bold))
+            Text(verbatim: name)
+        }
+        .font(.footnote.weight(.semibold)).foregroundStyle(color)
+        .padding(.horizontal, 10).frame(height: 26)
+        .background(color.opacity(on ? 0.16 : 0.14), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: name)).accessibilityValue(on ? L("On") : L("Off"))
+    }
+    private func update() { jit = StikJITHelper.ready; memory = EntitlementStatus.check().increasedMemory }
 }
 
 /// A shelf's title above its games (Ready to play and Other games; a store's section has its own).

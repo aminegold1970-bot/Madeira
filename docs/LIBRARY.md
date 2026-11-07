@@ -52,7 +52,27 @@ Removing an entry never removes the game's files or saves.
   out over the page (tap outside it to close). The chosen entry is remembered.
   Group by is not offered (the sidebar groups by store); the layout, Sort by,
   search and pull to refresh work as below. On a controller, up and down
-  change the entry. The log notes `[library-sidebar] shelf=<entry>`.
+  change the entry. The sidebar runs the full height of the screen: on its page
+  the navigation bar is hidden, and the library menu and **+** sit at the top
+  right of the page. The list starts with **Madeira** (its bolt is blue while JIT
+  is on) and the search field, which filters the page as you type; on the icon
+  rail, the magnifier under **≡** slides the list out with the field ready, and
+  the page shows what is being searched for with a button to clear it. With the
+  rail, **JIT** and **Memory+** tags at the top of the page turn green when on
+  and grey when off. The Library and Settings switch at the bottom of the screen
+  is hidden with the sidebar: **Settings** at the bottom of the list (the gear
+  on the rail) opens Settings, and Settings goes back with its grid button
+  (**Library** in the navigation bar on an iPhone). The log notes
+  `[library-sidebar] shelf=<entry>`.
+- iPad Settings with the store sidebar is laid out like the iPad's own Settings
+  app, sideways and upright: on the left, **Settings** with the installed build
+  under it and the grid button back to the library, **Search settings**, a card
+  with **JIT** and **Memory+** (green when on), the free space for games and
+  **Enable JIT** while JIT is off, then every page in its group, each with a
+  coloured icon. The right side shows the chosen page, starting with a card of
+  its icon, title and a line on what it is for; while the search holds text it
+  shows the long page filtered. The chosen page is remembered. An iPhone keeps
+  the list of pages. The log notes `[settings-split] page=<page>`.
 - Layouts: cards, compact cards, list and compact list (one short row per
   game). Sort by last played, name, date added or folder size. Search by title.
 - Group by: **Platform** (the default) is the sections below. **Last played**

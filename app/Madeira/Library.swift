@@ -3506,9 +3506,13 @@ struct LibraryView: View {
             }
                 .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
                 .tabItem { Image(systemName: "square.grid.2x2.fill").accessibilityLabel("Library") }
+                // With the sidebar the Library and Settings switch goes: Settings is the gear at the
+                // bottom of the sidebar, and Settings has its own way back to the library.
+                .toolbar(sidebarShown ? .hidden : .automatic, for: .tabBar)
                 .tag(0)
             settingsTab
                 .tabItem { Image(systemName: "gearshape.fill").accessibilityLabel("Settings") }
+                .toolbar(sidebarShown ? .hidden : .automatic, for: .tabBar)
                 .tag(1)
         }
         // The system search field (Liquid Glass on iOS 26) in the title's place, left
@@ -3527,6 +3531,10 @@ struct LibraryView: View {
             LibraryLargeTitle()
             if tab == 0 { libraryToolbar } else { settingsToolbar }
         }
+        // The store sidebar runs the full height of the screen, so on its page the title,
+        // search and buttons move beside it (LibrarySidebarHeader) and the bar is hidden.
+        // iPad Settings with the sidebar (SettingsSplit) draws its own title, search and status too.
+        .toolbar(sidebarShown && (tab == 0 || (LibrarySidebar.padSettings && SettingsPages.enabled)) ? .hidden : .automatic, for: .navigationBar)
         // On the tab view, not inside one tab's page: an alert attached to the Library
         // page cannot present while Settings is showing, so an error raised there (its
         // Enable JIT, for one) waited until the Library tab came back.
@@ -3560,7 +3568,11 @@ struct LibraryView: View {
         }
     }
     @ToolbarContentBuilder private var libraryToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .topBarTrailing) { libraryOptions }
+        ToolbarItem(placement: .topBarTrailing) { Button { browser = true } label: { Label("Add executable", systemImage: "plus") } }
+    }
+    /// The library's layout, Group by and Sort by menu: in the bar, or beside the store sidebar.
+    private var libraryOptions: some View {
             Menu {
                 if zoomableGrid {
                     // The new grid is sized by pinching, so the layout menu has no card sizes: one "Cards" entry
@@ -3600,10 +3612,14 @@ struct LibraryView: View {
                     Label("Folder size", systemImage: "internaldrive").tag("size")
                 }
             } label: { Label("Library options", systemImage: "line.3.horizontal.decrease") }
-        }
-        ToolbarItem(placement: .topBarTrailing) { Button { browser = true } label: { Label("Add executable", systemImage: "plus") } }
     }
     @ToolbarContentBuilder private var settingsToolbar: some ToolbarContent {
+        // The tab switch is hidden with the sidebar: the way back to the library (iPhone).
+        if sidebarShown {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { switchTab(to: 0) } label: { Label(L("Library"), systemImage: "square.grid.2x2") }
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Button(action: enableJIT) {
                 HStack(spacing: 6) {
@@ -3628,7 +3644,11 @@ struct LibraryView: View {
     /// The Settings tab: its pages (SettingsPages.swift), or, while the search field holds
     /// text or with env.MADEIRA_SETTINGS_PAGES = 0, the one long page below.
     @ViewBuilder private var settingsTab: some View {
-        if SettingsPages.enabled, settingsSearch.trimmingCharacters(in: .whitespaces).isEmpty {
+        if sidebarShown, SettingsPages.enabled, LibrarySidebar.padSettings {
+            // iPad: laid out like the iPad's Settings app, the list always on the left (SettingsPages.swift).
+            SettingsSplit(search: $settingsSearch, startDock: startDock,
+                          enableJIT: enableJIT, library: { switchTab(to: 0) }) { settings }
+        } else if SettingsPages.enabled, settingsSearch.trimmingCharacters(in: .whitespaces).isEmpty {
             SettingsPagesList(startDock: startDock)
         } else {
             settings
@@ -3867,10 +3887,14 @@ struct LibraryView: View {
         LibrarySidebarFrame(selection: $shelf,
                             readyCount: LibraryReadyGame.all(search: "").count,
                             otherCount: LibraryReadyGame.added().count,
+                            search: $search,
                             desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry },
-                            settings: { switchTab(to: 1) }) { shelf, width in
+                            settings: { switchTab(to: 1) }) { shelf, width, rail in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    // The bar's buttons beside the full-height sidebar (its title and search are in the list),
+                    // and JIT and Memory+ when the list is folded to icons.
+                    LibrarySidebarHeader(search: $search, rail: rail, options: { libraryOptions }, add: { browser = true })
                     switch shelf {
                     case .ready:
                         LibraryReadyGames(search: search, width: width, open: { selected = $0 })
