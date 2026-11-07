@@ -37,8 +37,9 @@ Removing an entry never removes the game's files or saves.
 
 ## Library screen
 
-- Store sidebar (the default; `env.MADEIRA_LIBRARY_SIDEBAR = 0` brings back the
-  page described below): a list on the left with **Ready to play** (every
+- Store sidebar (the default; Settings › Appearance › **Store sidebar** off, or
+  `env.MADEIRA_LIBRARY_SIDEBAR = 0`, brings back the page described below, with
+  **New library grid** if that is on): a list on the left with **Ready to play** (every
   installed game of every store and the games you added, most recently played
   first; a cover opens the game's page, where **Play** is), then **Steam**,
   **Epic Games**, **GOG**, **itch.io** and **EA app** (the stores that are on,
@@ -578,7 +579,7 @@ menu owns input, the game sees a connected pad at rest.
 | `MADEIRA_ONBOARDING` | on | first-run setup never opens, and Settings › JIT/Steam have no **Run setup again** |
 | `MADEIRA_LIBRARY_COLLAPSE` | on | the **Steam** and **Other games** titles do not collapse (**Not installed** still folds) |
 | `MADEIRA_LIBRARY_TABS` | on | no store tabs: every section on one page |
-| `MADEIRA_LIBRARY_SIDEBAR` | on | the library page without the store sidebar: the store tabs and Group by are back |
+| `MADEIRA_LIBRARY_SIDEBAR` | on | the library page without the store sidebar (and no Store sidebar toggle in Appearance): the store tabs and Group by are back |
 | `MADEIRA_LIBRARY_AMBIENT` | on | no ambient light around the library's grid cards |
 
 Opt-in (`env.NAME = 1`), off by default:

@@ -31,8 +31,15 @@ docs = (root / 'docs/LIBRARY.md').read_text()
 require(project.count('A1000D51 /* LibrarySidebar.swift in Sources */') == 2 and
         project.count('A2000D51 /* LibrarySidebar.swift */') == 3, 'LibrarySidebar.swift is in the app target')
 require('static var enabled: Bool { MadeiraConfig.flag("MADEIRA_LIBRARY_SIDEBAR") }' in side, 'the switch, on by default')
-require(re.search(r'if LibrarySidebar\.enabled \{ sidebarLibrary \}\s*else if LibraryGridArm\.zoomable', library) is not None,
-        'the sidebar comes before the zoomable and original pages')
+require(re.search(r'if sidebarShown \{ sidebarLibrary \}\s*else if LibraryGridArm\.zoomable', library) is not None
+        and 'private var sidebarShown: Bool { LibrarySidebar.enabled && sidebarOn }' in library,
+        'the sidebar (switch and Appearance setting) comes before the zoomable and original pages')
+pages = (app / 'SettingsPages.swift').read_text()
+for name, text in [('Appearance page', pages), ('long Settings page', library)]:
+    require('@AppStorage(LibrarySidebar.settingKey) private var sidebarOn = true' in text
+            and re.search(r'if LibrarySidebar\.enabled \{\s*Toggle\("Store sidebar", isOn: \$sidebarOn\)', text) is not None,
+            f'{name}: the Store sidebar toggle, on by default, only while the switch allows it')
+require('static let settingKey = "madeiraLibrarySidebar"' in side, 'the setting\'s key')
 
 cases = re.search(r'enum LibraryShelf[^{]*\{\s*case ([^\n]+)', side)
 require(cases is not None and [c.strip() for c in cases.group(1).split(',')] == ['ready', 'steam', 'epic', 'gog', 'itch', 'ea', 'other'],
@@ -58,9 +65,9 @@ sources = ''.join((app / f).read_text() for f in ['SteamGames.swift', 'GOGGames.
 missing = [k for k in keys if f'@AppStorage("{k}")' not in sources]
 require(len(keys) == 11 and not missing, 'the unfolded keys are the sections\' own' + (f' (missing: {missing})' if missing else ''))
 
-require(re.search(r'if !LibrarySidebar\.enabled \{\s*Picker\("Group by"', library) is not None, 'Group by is hidden with the sidebar')
+require(re.search(r'if !sidebarShown \{\s*Picker\("Group by"', library) is not None, 'Group by is hidden with the sidebar')
 require('[library-sidebar] shelf=' in side, 'the log line')
-require('MADEIRA_LIBRARY_SIDEBAR' in docs and '**Ready to play**' in docs, 'docs/LIBRARY.md: the sidebar and its switch')
+require('MADEIRA_LIBRARY_SIDEBAR' in docs and 'Appearance › **Store sidebar**' in docs and '**Ready to play**' in docs, 'docs/LIBRARY.md: the sidebar and its switch')
 
 print('check-library-sidebar: ' + ('FAIL' if failures else 'PASS'))
 sys.exit(1 if failures else 0)

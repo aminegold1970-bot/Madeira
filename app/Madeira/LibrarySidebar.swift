@@ -6,11 +6,14 @@ import SwiftUI
 // and in narrow windows it folds to a rail of store icons, and ≡ slides the full list
 // out over the page. Windows desktop and Settings sit at the bottom of the list.
 // Each store's page is that store's own section (sign-in, installs and game pages are
-// unchanged). env.MADEIRA_LIBRARY_SIDEBAR = 0: the earlier page with its store tabs.
+// unchanged). Settings › Appearance › Store sidebar turns it off; env.MADEIRA_LIBRARY_SIDEBAR = 0
+// takes the sidebar and that switch away: the earlier page with its store tabs.
 
 enum LibrarySidebar {
     static var enabled: Bool { MadeiraConfig.flag("MADEIRA_LIBRARY_SIDEBAR") }
     static let key = "madeiraLibraryShelf"
+    /// Settings › Appearance › Store sidebar: off brings back the earlier page without a restart.
+    static let settingKey = "madeiraLibrarySidebar"
     /// Wide and sideways: the list with names. Anything else: the icon rail.
     static func showsNames(_ size: CGSize) -> Bool { size.width >= 900 && size.width > size.height }
 
@@ -329,6 +332,14 @@ struct LibraryReadyGame: Identifiable {
         return store + " · " + played.formatted(.dateTime.month(.abbreviated).day())
     }
 
+    /// The games you added (Other games): listed in the library and from no store.
+    @MainActor static func added() -> [LibraryEntry] {
+        LibraryModel.shared.entries.filter { entry in
+            entry.desktop != true && entry.listedInLibrary && entry.steamAppID == nil && entry.epicAppName == nil
+                && entry.gogProductID == nil && entry.itchGameID == nil && entry.eaOfferID == nil
+        }
+    }
+
     @MainActor static func all(search: String) -> [LibraryReadyGame] {
         let library = LibraryModel.shared
         var games: [LibraryReadyGame] = []
@@ -359,8 +370,7 @@ struct LibraryReadyGame: Identifiable {
             }
         }
         // The games you added.
-        for entry in library.entries where entry.desktop != true && entry.listedInLibrary && entry.steamAppID == nil
-            && entry.epicAppName == nil && entry.gogProductID == nil && entry.itchGameID == nil && entry.eaOfferID == nil {
+        for entry in added() {
             games.append(.init(id: "entry:" + entry.id.uuidString, entry: entry, store: L("Other games")))
         }
         let query = search.trimmingCharacters(in: .whitespaces)

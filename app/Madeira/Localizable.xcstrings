@@ -25201,6 +25201,86 @@
         }
       }
     },
+    "Store sidebar": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Store-Seitenleiste"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra lateral de tiendas"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스토어 사이드바"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra lateral de lojas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Боковая панель магазинов"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "商店侧边栏"
+          }
+        }
+      }
+    },
+    "Store sidebar lists your stores down the left of the library. Off, the library is one page with store tabs, as before. New library grid applies only with the sidebar off: pinch the cards to change how many fit across. Zoom haptics click as the pinch crosses a size.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Store-Seitenleiste listet deine Stores links in der Bibliothek auf. Aus: Die Bibliothek ist wie bisher eine Seite mit Store-Tabs. Das neue Bibliotheksraster gilt nur bei ausgeschalteter Seitenleiste: Zieh die Karten mit zwei Fingern auf oder zu, um zu ändern, wie viele nebeneinander passen. Zoom-Haptik klickt, wenn das Ziehen eine Größe überschreitet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La barra lateral de tiendas muestra tus tiendas a la izquierda de la biblioteca. Desactivada, la biblioteca es una sola página con pestañas de tiendas, como antes. La nueva cuadrícula de la biblioteca solo se aplica con la barra lateral desactivada: pellizca las tarjetas para cambiar cuántas caben a lo ancho. La respuesta háptica del zoom hace clic al pasar cada tamaño."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스토어 사이드바는 라이브러리 왼쪽에 스토어 목록을 보여 줍니다. 끄면 라이브러리가 예전처럼 스토어 탭이 있는 한 페이지가 됩니다. 새 라이브러리 그리드는 사이드바가 꺼져 있을 때만 적용됩니다. 카드를 핀치하여 한 줄에 들어가는 개수를 바꾸세요. 확대/축소 햅틱은 핀치가 크기를 넘을 때 딸깍합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A barra lateral de lojas lista suas lojas à esquerda da biblioteca. Desligada, a biblioteca é uma página com abas de lojas, como antes. A nova grade da biblioteca vale só com a barra lateral desligada: faça pinça nos cartões para mudar quantos cabem na largura. A vibração do zoom dá um clique quando a pinça passa de um tamanho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Боковая панель магазинов показывает ваши магазины слева в библиотеке. Если её выключить, библиотека станет одной страницей с вкладками магазинов, как раньше. Новая сетка библиотеки действует только при выключенной панели: сведите или разведите пальцы на карточках, чтобы изменить, сколько их помещается в ряд. Тактильный отклик щёлкает при переходе через размер."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "商店侧边栏在资料库左侧列出你的商店。关闭后，资料库会像以前一样是一页带商店标签的页面。新资料库网格只在侧边栏关闭时生效：在卡片上捏合可更改每行显示的数量。缩放触感会在捏合跨过一个尺寸时轻点。"
+          }
+        }
+      }
+    },
     "Stray (UE4, -dx11)": {
       "localizations": {
         "de": {

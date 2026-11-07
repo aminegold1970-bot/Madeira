@@ -3446,6 +3446,9 @@ struct LibraryView: View {
     /// The new grid (LibraryGridPage.swift): off by default, and its stored size (a position on the levels).
     @AppStorage(LibraryGridArm.key) private var zoomableGrid = false
     @AppStorage(GridZoomHapticPlayer.key) private var zoomHaptics = true
+    /// Settings › Appearance › Store sidebar (LibrarySidebar.swift).
+    @AppStorage(LibrarySidebar.settingKey) private var sidebarOn = true
+    private var sidebarShown: Bool { LibrarySidebar.enabled && sidebarOn }
     @AppStorage(LibraryGridSize.key) private var gridPosition: Double = -1
     @AppStorage("madeiraLibrarySort") private var sort = "played"
     @AppStorage("madeiraLibraryGroup") private var group = "platform"
@@ -3498,7 +3501,7 @@ struct LibraryView: View {
             // The card layouts: the zoomable page or the original one (LibraryGridArm).
             // The store sidebar (LibrarySidebar.swift) unless env.MADEIRA_LIBRARY_SIDEBAR = 0.
             Group {
-                if LibrarySidebar.enabled { sidebarLibrary }
+                if sidebarShown { sidebarLibrary }
                 else if LibraryGridArm.zoomable(setting: zoomableGrid, layout: layout) { zoomableLibrary } else { library }
             }
                 .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
@@ -3582,7 +3585,7 @@ struct LibraryView: View {
                     }
                 }
                 // The sidebar groups by store itself.
-                if !LibrarySidebar.enabled {
+                if !sidebarShown {
                 Picker("Group by", selection: $group) {
                     Label("Last played", systemImage: "clock.arrow.circlepath").tag("played")
                     Label("Installed", systemImage: "arrow.down.circle").tag("installed")
@@ -3692,14 +3695,19 @@ struct LibraryView: View {
                     Text("Flowing chrome on the bars and the Desktop button. Off, they use the system's Liquid Glass.")
                 }
             }
-            if settingsShow("appearance", "grid", "library", "new", "zoom", "pinch", "haptics", "cards") {
+            if settingsShow("appearance", "grid", "library", "new", "zoom", "pinch", "haptics", "cards", "sidebar", "store") {
                 Section {
+                    if LibrarySidebar.enabled {
+                        Toggle("Store sidebar", isOn: $sidebarOn)
+                    }
                     Toggle("New library grid", isOn: $zoomableGrid)
                     if zoomableGrid {
                         Toggle("Zoom haptics", isOn: $zoomHaptics)
                     }
                 } footer: {
-                    Text("Pinch the library's cards to change how many fit across. Off, the cards use the original grid. Zoom haptics click as the pinch crosses a size.")
+                    Text(LibrarySidebar.enabled
+                         ? L("Store sidebar lists your stores down the left of the library. Off, the library is one page with store tabs, as before. New library grid applies only with the sidebar off: pinch the cards to change how many fit across. Zoom haptics click as the pinch crosses a size.")
+                         : L("Pinch the library's cards to change how many fit across. Off, the cards use the original grid. Zoom haptics click as the pinch crosses a size."))
                 }
             }
             if settingsShow("interface", "developer") {
@@ -3858,7 +3866,7 @@ struct LibraryView: View {
     private var sidebarLibrary: some View {
         LibrarySidebarFrame(selection: $shelf,
                             readyCount: LibraryReadyGame.all(search: "").count,
-                            otherCount: model.entries.filter { $0.desktop != true && $0.listedInLibrary && $0.steamAppID == nil && $0.epicAppName == nil && $0.gogProductID == nil && $0.itchGameID == nil && $0.eaOfferID == nil }.count,
+                            otherCount: LibraryReadyGame.added().count,
                             desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry },
                             settings: { switchTab(to: 1) }) { shelf, width in
             ScrollView {
