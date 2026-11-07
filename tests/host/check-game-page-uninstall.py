@@ -23,9 +23,14 @@ def check(what, cond):
 
 
 use = 'SteamUninstallSection(entry: entry) { leaving = true; dismiss() }'
-check("Game details shows it for a Steam game, before the setup section",
-      use in lib and lib.index(use) < lib.index("// madeira-bcd: always last, for every entry")
-      and "if entry.steamAppID != nil {\n                    " + use in lib)
+# (game-actions-advanced) The setup/help/reset actions moved to the game's Advanced page, so
+# Uninstall is the last section of Game details, on its own.
+body = lib[lib.index("struct LibraryDetail: View {"):]
+body = body[body.index("    var body: some View {"):]
+form = body[:body.index('.navigationTitle("Game details")')]
+check("Game details shows it for a Steam game, as its last section",
+      use in form and "if entry.steamAppID != nil {\n                    " + use in form
+      and 'Button("Share Setup"' not in form and "Section" not in form[form.index(use) + len(use):])
 start = steam.index("struct SteamUninstallSection: View {")
 view = steam[start:steam.index("\n}\n", start)]
 check("only a game Madeira manages, with no download running",

@@ -14,8 +14,9 @@ Source checks (no swiftc here):
 2. Device is the model identifier (uname machine), iOS version is systemName + systemVersion,
    Madeira version is BuildStamp.text (the same as the log's [build] line).
 3. DRM: Steam, Epic and EA say Yes, GOG and itch.io say No, anything else is left blank.
-4. The button is on the game's Advanced page, not in Game details' last group (Share Setup ...
-   Reset to Recommended), shows "Copied" after a tap, and env.MADEIRA_COMPAT_REPORT = 0 hides it.
+4. The button is on the game's Advanced page, shows "Copied" after a tap, and env.MADEIRA_COMPAT_REPORT = 0
+   hides it. Share Setup ... Reset to Recommended follow it there (game-actions-advanced); Game details ends
+   with Uninstall.
 5. The config catalog lists env.MADEIRA_COMPAT_REPORT, and the new texts have all six languages.
 """
 from pathlib import Path
@@ -74,8 +75,17 @@ check('if CompatReport.enabled {' in adv and 'UIPasteboard.general.string = Comp
       'the button is on the Advanced page and copies the report')
 check('Label("Copied", systemImage: "checkmark")' in adv and 'compatCopied = false' in adv, 'it shows Copied, then goes back')
 check('(compat-report)' in adv, 'marker comment (compat-report)')
-last = lib[lib.index('Button("Share Setup"'):lib.index('Button("Reset to Recommended"')]
-check('CompatReport' not in last, "Game details' last group is unchanged")
+# (game-actions-advanced) Share Setup ... Reset to Recommended moved to the Advanced page too, after
+# Copy Compat Report; Game details ends with Uninstall on its own.
+check(adv.index('Copy Compat Report') < adv.index('(game-actions-advanced)') < adv.index('Button("Share Setup"')
+      < adv.index('Button("Reset to Recommended"'), 'the setup, help and reset actions follow it on the Advanced page')
+for row in ['Button("Share Setup"', 'Button("Apply Shared Setup"', 'Button("Copy Settings"', 'ClaudeHelpButton(entry: entry)',
+            'Button("Reset to Recommended"', 'GameRecommendations.note(recommended']:
+    check(row in adv, f'Advanced page has {row}')
+body = lib[lib.index('struct LibraryDetail: View {'):]
+body = body[body.index('    var body: some View {'):body.index('.navigationTitle("Game details")')]
+check(all(r not in body for r in ['Button("Share Setup"', 'ClaudeHelpButton(', 'ShareLogsButton()', 'Button("Reset to Recommended"']),
+      'Game details no longer lists them')
 
 check('key: "env.MADEIRA_COMPAT_REPORT"' in catalog, 'the config catalog lists env.MADEIRA_COMPAT_REPORT')
 langs = ['de', 'es', 'ko', 'pt-BR', 'ru', 'zh-Hans']
