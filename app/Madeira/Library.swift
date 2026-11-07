@@ -4520,6 +4520,48 @@ struct LibraryDetail: View {
         case binds, assist
     }
     @State private var path: [Page] = []
+    /// The controller's ring on this page (Cameron, Wave 11: A on a row played the game and the
+    /// iPad's own focus could not get back up to Play): Play, the two switches under it, then
+    /// each page's row, top to bottom. Up and down move it, A presses what it is on.
+    @ObservedObject private var pad = MenuPad.shared
+    @State private var padItem = "play"
+    /// A page A opened on purpose: the guard against the system's own pushes lets it through.
+    @State private var padOpened = false
+    private var padItems: [String] {
+        ["play", "toggle:performance", "toggle:touch"] + pageGroups.flatMap { $0 }.map { "page:\($0)" }
+    }
+    private func padMove(_ step: Int, reader: ScrollViewProxy) {
+        let items = padItems
+        let index = items.firstIndex(of: padItem) ?? 0
+        let next = items[min(max(index + step, 0), items.count - 1)]
+        guard next != padItem else { return }
+        var instant = Transaction(); instant.disablesAnimations = true
+        withTransaction(instant) { padItem = next }
+        withAnimation(MenuPad.animation) { reader.scrollTo(next, anchor: .center) }
+    }
+    private func padPress() {
+        LogStore.shared.log("[menu-pad] details: A on \(padItem)")
+        switch padItem {
+        case "play": start()
+        case "toggle:performance": entry.performance.toggle()
+        case "toggle:touch": entry.touchControls.toggle()
+        default:
+            if let page = pageGroups.flatMap({ $0 }).first(where: { "page:\($0)" == padItem }) {
+                padOpened = true
+                open(page)
+            }
+        }
+    }
+    /// The ring on a row: the row's fill picked, with a blue edge, like iPad Settings.
+    private func padRing<V: View>(_ id: String, _ row: V) -> some View {
+        let on = pad.ring && padItem == id && path.isEmpty
+        return row.id(id).listRowBackground(
+            ZStack {
+                Color(uiColor: .secondarySystemGroupedBackground)
+                if on { LibrarySidebar.picked; Rectangle().strokeBorder(LibrarySidebar.blue, lineWidth: 3) }
+            }
+        )
+    }
     /// Opens a page at once, without the slide (Cameron, Nov 7: "Yes, instant").
     private func open(_ page: Page) {
         var instant = Transaction(); instant.disablesAnimations = true
@@ -4881,6 +4923,7 @@ struct LibraryDetail: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+          ScrollViewReader { reader in
             Form {
                 Section {
                     HStack(spacing: 20) {
@@ -4909,9 +4952,19 @@ struct LibraryDetail: View {
                                 }.frame(minWidth: 100, minHeight: 30)
                             }
                             .buttonStyle(LibraryPlayStyle(pending: leaving)).disabled(leaving)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(LibrarySidebar.blue, lineWidth: 4).padding(-5)
+                                    .opacity(pad.ring && padItem == "play" && path.isEmpty ? 1 : 0)
+                                    .allowsHitTesting(false)
+                            }
+                            .scaleEffect(pad.ring && padItem == "play" && path.isEmpty ? 1.04 : 1)
+                            // The Form's list, found from inside one of its rows: it takes no system focus.
+                            .background(MenuPadNoSystemFocus().frame(width: 0, height: 0).allowsHitTesting(false))
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { playFrame = $0 }
                         }
                     }.padding(.vertical, 24)
+                        .id("play")
                         .listRowBackground(
                             artwork(backdrop: true).blur(radius: 4)
                                 .overlay(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.48))
@@ -4935,12 +4988,12 @@ struct LibraryDetail: View {
                 }
                 Section {
                     FPSChoice(mode: $entry.fpsMode)
-                    Toggle("Performance overlay", isOn: $entry.performance)
-                    Toggle("Touch controls", isOn: $entry.touchControls)
+                    padRing("toggle:performance", Toggle("Performance overlay", isOn: $entry.performance))
+                    padRing("toggle:touch", Toggle("Touch controls", isOn: $entry.touchControls))
                 }
                 ForEach(Array(pageGroups.enumerated()), id: \.offset) { _, group in
                     Section {
-                        ForEach(group, id: \.self) { item in pageRow(item) }
+                        ForEach(group, id: \.self) { item in padRing("page:\(item)", pageRow(item)) }
                     }
                 }
                 // A Steam game Madeira downloaded: Uninstall on this page too (SteamUninstallSection).
@@ -4976,6 +5029,14 @@ struct LibraryDetail: View {
                     readSetup { try GameSetup.read(file: try result.get()) }
                 }
             }
+            // Up and down move the ring (B and A are handled below, with the rest of the page).
+            .onReceive(LibraryController.shared.commands) { command in
+                guard path.isEmpty, !leaving, !findCover, !importCover, !remove, !confirmReset,
+                      command == "up" || command == "down" else { return }
+                if pad.show() { return }
+                padMove(command == "up" ? -1 : 1, reader: reader)
+            }
+          }
             .navigationTitle("Game details").navigationBarTitleDisplayMode(.inline)
             .menuPadNoSystemFocus()
             .navigationDestination(for: Page.self) { item in page(item) }
@@ -5035,6 +5096,7 @@ struct LibraryDetail: View {
         // while the ring shows (no touch since the controller was used) is the system's own
         // focus pressing a row (Cameron, Wave 10: Controls, then Gyro aim & turbo). Undone.
         .onChange(of: path) { old, new in
+            if padOpened { padOpened = false; return }
             guard MenuPad.enabled, MenuPad.shared.ring, new.count > old.count else { return }
             LogStore.shared.log("[menu-pad] details: stopped a page the controller did not open (\(new.last?.title ?? "?"))")
             var instant = Transaction(); instant.disablesAnimations = true
@@ -5046,7 +5108,10 @@ struct LibraryDetail: View {
                 if path.isEmpty { model.save(entry); dismiss() }
                 else { var instant = Transaction(); instant.disablesAnimations = true; withTransaction(instant) { path.removeLast() } }
             }
-            if command == "accept", path.isEmpty { start() }
+            // A presses what the ring is on: Play, a switch, or a page's row.
+            if command == "accept", path.isEmpty {
+                if MenuPad.enabled { if !pad.show() { padPress() } } else { start() }
+            }
         }
     }
 }

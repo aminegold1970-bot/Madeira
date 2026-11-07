@@ -172,6 +172,16 @@ struct MenuPadNoSystemFocus: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.apply() }
         }
         private func apply() {
+            // Inside a row: the list is an ancestor.
+            var up = superview
+            while let view = up {
+                if let list = view as? UICollectionView {
+                    list.allowsFocus = false; list.selectionFollowsFocus = false
+                    MenuPad.shared.noFocusApplied(1)
+                    return
+                }
+                up = view.superview
+            }
             var ancestor = superview
             for _ in 0..<8 {
                 guard let view = ancestor else { return }

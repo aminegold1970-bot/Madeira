@@ -147,5 +147,16 @@ require('withTransaction(instant) { collapsed.wrappedValue.toggle() }' in librar
 for store in ['EAGames', 'EpicGames', 'GOGGames', 'ItchGames', 'SteamGames']:
     require('withTransaction(instant) { showUninstalled.toggle() }' in (app / f'{store}.swift').read_text(), f'{store}: Show uninstalled at once')
 
+# Cameron, Wave 11: in Game details A played the game from any row and the iPad's focus could
+# not get back to Play. The page has its own ring: Play, the switches, each page's row.
+detail = library[library.index('struct LibraryDetail: View'):library.index("struct BCDGameValues")]
+require('["play", "toggle:performance", "toggle:touch"] + pageGroups' in detail, 'the ring goes Play, switches, rows')
+require('case "play": start()' in detail and 'padOpened = true' in detail and 'if padOpened { padOpened = false; return }' in detail,
+        'A plays only on Play, and opens a row it is on')
+require('padMove(command == "up" ? -1 : 1, reader: reader)' in detail and 'reader.scrollTo(next, anchor: .center)' in detail,
+        'up and down move the ring and keep it on screen')
+require('[menu-pad] details: A on' in detail, 'logged (marker)')
+require('if let list = view as? UICollectionView' in pad, "the list is found from inside a row (Wave 11's search missed it)")
+
 print('check-menu-pad: ' + ('FAIL' if failures else 'PASS'))
 sys.exit(1 if failures else 0)
