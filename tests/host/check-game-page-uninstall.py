@@ -22,15 +22,20 @@ def check(what, cond):
     ok &= bool(cond)
 
 
-use = 'SteamUninstallSection(entry: entry) { leaving = true; dismiss() }'
-# (game-actions-advanced) The setup/help/reset actions moved to the game's Advanced page, so
-# Uninstall is the last section of Game details, on its own.
+# (game-actions-advanced) The setup/help/reset actions moved to the game's Advanced page, and
+# Game details is Madeira's own page since the controller rebuild (Nov 7): it decides as
+# SteamUninstallSection does, and Uninstall is its last group, on its own.
 body = lib[lib.index("struct LibraryDetail: View {"):]
 body = body[body.index("    var body: some View {"):]
 form = body[:body.index('.navigationTitle("Game details")')]
-check("Game details shows it for a Steam game, as its last section",
-      use in form and "if entry.steamAppID != nil {\n                    " + use in form
-      and 'Button("Share Setup"' not in form and "Section" not in form[form.index(use) + len(use):])
+use = 'detailRow("uninstall", last: true, tap: { confirmSteamUninstall = true })'
+check("Game details shows it for a Steam game, as its last group",
+      use in form and "if steamUninstallable != nil {" in form
+      and "SteamInstallPaths.isManaged(library: installed.library)" in lib and "steam.downloads[appID] == nil" in lib
+      and 'detailLabel("Share Setup"' not in form and "detailGroup" not in form[form.index(use):])
+check("Game details asks first, then uninstalls and closes",
+      lib.index("isPresented: $confirmSteamUninstall") < lib.index("if let installed = steamUninstallable { steam.uninstall(installed) }")
+      < lib.index("leaving = true; dismiss()", lib.index("if let installed = steamUninstallable")))
 start = steam.index("struct SteamUninstallSection: View {")
 view = steam[start:steam.index("\n}\n", start)]
 check("only a game Madeira manages, with no download running",

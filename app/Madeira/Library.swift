@@ -4534,6 +4534,8 @@ struct LibraryDetail: View {
             case .cloud: return "Steam Cloud"
             case .workshop: return "Steam Workshop"
             case .binds: return "Controller binds"
+            case .epic: return "Epic Games"
+            case .ea: return "EA app"
             case .assist: return "Gyro aim & turbo"
             case .gog: return "GOG"
             case .itch: return "itch.io"
@@ -4553,6 +4555,8 @@ struct LibraryDetail: View {
             case .cloud: return "icloud"
             case .workshop: return "square.stack.3d.up"
             case .binds: return "keyboard"
+            case .epic: return "shippingbox"
+            case .ea: return "shippingbox"
             case .assist: return "gyroscope"
             case .gog: return "bag"
             case .itch: return "bag"
@@ -4567,6 +4571,9 @@ struct LibraryDetail: View {
         /// Controls › Controller binds and Gyro aim & turbo, pages of their own so they open
         /// at once like the others (open(_:)).
         case binds, assist
+        /// An Epic or EA game's store page (repair, version, cloud saves, uninstall): on the
+        /// details page itself before the rebuild, a page like Steam's, GOG's and itch.io's now.
+        case epic, ea
     }
     @State private var path: [Page] = []
     /// The controller's ring on this page (Cameron, Wave 11: A on a row played the game and the
@@ -4576,8 +4583,51 @@ struct LibraryDetail: View {
     @State private var padItem = "play"
     /// A page A opened on purpose: the guard against the system's own pushes lets it through.
     @State private var padOpened = false
+    @ObservedObject private var steam = SteamOwnedLibrary.shared
+    @ObservedObject private var steamGames = SteamGamesModel.shared
+    @State private var confirmSteamUninstall = false
+    /// A Steam game Madeira downloaded and that is not updating: Uninstall shows (as
+    /// SteamUninstallSection decides on the store page).
+    private var steamUninstallable: DockGame? {
+        guard let appID = entry.steamAppID, appID != 0, steam.downloads[appID] == nil,
+              let installed = steamGames.games.first(where: { $0.id == appID }),
+              SteamInstallPaths.isManaged(library: installed.library) else { return nil }
+        return installed
+    }
+    /// One rounded group of rows, like a Form section.
+    private func detailGroup<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+    /// A row of a group: the ring (a rounded fill and blue edge inside the row, never cut off),
+    /// a line under it unless it is the group's last, and a tap when it has one. `id` nil: the
+    /// ring passes it by.
+    private func detailRow<Content: View>(_ id: String?, last: Bool = false, tap: (() -> Void)? = nil,
+                                          @ViewBuilder _ content: () -> Content) -> some View {
+        let on = id != nil && pad.ring && padItem == id && path.isEmpty
+        let row = content()
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .padding(.horizontal, 16)
+            .contentShape(Rectangle())
+        return Group {
+            if let tap { Button(action: tap) { row }.buttonStyle(.plain) } else { row }
+        }
+        .background {
+            if on {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LibrarySidebar.picked)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(LibrarySidebar.blue, lineWidth: 3)
+                }.padding(4)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if !last { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5).padding(.leading, 16) }
+        }
+        .id(id ?? "plain")
+    }
     private var padItems: [String] {
-        ["play", "toggle:performance", "toggle:touch"] + pageGroups.flatMap { $0 }.map { "page:\($0)" }
+        ["play", "fps", "toggle:performance", "toggle:touch"] + pageGroups.flatMap { $0 }.map { "page:\($0)" }
+            + (steamUninstallable != nil ? ["uninstall"] : [])
     }
     private func padMove(_ step: Int, reader: ScrollViewProxy) {
         let items = padItems
@@ -4594,22 +4644,14 @@ struct LibraryDetail: View {
         case "play": start()
         case "toggle:performance": entry.performance.toggle()
         case "toggle:touch": entry.touchControls.toggle()
+        case "fps": entry.fpsMode = FPSChoice.next(after: entry.fpsMode)
+        case "uninstall": confirmSteamUninstall = true
         default:
             if let page = pageGroups.flatMap({ $0 }).first(where: { "page:\($0)" == padItem }) {
                 padOpened = true
                 open(page)
             }
         }
-    }
-    /// The ring on a row: the row's fill picked, with a blue edge, like iPad Settings.
-    private func padRing<V: View>(_ id: String, _ row: V) -> some View {
-        let on = pad.ring && padItem == id && path.isEmpty
-        return row.id(id).listRowBackground(
-            ZStack {
-                Color(uiColor: .secondarySystemGroupedBackground)
-                if on { LibrarySidebar.picked; Rectangle().strokeBorder(LibrarySidebar.blue, lineWidth: 3) }
-            }
-        )
     }
     /// Opens a page at once, without the slide (Cameron, Nov 7: "Yes, instant").
     private func open(_ page: Page) {
@@ -4619,7 +4661,11 @@ struct LibraryDetail: View {
     /// A row that opens `page` (open(_:)): its icon, title, summary and a chevron, like a
     /// NavigationLink's row.
     private func pageRow(_ item: Page, icon: Bool = true) -> some View {
-        Button { open(item) } label: {
+        Button { open(item) } label: { pageRowLabel(item, icon: icon) }
+    }
+    /// A page row's look: icon, title, summary and chevron.
+    private func pageRowLabel(_ item: Page, icon: Bool = true) -> some View {
+        Group {
             HStack(spacing: 8) {
                 Group {
                     if icon {
@@ -4635,11 +4681,16 @@ struct LibraryDetail: View {
             .contentShape(Rectangle())
         }
     }
+    /// A Game details button row's look: a blue icon (red for Uninstall) and its title.
+    private func detailLabel(_ title: LocalizedStringKey, _ symbol: String, color: Color = .accentColor) -> some View {
+        Label { Text(title).foregroundStyle(color == .red ? Color.red : Color.primary) } icon: { Image(systemName: symbol).foregroundStyle(color) }
+    }
     /// The rows of the details page, in groups. The Desktop entry has no launch options
     /// or library details; a Steam game has its Steam pages.
     private var pageGroups: [[Page]] {
         let launch = entry.usesLaunchOptions || entry.desktop != true
-        let steam: [Page] = entry.steamAppID == nil ? (entry.gogProductID != nil ? [.gog] : entry.itchGameID != nil ? [.itch] : [])
+        let steam: [Page] = entry.steamAppID == nil ? (entry.gogProductID != nil ? [.gog] : entry.itchGameID != nil ? [.itch]
+                                                      : entry.epicAppName != nil ? [.epic] : entry.eaOfferID != nil ? [.ea] : [])
             : (SteamOwnedLibrary.cloudEnabled ? [.steam, .cloud, .achievements] : [.steam, .achievements])
                 + (SteamOwnedLibrary.workshopEnabled && Self.showsWorkshop(entry.steamAppID) ? [.workshop] : [])
         let tuning: [Page] = launch ? [.display, .controls, .launch, .compatibility] : [.display, .controls, .compatibility]
@@ -4686,6 +4737,12 @@ struct LibraryDetail: View {
             case .library: libraryPage
             case .iniFiles: GameIniFilesSection(windowsPath: entry.windowsPath, gameFolder: iniGameFolder)
             case .advanced: advancedPage
+            case .epic:
+                if let appName = entry.epicAppName {
+                    EpicEntrySection(entry: $entry) { leaving = true; dismiss() }
+                    EpicCloudSection(appName: appName)
+                }
+            case .ea: EAEntrySection(entry: $entry) { leaving = true; dismiss() }
             case .binds:
                 ControllerBindsPage(binds: $entry.controllerBinds, mouseVertical: $entry.padMouseVertical)
                     .toolbar {
@@ -5023,82 +5080,104 @@ struct LibraryDetail: View {
     var body: some View {
         NavigationStack(path: $path) {
           ScrollViewReader { reader in
-            Form {
-                Section {
-                    HStack(spacing: 20) {
-                        artwork(backdrop: false).frame(width: 120, height: 180).clipShape(RoundedRectangle(cornerRadius: 14))
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text(entry.title).font(.title2.bold())
-                            LibraryBadges(entry: entry)
-                            if let appID = entry.steamAppID, let summary = SteamOwnedLibrary.shared.playtime[appID]?.summary {
-                                Text(summary).font(.subheadline).foregroundStyle(.secondary)
-                            } else if let played = entry.lastPlayed {
-                                Text("Last played \(played.formatted(.relative(presentation: .named)))").font(.subheadline).foregroundStyle(.secondary)
+            // Game details is Madeira's own page, built like the library (Cameron, Wave 12: the
+            // system list's own focus walked under the ring and cut it off at its corners). The
+            // ring moves over Play, the FPS limit, the switches, each page's row, Uninstall and the
+            // share buttons; the pages inside stay system Forms.
+            ScrollView {
+                VStack(spacing: 24) {
+                    ZStack {
+                        HStack(spacing: 20) {
+                            artwork(backdrop: false).frame(width: 120, height: 180).clipShape(RoundedRectangle(cornerRadius: 14))
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(entry.title).font(.title2.bold())
+                                LibraryBadges(entry: entry)
+                                if let appID = entry.steamAppID, let summary = SteamOwnedLibrary.shared.playtime[appID]?.summary {
+                                    Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                                } else if let played = entry.lastPlayed {
+                                    Text("Last played \(played.formatted(.relative(presentation: .named)))").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                // A game Valve's client starts (Madeira Dock): can it start without a connection?
+                                if DockOffline.enabled, let appID = entry.steamAppID, !entry.startsSteamGameDirectly {
+                                    DockOfflineMark(appID: appID)
+                                }
+                                Button(action: start) {
+                                    HStack(spacing: 10) {
+                                        // Enabling JIT can take seconds with nothing else on screen.
+                                        if model.startingJIT == entry.id {
+                                            ProgressView().tint(.white)
+                                            Text("Starting JIT").fontWeight(.semibold)
+                                        } else {
+                                            Image(systemName: "play.fill"); Text("Play").fontWeight(.semibold)
+                                        }
+                                    }.frame(minWidth: 100, minHeight: 30)
+                                }
+                                .buttonStyle(LibraryPlayStyle(pending: leaving)).disabled(leaving)
+                                .overlay {
+                                    // Play's own shape (LibraryPlayStyle: 14), grown by the gap: the ring follows it.
+                                    RoundedRectangle(cornerRadius: 18)
+                                        .strokeBorder(LibrarySidebar.blue, lineWidth: 3).padding(-4)
+                                        .opacity(pad.ring && padItem == "play" && path.isEmpty ? 1 : 0)
+                                        .allowsHitTesting(false)
+                                }
+                                .scaleEffect(pad.ring && padItem == "play" && path.isEmpty ? 1.04 : 1)
+                                // Holds the iPad's own focus while the ring shows (MenuPadNoSystemFocus.Probe).
+                                .background(MenuPadNoSystemFocus().frame(width: 1, height: 1).allowsHitTesting(false))
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { playFrame = $0 }
                             }
-                            // A game Valve's client starts (Madeira Dock): can it start without a connection?
-                            if DockOffline.enabled, let appID = entry.steamAppID, !entry.startsSteamGameDirectly {
-                                DockOfflineMark(appID: appID)
-                            }
-                            Button(action: start) {
-                                HStack(spacing: 10) {
-                                    // Enabling JIT can take seconds with nothing else on screen.
-                                    if model.startingJIT == entry.id {
-                                        ProgressView().tint(.white)
-                                        Text("Starting JIT").fontWeight(.semibold)
-                                    } else {
-                                        Image(systemName: "play.fill"); Text("Play").fontWeight(.semibold)
-                                    }
-                                }.frame(minWidth: 100, minHeight: 30)
-                            }
-                            .buttonStyle(LibraryPlayStyle(pending: leaving)).disabled(leaving)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(LibrarySidebar.blue, lineWidth: 4).padding(-5)
-                                    .opacity(pad.ring && padItem == "play" && path.isEmpty ? 1 : 0)
-                                    .allowsHitTesting(false)
-                            }
-                            .scaleEffect(pad.ring && padItem == "play" && path.isEmpty ? 1.04 : 1)
-                            // The Form's list, found from inside one of its rows: it takes no system focus.
-                            .background(MenuPadNoSystemFocus().frame(width: 0, height: 0).allowsHitTesting(false))
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { playFrame = $0 }
                         }
-                    }.padding(.vertical, 24)
-                        .id("play")
-                        .listRowBackground(
-                            artwork(backdrop: true).blur(radius: 4)
-                                .overlay(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.48))
-                                .overlay(alignment: .bottom) {
-                                    LinearGradient(colors: [.clear, Color(uiColor: .secondarySystemGroupedBackground)], startPoint: .top, endPoint: .bottom).frame(height: 70)
-                                }.clipped()
-                        )
-                }
-                // A Play error sits under Play.
-                if let error { Section { Text(error).foregroundStyle(.red) } }
-                // A running update blocks Play: its progress shows here too.
-                if let appID = entry.steamAppID, let download = SteamOwnedLibrary.shared.downloads[appID] {
-                    Section { SteamDownloadStatus(download: download) }
-                }
-                if let appName = entry.epicAppName {
-                    EpicEntrySection(entry: $entry) { leaving = true; dismiss() }
-                    EpicCloudSection(appName: appName)
-                }
-                if entry.eaOfferID != nil {
-                    EAEntrySection(entry: $entry) { leaving = true; dismiss() }
-                }
-                Section {
-                    FPSChoice(mode: $entry.fpsMode)
-                    padRing("toggle:performance", Toggle("Performance overlay", isOn: $entry.performance))
-                    padRing("toggle:touch", Toggle("Touch controls", isOn: $entry.touchControls))
-                }
-                ForEach(Array(pageGroups.enumerated()), id: \.offset) { _, group in
-                    Section {
-                        ForEach(group, id: \.self) { item in padRing("page:\(item)", pageRow(item)) }
+                        .padding(.vertical, 24).padding(.horizontal, 20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .background(
+                        artwork(backdrop: true).blur(radius: 4)
+                            .overlay(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.48))
+                            .overlay(alignment: .bottom) {
+                                LinearGradient(colors: [.clear, Color(uiColor: .secondarySystemGroupedBackground)], startPoint: .top, endPoint: .bottom).frame(height: 70)
+                            }
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .id("play")
+                    // A Play error sits under Play.
+                    if let error {
+                        detailGroup { Text(error).foregroundStyle(.red).padding(16).frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                    // A running update blocks Play: its progress shows here too.
+                    if let appID = entry.steamAppID, let download = steam.downloads[appID] {
+                        detailGroup { SteamDownloadStatus(download: download).padding(16) }
+                    }
+                    detailGroup {
+                        detailRow("fps") { FPSChoice(mode: $entry.fpsMode) }
+                        detailRow("toggle:performance") { Toggle("Performance overlay", isOn: $entry.performance) }
+                        detailRow("toggle:touch", last: true) { Toggle("Touch controls", isOn: $entry.touchControls) }
+                    }
+                    ForEach(Array(pageGroups.enumerated()), id: \.offset) { _, group in
+                        detailGroup {
+                            ForEach(group, id: \.self) { item in
+                                detailRow("page:\(item)", last: item == group.last, tap: { open(item) }) { pageRowLabel(item) }
+                            }
+                        }
+                    }
+                    // A Steam game Madeira downloaded: Uninstall on this page too.
+                    if steamUninstallable != nil {
+                        detailGroup {
+                            detailRow("uninstall", last: true, tap: { confirmSteamUninstall = true }) {
+                                detailLabel("Uninstall", "trash", color: .red)
+                            }
+                            .confirmationDialog("Uninstall \(entry.title)? Its downloaded files are deleted from where it is installed. Saves stored elsewhere are kept.",
+                                                isPresented: $confirmSteamUninstall, titleVisibility: .visible) {
+                                Button("Uninstall", role: .destructive) {
+                                    if let installed = steamUninstallable { steam.uninstall(installed) }
+                                    leaving = true; dismiss()
+                                }
+                            }
+                        }
                     }
                 }
-                // A Steam game Madeira downloaded: Uninstall on this page too (SteamUninstallSection).
-                if entry.steamAppID != nil {
-                    SteamUninstallSection(entry: entry) { leaving = true; dismiss() }
-                }
+                .padding(.horizontal, 20).padding(.vertical, 16)
+                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+            }
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             }
             // Up and down move the ring (B and A are handled below, with the rest of the page).
             .onReceive(LibraryController.shared.commands) { command in
@@ -5553,6 +5632,14 @@ struct FPSChoice: View {
             if ProMotionIntent.has40Cap || mode == 4 { Text("40 FPS").tag(4) }
             Text("60 FPS").tag(1); Text("Display maximum").tag(0); Text("Uncapped").tag(2)
         }.labelsHidden().pickerStyle(.menu) }
+    }
+    /// The choices in the menu's order; A on the controller steps to the next one (Game details).
+    static func order(current: Int) -> [Int] {
+        (ProMotionIntent.has30Cap || current == 3 ? [3] : []) + (ProMotionIntent.has40Cap || current == 4 ? [4] : []) + [1, 0, 2]
+    }
+    static func next(after current: Int) -> Int {
+        let choices = order(current: current)
+        return choices[((choices.firstIndex(of: current) ?? -1) + 1) % choices.count]
     }
 }
 

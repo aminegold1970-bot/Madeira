@@ -353,6 +353,10 @@ struct SettingsSplit<Results: View>: View {
     @ObservedObject private var jitState = LibraryJITState.shared
     @ObservedObject private var liquidMetal = LiquidMetalSetting.shared
     @ObservedObject private var pad = MenuPad.shared
+    /// The search field: it takes the keyboard from a tap or View, never from the iPad's own
+    /// focus while the controller moves the ring (Cameron, Wave 12: up or down opened the keyboard).
+    @FocusState private var searchFocused: Bool
+    @State private var searchAsked = false
     let ticks = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     private var pages: [SettingsPages.Page] { SettingsPages.groups.flatMap { $0.1 }.filter(\.shown) }
@@ -380,7 +384,10 @@ struct SettingsSplit<Results: View>: View {
         // A controller (MenuPad.swift): up and down go through the pages, the ring on the
         // chosen one; B or Menu goes back to the library (LibraryView).
         .onReceive(LibraryController.shared.commands) { command in
-            guard active, MenuPad.enabled, pad.sheets == 0, Date() >= pad.quietUntil, command == "up" || command == "down" else { return }
+            guard active, MenuPad.enabled, pad.sheets == 0, Date() >= pad.quietUntil else { return }
+            // View: the search field, with its keyboard.
+            if command == "search" { searchAsked = true; searchFocused = true; return }
+            guard command == "up" || command == "down" else { return }
             if pad.show() { return }
             let index = pages.firstIndex(of: current) ?? 0
             let next = pages[max(0, min(pages.count - 1, index + (command == "up" ? -1 : 1)))]
@@ -400,10 +407,20 @@ struct SettingsSplit<Results: View>: View {
                 }
                 .buttonStyle(.plain).accessibilityLabel(L("Library"))
             }
+            // Holds the iPad's own focus while the ring shows (MenuPadNoSystemFocus.Probe).
+            .background(MenuPadNoSystemFocus().frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true))
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                 TextField(L("Search settings"), text: $search)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+                    .focused($searchFocused)
+                    .onChange(of: searchFocused) { _, focused in
+                        if focused, MenuPad.enabled, pad.ring, !searchAsked {
+                            searchFocused = false
+                            LogStore.shared.log("[settings-split] search kept closed: the controller's focus, not a tap or View")
+                        }
+                        if !focused { searchAsked = false }
+                    }
                 if searching {
                     Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                         .buttonStyle(.plain).accessibilityLabel("Clear")
@@ -501,10 +518,17 @@ struct SettingsSplit<Results: View>: View {
                 if let value = summary(page) { Text(value).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             }
             .padding(.horizontal, 10).frame(minHeight: 44)
-            .background(selected ? LibrarySidebar.picked : .clear)
-            .overlay {
-                Rectangle().strokeBorder(LibrarySidebar.blue, lineWidth: 3)
-                    .opacity(selected && pad.ring ? 1 : 0).allowsHitTesting(false)
+            // A tap: the fill to the row's edges (Cameron, Wave 9). The controller's ring: a rounded
+            // fill and blue edge inside the row, so the group's corners never cut it off (Wave 12).
+            .background {
+                if selected && pad.ring {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous).fill(LibrarySidebar.picked)
+                        RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(LibrarySidebar.blue, lineWidth: 3)
+                    }.padding(3)
+                } else if selected {
+                    LibrarySidebar.picked
+                }
             }
             .contentShape(Rectangle())
         }

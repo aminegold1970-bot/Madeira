@@ -73,7 +73,7 @@ require('.onChange(of: selected == nil)' in page, 'B closing a game page does no
 for command in ['"up", "down"', '"pageUp", "pageDown"', '"left"', '"right"', '"accept"', '"back"', '"previous", "next"', '"add"', '"menu"', '"search"']:
     require(f'case {command}:' in page, f'padCommand handles {command}')
 require('.toolbar(sidebarShown' in library and 'MenuPad.shared.show(); switchTab(to: 0)' in library, 'Menu in Settings goes back to the library')
-require('pad.sheets == 0' in pages and '.opacity(selected && pad.ring ? 1 : 0)' in pages and '.menuPadSheet()' in pages,
+require('pad.sheets == 0' in pages and 'if selected && pad.ring {' in pages and '.menuPadSheet()' in pages,
         'iPad Settings: up and down go through the pages; its sheets close with B')
 require('MenuPadTouchWatch' in pad and 'cancelsTouchesInView = false' in pad and 'state = .failed' in pad,
         'touch hides the ring without taking the touch')
@@ -150,13 +150,43 @@ for store in ['EAGames', 'EpicGames', 'GOGGames', 'ItchGames', 'SteamGames']:
 # Cameron, Wave 11: in Game details A played the game from any row and the iPad's focus could
 # not get back to Play. The page has its own ring: Play, the switches, each page's row.
 detail = library[library.index('struct LibraryDetail: View'):library.index("struct BCDGameValues")]
-require('["play", "toggle:performance", "toggle:touch"] + pageGroups' in detail, 'the ring goes Play, switches, rows')
+require('["play", "fps", "toggle:performance", "toggle:touch"] + pageGroups' in detail, 'the ring goes Play, FPS, switches, rows')
 require('case "play": start()' in detail and 'padOpened = true' in detail and 'if padOpened { padOpened = false; return }' in detail,
         'A plays only on Play, and opens a row it is on')
 require('padMove(command == "up" ? -1 : 1, reader: reader)' in detail and 'reader.scrollTo(next, anchor: .center)' in detail,
         'up and down move the ring and keep it on screen')
 require('[menu-pad] details: A on' in detail, 'logged (marker)')
 require('if let list = view as? UICollectionView' in pad, "the list is found from inside a row (Wave 11's search missed it)")
+
+# Wave 12: the cells took the system focus anyway (blue Uninstall under the ring on Advanced),
+# and the rings were cut off and of different shapes.
+require('if context.previouslyFocusedItem === self, holding { return false }' in pad and 'system.requestFocusUpdate(to: self)' in pad,
+        'the system focus is held off the rows while the ring shows')
+require('[menu-pad] system focus held off the rows while the ring shows' in pad, 'logged (marker)')
+require('RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(LibrarySidebar.blue, lineWidth: 3)' in detail
+        and '}.padding(4)' in detail, 'rows: a rounded ring inset in the row')
+require('RoundedRectangle(cornerRadius: 18)' in library, "Play's ring follows Play's shape")
+
+# Cameron, Nov 7 (mockups, "Go for it"): Game details is Madeira's own page like the library:
+# no system Form on the main page, Uninstall and the share buttons on the ring, Epic and EA
+# store sections on their own pages.
+body = detail[detail.index('    var body: some View {'):]
+main = body[:body.index('.navigationDestination(for: Page.self)')]
+require('Form {' not in main and 'ScrollView {' in main, "the main page is Madeira's own, no system Form")
+require('+ (steamUninstallable != nil ? ["uninstall"] : [])' in detail and '"share:' not in detail,
+        'Uninstall is on the ring (the share actions are on the Advanced page, game-actions-advanced)')
+require('case "fps": entry.fpsMode = FPSChoice.next(after: entry.fpsMode)' in detail and 'static func next(after current: Int)' in library,
+        'A steps the FPS limit')
+require('case epic, ea' in detail and 'case .epic:' in detail and 'entry.epicAppName != nil ? [.epic]' in detail, 'Epic and EA have pages')
+require('Game details is Madeira\'s own page' in detail, 'marker comment')
+
+# Wave 12, Settings: the ring inside the row; the keyboard only from a tap or View.
+settings = (app / 'SettingsPages.swift').read_text()
+require('RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(LibrarySidebar.blue, lineWidth: 3)' in settings
+        and 'Rectangle().strokeBorder(LibrarySidebar.blue, lineWidth: 3)\n' not in settings, 'Settings: the ring inside the row')
+require('if focused, MenuPad.enabled, pad.ring, !searchAsked {' in settings and 'if command == "search" { searchAsked = true; searchFocused = true; return }' in settings,
+        'Settings: no keyboard from the controller, View opens search')
+require('[settings-split] search kept closed' in settings, 'logged (marker)')
 
 print('check-menu-pad: ' + ('FAIL' if failures else 'PASS'))
 sys.exit(1 if failures else 0)

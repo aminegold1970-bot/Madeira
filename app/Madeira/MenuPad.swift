@@ -151,6 +151,13 @@ import GameController
         LogStore.shared.log("[menu-pad] game details list takes no system focus (\(count))")
     }
     private var noFocusLogged = false
+    /// The system focus was taken off a row and held (MenuPadNoSystemFocus.Probe), logged once.
+    func focusHeld() {
+        guard !heldLogged else { return }
+        heldLogged = true
+        LogStore.shared.log("[menu-pad] system focus held off the rows while the ring shows")
+    }
+    private var heldLogged = false
 }
 
 /// iPadOS walks a Form with the controller through its own focus: one A on a cover opened Game
@@ -161,15 +168,42 @@ struct MenuPadNoSystemFocus: UIViewRepresentable {
     func makeUIView(context: Context) -> Probe { Probe() }
     func updateUIView(_ view: Probe, context: Context) {}
 
+    /// Wave 12 (Cameron's log): the list's cells took the system focus even with allowsFocus
+    /// off, and its blue fill walked under Madeira's ring (Uninstall lit while the ring was on
+    /// Advanced). So this view also holds the system focus itself while the ring shows: it is
+    /// focusable, draws nothing, takes the focus whenever it lands elsewhere in its window,
+    /// and does not let a direction move it away. Touch hides the ring and lets focus go.
     final class Probe: UIView {
-        override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+        private var watch: NSObjectProtocol?
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+            focusEffect = nil
+        }
         required init?(coder: NSCoder) { nil }
-        override var canBecomeFocused: Bool { false }
+        deinit { if let watch { NotificationCenter.default.removeObserver(watch) } }
+        private var holding: Bool { MenuPad.enabled && MenuPad.shared.ring && window != nil && !GCController.controllers().isEmpty }
+        override var canBecomeFocused: Bool { holding }
+        override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+            if context.previouslyFocusedItem === self, holding { return false }
+            return super.shouldUpdateFocus(in: context)
+        }
+        private func hold() {
+            guard holding, let system = UIFocusSystem.focusSystem(for: self), system.focusedItem !== self else { return }
+            system.requestFocusUpdate(to: self)
+            system.updateFocusIfNeeded()
+            MenuPad.shared.focusHeld()
+        }
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            if let watch { NotificationCenter.default.removeObserver(watch); self.watch = nil }
             guard window != nil else { return }
+            watch = NotificationCenter.default.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.hold() }
+            }
             // The list is in the hierarchy once the Form's first layout ran.
-            DispatchQueue.main.async { [weak self] in self?.apply() }
+            DispatchQueue.main.async { [weak self] in self?.apply(); self?.hold() }
         }
         private func apply() {
             // Inside a row: the list is an ancestor.
@@ -265,7 +299,7 @@ extension View {
     /// (MenuPadNoSystemFocus): Game details and its pages.
     @ViewBuilder func menuPadNoSystemFocus() -> some View {
         if MenuPad.enabled, GamepadInput.enabled, !GCController.controllers().isEmpty {
-            background(MenuPadNoSystemFocus().frame(width: 0, height: 0).allowsHitTesting(false))
+            background(MenuPadNoSystemFocus().frame(width: 1, height: 1).allowsHitTesting(false))
         } else { self }
     }
 
