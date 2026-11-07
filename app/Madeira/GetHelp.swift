@@ -196,7 +196,12 @@ enum GetHelpCore {
         var rows = text.components(separatedBy: "\n")
         if rows.last == "" { rows.removeLast() }
         for line in added.reversed() {
-            if let i = rows.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces) == line }) { rows.remove(at: i) }
+            guard let i = rows.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces) == line }) else { continue }
+            rows.remove(at: i)
+            // The blank line Apply put before its comment goes with it.
+            if line.hasPrefix("# Get Help added these"), i > 0, rows[i - 1].trimmingCharacters(in: .whitespaces).isEmpty {
+                rows.remove(at: i - 1)
+            }
         }
         while let last = rows.last, last.trimmingCharacters(in: .whitespaces).isEmpty { rows.removeLast() }
         let out = rows.joined(separator: "\n")
