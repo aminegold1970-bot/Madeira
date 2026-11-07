@@ -51,16 +51,22 @@ madsync = (root / 'build/madsync/madsync.c').read_text(encoding='utf-8')
 
 # ------------------------------------------------------------------ static rules
 lower = installers.lower()
-# One documented exception: .NET Framework setups (isDotNetFramework, env.MADEIRA_INSTALL_SKIP_DOTNET),
-# which do not finish under Wine's own .NET. Outside that function no name decides anything.
-named = re.sub(r'nonisolated static func isdotnetframework.*?\n    \}\n', '', lower, flags=re.S)
+# Two documented exceptions: .NET Framework setups (isDotNetFramework, env.MADEIRA_INSTALL_SKIP_DOTNET), which do
+# not finish under Wine's own .NET, and the DirectX redistributable (isDirectXRedist, env.MADEIRA_INSTALL_SKIP_DIRECTX),
+# which ended with -9 on device and whose files Wine has its own of. Outside those two functions (and comments) no
+# name decides anything.
+named = re.sub(r'nonisolated static func (isdotnetframework|isdirectxredist)\(.*?\n    \}\n', '', lower, flags=re.S)
+named = '\n'.join(line for line in named.splitlines() if not line.lstrip().startswith('//'))
+dx = re.search(r'nonisolated static func isdirectxredist\(.*?\n    \}\n', lower, flags=re.S)
 require('func isdotnetframework' in lower and 'dotnetfx' not in named and
-        not any(n in lower for n in ('dxsetup', 'vcredist', 'vc_redist', 'dxwebsetup', 'physx', 'ndp4')),
-        'no redistributable names: nothing is decided by program name, except the .NET Framework setups')
+        dx is not None and 'dxsetup.exe' in dx.group(0) and 'vcredist' not in dx.group(0) and
+        not any(n in named for n in ('dxsetup', 'vcredist', 'vc_redist', 'dxwebsetup', 'physx', 'ndp4')),
+        'no redistributable names: nothing is decided by program name, except the .NET Framework and DirectX setups '
+        '(redist-name-exception-v2)')
 require('SteamSignIn.flag(name, default: true)' in installers, 'every installer switch defaults on and reads env.NAME')
 for switch in ('MADEIRA_DOCK_INSTALLERS', 'MADEIRA_INSTALL_DEFAULT_KEY', 'MADEIRA_DOCK_INSTALL_CHOICE',
                'MADEIRA_DOCK_INSTALL_SCM', 'MADEIRA_DOCK_INSTALL_SERVER_SYNC', 'MADEIRA_DOTNET_FUSION',
-               'MADEIRA_INSTALL_SKIP_DOTNET', 'MADEIRA_DOCK_INSTALL_REGISTRY'):
+               'MADEIRA_INSTALL_SKIP_DOTNET', 'MADEIRA_INSTALL_SKIP_DIRECTX', 'MADEIRA_DOCK_INSTALL_REGISTRY'):
     require(f'flag("{switch}")' in installers, f'switch {switch} is read')
 require('reg.exe' not in installers, 'the batch never writes the registry (no reg.exe in the bundle)')
 require(content.count('setenv("MADEIRA_MADSYNC_SESSION", "0", 1)') == 1 and
