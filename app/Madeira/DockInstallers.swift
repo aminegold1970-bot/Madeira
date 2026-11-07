@@ -528,8 +528,14 @@ enum DockInstallScripts {
         return result
     }
 
-    /// The Dock sheet's line about the plan, or nil when every program is already done.
-    static func note(_ items: [DockInstallPlanItem]) -> String? {
+    /// Why a program was left out because Wine has its own of what it installs (DockInstallers.runnable). Nothing
+    /// is wrong and nothing is asked of the player, so the screens leave these out; the log still lists them.
+    static let wineProvides: Set<String> = ["Wine's own .NET is used", "Wine's own DirectX is used"]
+
+    /// The Dock sheet's line about the plan, or nil when every program is already done or left out because
+    /// Wine provides it (`wineProvides`).
+    static func note(_ all: [DockInstallPlanItem]) -> String? {
+        let items = all.filter { !($0.status == .unsupported && $0.reason.map(wineProvides.contains) == true) }
         func names(_ status: DockInstallStatus) -> String {
             var seen: [String] = []
             for item in items where item.status == status {
@@ -713,6 +719,8 @@ struct DockInstallLedger: Codable, Equatable, Sendable {
 /// - `MADEIRA_DOCK_INSTALL_SERVER_SYNC`: a start that runs installers turns madsync off for
 ///   its session (off: madsync stays and the service-manager step is left out).
 /// - `MADEIRA_DOTNET_FUSION`: place Wine's fusion.dll in the .NET 2.0 folder when missing.
+/// - `MADEIRA_INSTALL_SKIP_DIRECTX`: Microsoft's DirectX redistributable (DXSETUP.exe) is left out
+///   (Wine's own d3dx9/d3dx10/d3dx11, D3DCompiler, XAudio and XInput answer; off: it runs).
 /// - `MADEIRA_INSTALL_SKIP_DOTNET`: .NET Framework 2.0-4.x setups are left out (Wine's own
 ///   .NET answers for them; off: they run like any other program).
 /// - `MADEIRA_DOCK_INSTALL_SEPARATE` (madeira-bcd): a start that runs installers runs only
@@ -927,9 +935,15 @@ enum DockInstallers {
     /// under it: Batman: Arkham City GOTY's .NET 3.5 setup ("/web /q") sat invisible on
     /// "Extracting Files" and held the game's start (log 2026-10-31 23:22). They are left out,
     /// as GameNative (Wine on Android) does. Newer .NET (Core, 5+) setups still run.
+    ///
+    /// And with `skipDirectX`: Microsoft's DirectX redistributable (DXSETUP.exe, June 2010). It ended with -9
+    /// ("internal error") in each player log that ran it after 0.2.0 (it was pending in 36 of 122), so a game's first
+    /// start showed a failed install. What it installs, Wine has its own of: d3dx9_*, d3dx10_*, d3dx11_*,
+    /// D3DCompiler_*, XAudio2, X3DAudio and XInput.
     nonisolated static func runnable(_ process: SteamInstallProcess, drive: URL, has32Bit: Bool, hasMsiexec: Bool,
-                                     skipDotNet: Bool = false) -> String? {
+                                     skipDotNet: Bool = false, skipDirectX: Bool = false) -> String? {
         if skipDotNet && isDotNetFramework(process) { return "Wine's own .NET is used" }
+        if skipDirectX && isDirectXRedist(process) { return "Wine's own DirectX is used" }
         if process.executable.lowercased().hasSuffix(".msi") { return hasMsiexec ? nil : "Windows Installer package" }
         guard let file = resolve(process.executable, drive: drive), let machine = machine(file) else { return nil }
         return machine == 0x14c && !has32Bit ? "32-bit installer" : nil
@@ -943,6 +957,15 @@ enum DockInstallers {
         if file.hasPrefix("dotnetfx") || (file.hasPrefix("ndp") && file.hasSuffix(".exe")) { return true }
         let key = process.run.key.lowercased()
         return key.contains("\\net framework setup\\ndp") || key.contains("\\commonredist\\dotnet\\")
+    }
+
+    /// Microsoft's DirectX redistributable: DXSETUP.exe (its own name, wherever Steam's _CommonRedist\DirectX or the
+    /// game ships it), or Steam's CommonRedist DirectX key as the entry's HasRunKey.
+    nonisolated static func isDirectXRedist(_ process: SteamInstallProcess) -> Bool {
+        let file = process.executable.split(separator: "\\").last.map { $0.lowercased() } ?? ""
+        if file == "dxsetup.exe" { return true }
+        let key = process.run.key.lowercased()
+        return key.contains("\\commonredist\\directx")
     }
 
     nonisolated static var bundleHas32Bit: Bool { bundled("i386-windows") }
@@ -1118,6 +1141,7 @@ enum DockInstallers {
         }
         let defaultKey = flag("MADEIRA_INSTALL_DEFAULT_KEY")
         let skipDotNet = flag("MADEIRA_INSTALL_SKIP_DOTNET")   // 0: .NET Framework setups run too
+        let skipDirectX = flag("MADEIRA_INSTALL_SKIP_DIRECTX")   // 0: the DirectX redistributable runs too
         let (found, scripts) = Self.found(game, drive: drive, defaultKey: defaultKey)
         // A Record as done / Reset request saved since the last start, before the plan reads
         // the registry.
@@ -1146,7 +1170,7 @@ enum DockInstallers {
                                             done: { DockInstallScripts.marked($0, in: registry[$0.hive] ?? "") },
                                             exists: { resolve($0, drive: drive) != nil },
                                             runnable: { runnable($0, drive: drive, has32Bit: has32Bit, hasMsiexec: hasMsiexec,
-                                                                 skipDotNet: skipDotNet) })
+                                                                 skipDotNet: skipDotNet, skipDirectX: skipDirectX) })
         // ml2020: a publisher's program the script installed (or installs now), by its record's
         // key: the game session's service-manager decision (DockGameSession) reads the count.
         thirdPartyInstalls = items.filter { [.done, .pending, .limit].contains($0.status)
