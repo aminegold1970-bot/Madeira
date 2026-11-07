@@ -1427,6 +1427,16 @@ struct ContentView: View {
                 }
                 Button("Later", role: .cancel) { library.restartNotice = nil; library.restartEntry = nil }
             } message: { Text(library.restartNotice ?? "") }
+            // A Steam game started without Madeira Dock handed itself to Steam and quit.
+            .alert("This game needs Steam", isPresented: Binding(get: { library.steamNeeded != nil },
+                                                                 set: { if !$0 { library.steamNeeded = nil } })) {
+                if let hint = library.steamNeeded, hint.canSwitch {
+                    Button("Use Madeira Dock") { library.useMadeiraDock(hint.id); library.steamNeeded = nil }
+                    Button("Not now", role: .cancel) { library.steamNeeded = nil }
+                } else {
+                    Button("OK", role: .cancel) { library.steamNeeded = nil }
+                }
+            } message: { Text(library.steamNeeded?.message ?? "") }
             // CS_DEBUGGED without a debugger (JIT enabled outside Madeira): offer Madeira's own request.
             .alert("Enable JIT", isPresented: Binding(get: { library.jitNotice != nil },
                                                       set: { if !$0 { library.jitNotice = nil } })) {

@@ -1159,6 +1159,29 @@ final class LibraryModel: ObservableObject {
         NextSteamApp.set(id)
         return "The game asked to start \(name). Madeira runs one game per app session: close Madeira and open it again, and \(name) starts by itself."
     }
+    /// The program the library started ended while a steam.exe it started still ran,
+    /// outside a Madeira Dock session: the game only runs when Steam starts it
+    /// (SteamAPI_RestartAppIfNecessary). Slay the Spire 2 on "Start with: The game" does
+    /// this. env.MADEIRA_STEAM_NEEDED_HINT = 0 leaves the old quiet return to the library.
+    private func steamNeededHint() -> SteamNeededHint? {
+        guard !quitRequested, MadeiraConfig.flag("MADEIRA_STEAM_NEEDED_HINT"), wine_handed_to_steam() != 0,
+              let entry = activeEntry, entry.desktop != true,
+              entry.steamAppID == nil || entry.startsSteamGameDirectly else { return nil }
+        LogStore.shared.log("[steam-needed] \(entry.title) handed itself to Steam; hint shown")
+        if entry.startsSteamGameDirectly {
+            return SteamNeededHint(id: entry.id, message: L("This game only runs when Steam starts it. Switch it to Madeira Dock, then start it again."),
+                                   canSwitch: true)
+        }
+        return SteamNeededHint(id: entry.id, message: L("This game only runs when Steam starts it. Start it from your Steam games in the library instead of as its own program."),
+                               canSwitch: false)
+    }
+    /// The alert's "Use Madeira Dock": the Steam game starts through Madeira Dock again.
+    func useMadeiraDock(_ id: UUID) {
+        guard var entry = entries.first(where: { $0.id == id }), entry.startsSteamGameDirectly else { return }
+        entry.steamStart = nil
+        save(entry)
+        LogStore.shared.log("[steam-needed] \(entry.title): Start with set back to Madeira Dock")
+    }
     private var readOnly = false
     private var metadataInFlight = Set<UUID>()
     /// Entries whose scan result waits for the scroll to end (a card that reappears meanwhile does not scan again).
@@ -1739,6 +1762,15 @@ final class LibraryModel: ObservableObject {
     /// its registry is on disk (MadeiraDockModel.watchReport): the starting screen shows Close
     /// Madeira beside the live log, so the restart it asks for does not depend on the alert.
     @Published var installsRestartReady = false
+    /// A Steam game started without Madeira Dock handed itself to Steam and quit
+    /// (wine_handed_to_steam, WineProcessBridge.m): the alert says to start it through
+    /// Madeira Dock, and offers to switch a Steam game's Start with back to it.
+    struct SteamNeededHint: Identifiable, Equatable {
+        let id: UUID          // the library entry
+        let message: String
+        let canSwitch: Bool   // a Steam game on "Start with: The game"
+    }
+    @Published var steamNeeded: SteamNeededHint? { didSet { if steamNeeded != nil { preparing = nil } } }
     /// CS_DEBUGGED is set but no debugger is attached (JIT was enabled outside
     /// Madeira): the text of the alert that offers Madeira's own Enable JIT.
     @Published var jitNotice: String? { didSet { if jitNotice != nil { preparing = nil } } }
@@ -2069,6 +2101,7 @@ final class LibraryModel: ObservableObject {
     private func finish() {
         if sawProcess, let next = steamRunRequest() { restartNotice = next }
         else if let title = poolAutoTitle { error = JITPoolAuto.message(title) }
+        else if sawProcess, let hint = steamNeededHint() { steamNeeded = hint }
         else if sawProcess, let report = exitReport() { if !getHelpInstead(report, entry: activeEntry) { error = report } }
         poolAutoTitle = nil
         timer?.invalidate(); timer = nil

@@ -50,6 +50,9 @@ void wine_exit_status_reset(void);
 // and fills *appid when one was asked since the last reset.
 void wine_steam_run_requested(unsigned int appid);
 int wine_steam_run_request(uint32_t *appid);
+// The session's own program ended while a steam.exe it started still ran (a Steam
+// game started without Madeira Dock); 1 since the last reset.
+int wine_handed_to_steam(void);
 
 // Steam S0 net-test VPN gate: write C:\madeira-continue.flag into the
 // prefix's drive_c so the paused winhttp-test.exe resumes to the Steam
