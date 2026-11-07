@@ -4325,6 +4325,10 @@ struct ExecutableBrowser: View {
     @State private var error: String?
     var body: some View {
         List {
+            // [battle-net] Get or add Battle.net, at the top of drive_c's list.
+            if BattleNet.enabled, folder.standardizedFileURL == LibraryModel.drive.standardizedFileURL {
+                BattleNetAddRow(select: select)
+            }
             if let error { Text(error).foregroundStyle(.red) }
             ForEach(files, id: \.path) { file in
                 if file.hasDirectoryPath {
@@ -4871,6 +4875,8 @@ struct LibraryDetail: View {
                     .font(.body.monospaced()).lineLimit(1...4)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).smartPunctuationOff()
                 LaunchFlagChips(arguments: $entry.arguments)
+                // [battle-net] Battle.net: one button per Blizzard game.
+                if BattleNet.enabled, BattleNet.isBattleNet(entry) { BattleNetGameChips(arguments: $entry.arguments) }
                 // What the next start runs (ml1163: in the Wine desktop, a batch file or
                 // the services batch, what starts the program).
                 Text(entry.commandPreview)

@@ -35480,6 +35480,286 @@
           }
         }
       }
+    },
+    "Get Battle.net": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net holen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obtener Battle.net"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net 받기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obter o Battle.net"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получить Battle.net"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 Battle.net"
+          }
+        }
+      }
+    },
+    "Add Battle.net": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net hinzufügen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir Battle.net"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net 추가"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar o Battle.net"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить Battle.net"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 Battle.net"
+          }
+        }
+      }
+    },
+    "Battle.net installer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net-Installationsprogramm"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalador de Battle.net"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net 설치 프로그램"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalador do Battle.net"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установщик Battle.net"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net 安装程序"
+          }
+        }
+      }
+    },
+    "Battle.net is installed. Add it to start Blizzard games.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net ist installiert. Füge es hinzu, um Blizzard-Spiele zu starten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net está instalado. Añádelo para iniciar juegos de Blizzard."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net이 설치되어 있습니다. 추가하면 Blizzard 게임을 시작할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Battle.net está instalado. Adicione-o para iniciar jogos da Blizzard."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net установлен. Добавьте его, чтобы запускать игры Blizzard."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net 已安装。添加它即可启动暴雪游戏。"
+          }
+        }
+      }
+    },
+    "Downloads Blizzard's installer. Play it and sign in, then come back here and tap Add Battle.net.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lädt das Installationsprogramm von Blizzard. Starte es und melde dich an, dann komm hierher zurück und tippe auf „Battle.net hinzufügen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descarga el instalador de Blizzard. Ejecútalo e inicia sesión; luego vuelve aquí y toca Añadir Battle.net."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blizzard 설치 프로그램을 내려받습니다. 실행해 로그인한 뒤 여기로 돌아와 Battle.net 추가를 누르세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixa o instalador da Blizzard. Execute-o e entre na conta; depois volte aqui e toque em Adicionar o Battle.net."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачивает установщик Blizzard. Запустите его и войдите, затем вернитесь сюда и нажмите «Добавить Battle.net»."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载暴雪的安装程序。运行它并登录，然后回到这里点按“添加 Battle.net”。"
+          }
+        }
+      }
+    },
+    "Battle.net's installer could not be downloaded. Check the internet connection and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Battle.net-Installationsprogramm konnte nicht geladen werden. Prüfe die Internetverbindung und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo descargar el instalador de Battle.net. Comprueba la conexión a internet y vuelve a intentarlo."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net 설치 프로그램을 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível baixar o instalador do Battle.net. Verifique a conexão com a internet e tente de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось скачать установщик Battle.net. Проверьте подключение к интернету и попробуйте снова."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法下载 Battle.net 安装程序。请检查网络连接后重试。"
+          }
+        }
+      }
+    },
+    "Start a game with Battle.net": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Spiel mit Battle.net starten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar un juego con Battle.net"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battle.net으로 게임 시작"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar um jogo com o Battle.net"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустить игру через Battle.net"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 Battle.net 启动游戏"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
