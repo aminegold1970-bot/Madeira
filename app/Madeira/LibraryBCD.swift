@@ -86,6 +86,7 @@ enum BCDLaunch {
     /// A start from upstream's library: this game's madeira-bcd options. The
     /// FPS limit is the entry's (upstream's FPS picker, which offers 40 FPS too).
     static func applyLibrary(_ entry: LibraryEntry) {
+        applyVCRTArm64(entry)
         if entry.desktop == true {
             applyExtras(avx: false, wineVCRT: false, nvidia: false, profile: nil)
             return
@@ -132,6 +133,49 @@ enum BCDLaunch {
         }
         if let entry, entry.desktop != true, isUnityIL2CPP(entry) { return ("1", "Unity IL2CPP game (GameAssembly.dll)") }
         return nil
+    }
+
+    /// The ARM64 Visual C++ runtime marker (env.MADEIRA_VCRT_ARM64_KEY, written by
+    /// build/ntdll-unix/server_ios.c) for an Unreal Engine game. Its bootstrap program
+    /// sees an ARM64 machine and asks for "Microsoft Visual C++ 2015-2022
+    /// Redistributable (arm64)" on every start (Satisfactory exits with 0x2329, and
+    /// Subnautica 2 does the same); installing the x64 one or wine-vcrt changes nothing.
+    /// Set to 1 here for an Unreal game, unset for every other start so one game's value
+    /// never carries over. A line in madeira.cfg or the game's own file is exported after
+    /// this and wins (0 turns it off for that game). env.MADEIRA_VCRT_ARM64_AUTO = 0 in
+    /// madeira.cfg turns the automatic choice off.
+    static func applyVCRTArm64(_ entry: LibraryEntry?) {
+        guard let entry, entry.desktop != true, MadeiraConfig.flag("MADEIRA_VCRT_ARM64_AUTO"), isUnreal(entry) else {
+            unsetenv("MADEIRA_VCRT_ARM64_KEY")
+            return
+        }
+        setenv("MADEIRA_VCRT_ARM64_KEY", "1", 1)
+        LogStore.shared.log("[vcrt-arm64] Unreal game: MADEIRA_VCRT_ARM64_KEY=1 (automatic; a line in madeira.cfg or the game's config wins, env.MADEIRA_VCRT_ARM64_AUTO = 0 turns this off)")
+    }
+
+    /// A packaged Unreal Engine game keeps an Engine folder (with Binaries or Extras)
+    /// next to its bootstrap program. The game's folder is checked, and for a program
+    /// started below it (a direct Steam start of Binaries\Win64\*-Shipping.exe) each
+    /// folder between the two.
+    static func isUnreal(_ entry: LibraryEntry) -> Bool {
+        guard let url = LibraryEntry.hostURL(ofWindowsPath: entry.windowsPath) else { return false }
+        var isDir: ObjCBool = false
+        let fm = FileManager.default
+        let folder = (fm.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue ? url : url.deletingLastPathComponent())
+            .resolvingSymlinksInPath().standardizedFileURL
+        var candidates = [folder]
+        if let launched = LibraryEntry.hostURL(ofWindowsPath: entry.launchWindowsPath)?.resolvingSymlinksInPath().standardizedFileURL,
+           launched.path.hasPrefix(folder.path + "/") {
+            var dir = launched.deletingLastPathComponent()
+            while dir.path.hasPrefix(folder.path + "/") { candidates.append(dir); dir = dir.deletingLastPathComponent() }
+        }
+        return candidates.contains { dir in
+            let engine = dir.appendingPathComponent("Engine", isDirectory: true)
+            return ["Binaries", "Extras"].contains { sub in
+                var d: ObjCBool = false
+                return fm.fileExists(atPath: engine.appendingPathComponent(sub).path, isDirectory: &d) && d.boolValue
+            }
+        }
     }
 
     /// A Unity IL2CPP build keeps GameAssembly.dll next to its exe. A direct Steam
