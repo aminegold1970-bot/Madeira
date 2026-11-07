@@ -3976,6 +3976,9 @@ struct LibraryView: View {
             }
             .refreshable { await SteamGamesSection.refresh() }
             .id(shelf)
+            // A new store's page replaces the old one at once: no cross-fade, which looked like
+            // ghosting and felt slow (Cameron, Wave 9).
+            .transition(.identity)
             // The ringed cover stays on screen.
             .onReceive(MenuPad.shared.$focus) { id in
                 guard let id, !id.hasPrefix("side:") else { return }
@@ -4020,7 +4023,11 @@ struct LibraryView: View {
         let focus = pad.focus ?? MenuPad.side(current)
         func pick(_ next: LibraryShelf, enter: Bool) {
             next.unfold()
-            if next != current { shelf = next.rawValue; pad.frames = [:] }
+            if next != current {
+                var instant = Transaction(); instant.disablesAnimations = true
+                withTransaction(instant) { shelf = next.rawValue }
+                pad.frames = [:]
+            }
             LogStore.shared.log("[menu-pad] store=\(next.rawValue)")
             // The ring goes to the store's row, and into its page once the page is laid out
             // (it stays on the row when the page has nothing to ring).
