@@ -154,6 +154,12 @@ OVERLAY = {
                         "pool: reusable 3 seconds later, once no thread runs in them. Before, they stayed in use "
                         "until Madeira closed, and a game started after many such exits got 16 MB code buffers and "
                         "ran slowly. 0 keeps them in use, as before."},
+    "env.MADEIRA_JIT_POOL_NOTICE_NOW": {"category": "Memory & JIT pool", "title": "Say at once when a game ran out of JIT memory",
+                "kind": "bool", "default": "1",
+                "note": "Default on. When a library game's start runs out of JIT pool ([jit-pool] EXHAUSTED) while the "
+                        "starting screen is up, the screen says Not enough memory at once and offers Close Madeira; the "
+                        "next app run starts the game by itself. 0: the start waits for Steam's code 45 and the alert "
+                        "comes after the session, as before."},
     "env.MADEIRA_JIT_POOL_AUTO": {"category": "Memory & JIT pool", "title": "Bigger JIT pool for a game that ran out",
                 "kind": "bool", "default": "1",
                 "note": "Default on. A library game whose session logs [jit-pool] EXHAUSTED gets pool-split = 1 and "
