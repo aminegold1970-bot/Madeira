@@ -3638,6 +3638,8 @@ struct LibraryView: View {
         } message: { Text(model.error ?? "") }
         // Signing that runs out: the refresh, and the offer when it could not run (SigningRefresh.swift).
         .modifier(SigningRefreshOffer())
+        // (get-help) After a game stopped by itself: "<game> Stopped. Get Help?" (GetHelpView.swift).
+        .modifier(GetHelpOffer())
         // A setup opened from Files, a chat or a madeira://setup link (GameSetupShare.swift).
         .modifier(GameSetupInboxPresenter())
         .fullScreenCover(isPresented: $onboarding.presented) { OnboardingView() }
@@ -3657,7 +3659,7 @@ struct LibraryView: View {
         .onAppear { GlassSkin.shared.start() }
         .onDisappear { GlassSkin.shared.stop() }
         .onReceive(controller.commands) { command in
-            guard selected == nil, !browser, !onboarding.presented else { return }
+            guard selected == nil, !browser, !onboarding.presented, GetHelpCenter.shared.open == nil else { return }
             // The shoulders switch tabs; with the store sidebar they switch stores (MenuPad.swift),
             // and in Settings Menu (and B on iPad, where Settings has no pushed pages) goes back to
             // the library, as the tab switch is hidden.
@@ -4380,6 +4382,8 @@ struct LibraryDetail: View {
     @State private var confirmReset = false
     /// (compat-report) "Copied" on the button for 2 s after a tap.
     @State private var compatCopied = false
+    /// (get-help) The Get Help sheet (GetHelpView.swift).
+    @State private var getHelp = false
     @State private var leaving = false
     @State private var error: String?
     @State private var copiedLink = false
@@ -4627,7 +4631,7 @@ struct LibraryDetail: View {
     }
     private var padItems: [String] {
         ["play", "fps", "toggle:performance", "toggle:touch"] + pageGroups.flatMap { $0 }.map { "page:\($0)" }
-            + (steamUninstallable != nil ? ["uninstall"] : [])
+            + (GetHelp.enabled ? ["help"] : []) + (steamUninstallable != nil ? ["uninstall"] : [])
     }
     private func padMove(_ step: Int, reader: ScrollViewProxy) {
         let items = padItems
@@ -4645,6 +4649,7 @@ struct LibraryDetail: View {
         case "toggle:performance": entry.performance.toggle()
         case "toggle:touch": entry.touchControls.toggle()
         case "fps": entry.fpsMode = FPSChoice.next(after: entry.fpsMode)
+        case "help": getHelp = true
         case "uninstall": confirmSteamUninstall = true
         default:
             if let page = pageGroups.flatMap({ $0 }).first(where: { "page:\($0)" == padItem }) {
@@ -5025,6 +5030,10 @@ struct LibraryDetail: View {
         } header: { Text("Advanced") } footer: {
             Text("Per-game madeira.cfg lines; they override the global file.")
         }
+        // (get-help) While lines Get Help added are in this game's config (GetHelpView.swift).
+        if GetHelp.enabled {
+            GetHelpUndoSection(windowsPath: entry.windowsPath, title: entry.title) { reloadBCD() }
+        }
         // (compat-report) Discord: a one-tap copy of #game-compatibility's report format. Here and not in
         // Game details' last group, which stays short with Uninstall on its own. env.MADEIRA_COMPAT_REPORT = 0 hides it.
         if CompatReport.enabled {
@@ -5158,6 +5167,17 @@ struct LibraryDetail: View {
                             }
                         }
                     }
+                    // (get-help) Get Help: the game's report to Madeira's help server, an answer in plain
+                    // words and settings to apply (GetHelpView.swift). env.MADEIRA_GET_HELP = 0 hides it.
+                    if GetHelp.enabled {
+                        VStack(alignment: .leading, spacing: 8) {
+                            detailGroup {
+                                detailRow("help", last: true) { GetHelpRow { getHelp = true }.buttonStyle(.plain) }
+                            }
+                            Text("Something wrong with this game? Get Help looks at what happened and tells you what to try.")
+                                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
+                        }
+                    }
                     // A Steam game Madeira downloaded: Uninstall on this page too.
                     if steamUninstallable != nil {
                         detailGroup {
@@ -5181,7 +5201,7 @@ struct LibraryDetail: View {
             }
             // Up and down move the ring (B and A are handled below, with the rest of the page).
             .onReceive(LibraryController.shared.commands) { command in
-                guard path.isEmpty, !leaving, !findCover, !importCover, !remove, !confirmReset,
+                guard path.isEmpty, !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset,
                       command == "up" || command == "down" else { return }
                 if pad.show() { return }
                 padMove(command == "up" ? -1 : 1, reader: reader)
@@ -5207,6 +5227,8 @@ struct LibraryDetail: View {
             }
         }
         .sheet(isPresented: $shareSetup) { GameSetupShareSheet(entry: entry) }
+        // (get-help) Apply writes the game's config: the page reads it again when the sheet goes.
+        .getHelpSheet($getHelp, entry: entry) { reloadBCD() }
         .sheet(item: $setupToApply) { pending in
             GameSetupApplySheet(setup: pending.setup, gameTitle: entry.title,
                                 otherGame: pending.setup.match(steamAppID: entry.steamAppID, program: GameSetup.programName(entry)) == 0) { controls, ini in
@@ -5253,7 +5275,7 @@ struct LibraryDetail: View {
             withTransaction(instant) { path = old }
         }
         .onReceive(LibraryController.shared.commands) { command in
-            guard !leaving, !findCover, !importCover, !remove, !confirmReset else { return }
+            guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset else { return }
             if command == "back" {
                 if path.isEmpty { model.save(entry); dismiss() }
                 else { var instant = Transaction(); instant.disablesAnimations = true; withTransaction(instant) { path.removeLast() } }
