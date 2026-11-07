@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The library's top row shows the installed Madeira and the free space (LibraryInfoLine).
-Players asked for both on the front screen. Read from the sources.
+"""Settings' status line shows the installed Madeira and the free space (LibraryInfoLine), at its far right in
+Ready to play's font (Cameron moved it there from the library page, Wave 7). Read from the sources.
 
-1. The row right of Desktop (desktopButton, used by both library layouts) ends with it.
+1. LibraryStatus's line (JIT, Memory+, Ready to play) ends with it; the library page no longer has it.
 2. It shows BuildStamp.text and the free space of LibraryModel.drive, read off the main
    thread when the library appears and every 30 s; env.MADEIRA_LIBRARY_INFO = 0 hides it.
 3. "%@ free" is translated; the catalog lists the switch.
@@ -24,16 +24,18 @@ def check(what, cond):
     ok &= bool(cond)
 
 
-start = lib.index("    private var desktopButton: some View {")
-row = lib[start:lib.index("\n    }\n", start)]
-check("the Desktop row ends with the info line", row.rstrip().endswith("Spacer(minLength: 8)\n            LibraryInfoLine()\n        }"))
-check("both layouts show the Desktop row",
-      "desktop: { AnyView(desktopButton) }" in lib and "desktopButton\n" in lib and "return desktop()" in grid)
+start = lib.index("struct LibraryStatus: View {")
+status = lib[start:lib.index("\n}\n", start)]
+check("Settings' status line ends with it, at the far right (settings-info-right)",
+      'Text("Ready to play")' in status and
+      status.index('Text("Ready to play")') < status.index("Spacer(minLength: 8)\n                LibraryInfoLine()"))
+check("no longer on the library page", lib.count("LibraryInfoLine()") == 1)
 start = lib.index("struct LibraryInfoLine: View {")
 view = lib[start:lib.index("\n}\n", start)]
 check("the build and the free space", 'Text(verbatim: "Madeira \\(BuildStamp.text)")' in view and "freeText(free)" in view)
 check("free space of the games' drive, off the main thread",
       "LibraryModel.drive" in view and "DispatchQueue.global(qos: .utility).async" in view and "drive.freeSpace" in view)
+check("Ready to play's font", ".font(.footnote.weight(.semibold)).foregroundStyle(.secondary)" in view)
 check("on appear and every 30 s", "onAppear { update() }" in view and "Timer.publish(every: 30" in view)
 check("switch", 'MadeiraConfig.flag("MADEIRA_LIBRARY_INFO")' in view and "if Self.shown {" in view)
 check('"%@ free" translated', "%@ free" in strings and len(strings["%@ free"]["localizations"]) >= 6)

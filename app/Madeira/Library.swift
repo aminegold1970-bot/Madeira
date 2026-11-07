@@ -2956,9 +2956,10 @@ struct LibraryBadges: View {
     }
 }
 
-/// The library's top row, right of Desktop: the installed Madeira (BuildStamp) and the free
-/// space on the drive games go to. Players asked for both on the front screen. Read when the
-/// library appears and every 30 s. env.MADEIRA_LIBRARY_INFO = 0 hides it.
+/// Settings' status line, at its far right (after JIT, Memory+ and Ready to play, in Ready to
+/// play's font): the installed Madeira (BuildStamp) and the free space on the drive games go to.
+/// Players asked for both in an easy place; Cameron wanted them here rather than on the library
+/// page (Wave 7). Read when Settings appears and every 30 s. env.MADEIRA_LIBRARY_INFO = 0 hides it.
 struct LibraryInfoLine: View {
     @State private var free: Int64?
     let ticks = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
@@ -2973,7 +2974,7 @@ struct LibraryInfoLine: View {
                 Text(verbatim: "Madeira \(BuildStamp.text)").lineLimit(1).minimumScaleFactor(0.7)
                 if let text = Self.freeText(free) { Text(text).lineLimit(1) }
             }
-            .font(.caption2).foregroundStyle(.secondary)
+            .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
             .onAppear { update() }.onReceive(ticks) { _ in update() }
         }
@@ -3003,6 +3004,9 @@ struct LibraryStatus: View {
                     Text("Ready to play").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         .padding(.leading, 4)
                 }
+                // The build and the free space, at the line's far right (settings-info-right).
+                Spacer(minLength: 8)
+                LibraryInfoLine()
             }
             if !memory {
                 Text("Memory+ requires the Increased Memory Limit entitlement in this signed copy of Madeira. Enabling JIT does not grant it. Check that your signing tool enables this capability for Madeira, then sign and install the updated app without deleting your existing installation.")
@@ -3891,9 +3895,6 @@ struct LibraryView: View {
                     .accessibilityHint("Steam's gamepad interface in the Wine desktop")
             }
 #endif
-            // Which Madeira this is and the space left for games, at a glance (LibraryInfoLine).
-            Spacer(minLength: 8)
-            LibraryInfoLine()
         }
     }
     /// The zoomable page (LibraryGridPage.swift): the card layouts as one pinchable collection view, with the same sheets and rules as `library`.
