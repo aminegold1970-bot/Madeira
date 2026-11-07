@@ -205,14 +205,18 @@ struct SettingsPageView: View {
                 Text("Close Madeira from the app switcher and open it again to switch interfaces.")
             }
             .sheet(item: $sheet, onDismiss: { refresh += 1 }) { sheet in
-                switch sheet {
-                case .allSettings: AllSettingsView()
-                case .steamSignIn: SteamSignInView()
-                case .gogSignIn: GOGSignInView()
-                case .epicSignIn: EpicSignInView()
-                case .eaSignIn: EASignInView()
-                case .dock: MadeiraDockView(start: startDock)
+                Group {
+                    switch sheet {
+                    case .allSettings: AllSettingsView()
+                    case .steamSignIn: SteamSignInView()
+                    case .gogSignIn: GOGSignInView()
+                    case .epicSignIn: EpicSignInView()
+                    case .eaSignIn: EASignInView()
+                    case .dock: MadeiraDockView(start: startDock)
+                    }
                 }
+                // A controller's B closes it, and the Settings list leaves the pad alone meanwhile.
+                .menuPadSheet()
             }
     }
 
@@ -335,12 +339,15 @@ struct SettingsSplit<Results: View>: View {
     var startDock: (DockGame, Bool) -> Void
     let enableJIT: () -> Void
     let library: () -> Void
+    /// Settings is the tab showing, so a controller's presses are this page's.
+    var active = true
     @ViewBuilder let results: () -> Results
     @AppStorage("madeiraSettingsPage") private var picked = SettingsPages.Page.appearance.key
     @State private var memory = false
     @State private var free: Int64?
     @ObservedObject private var jitState = LibraryJITState.shared
     @ObservedObject private var liquidMetal = LiquidMetalSetting.shared
+    @ObservedObject private var pad = MenuPad.shared
     let ticks = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     private var pages: [SettingsPages.Page] { SettingsPages.groups.flatMap { $0.1 }.filter(\.shown) }
@@ -365,6 +372,16 @@ struct SettingsSplit<Results: View>: View {
         .background(LibrarySidebar.page.ignoresSafeArea())
         .onAppear { update(); LogStore.shared.log("[settings-split] page=\(current.key)") }
         .onReceive(ticks) { _ in update() }
+        // A controller (MenuPad.swift): up and down go through the pages, the ring on the
+        // chosen one; B or Menu goes back to the library (LibraryView).
+        .onReceive(LibraryController.shared.commands) { command in
+            guard active, MenuPad.enabled, pad.sheets == 0, Date() >= pad.quietUntil, command == "up" || command == "down" else { return }
+            if pad.show() { return }
+            let index = pages.firstIndex(of: current) ?? 0
+            let next = pages[max(0, min(pages.count - 1, index + (command == "up" ? -1 : 1)))]
+            search = ""; picked = next.key
+            LogStore.shared.log("[settings-split] page=\(next.key)")
+        }
     }
 
     private var list: some View {
@@ -473,6 +490,10 @@ struct SettingsSplit<Results: View>: View {
             }
             .padding(.horizontal, 10).frame(minHeight: 44)
             .background(selected ? LibrarySidebar.picked : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(LibrarySidebar.blue, lineWidth: 3)
+                    .opacity(selected && pad.ring ? 1 : 0).allowsHitTesting(false)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
