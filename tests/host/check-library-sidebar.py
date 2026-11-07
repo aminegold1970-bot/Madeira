@@ -67,6 +67,41 @@ require(len(keys) == 11 and not missing, 'the unfolded keys are the sections\' o
 
 require(re.search(r'if !sidebarShown \{\s*Picker\("Group by"', library) is not None, 'Group by is hidden with the sidebar')
 require('[library-sidebar] shelf=' in side, 'the log line')
+# Cameron, Nov 7 (Wave 8 on iPad): the rail must not start below the bar with a hard edge.
+require('.toolbar(sidebarShown && (tab == 0 || (LibrarySidebar.padSettings && SettingsPages.enabled)) ? .hidden : .automatic, for: .navigationBar)' in library
+        and 'LibrarySidebarHeader(search: $search, rail: rail, options: { libraryOptions }, add: { browser = true })' in library,
+        'the sidebar page (and iPad Settings) hides the bar and draws its buttons beside the sidebar')
+require(side.count('.ignoresSafeArea(edges: [.top, .bottom, .leading])') == 2,
+        'the sidebar and its slide-out list run the full height of the screen')
+require('ToolbarItem(placement: .topBarTrailing) { libraryOptions }' in library, 'one library menu, in the bar or beside the sidebar')
+# Cameron, Nov 7 (approved mockups): search in the sidebar, no tab switch, the gear at the bottom left,
+# JIT and Memory+ on the folded page, and iPad Settings laid out like the iPad's Settings app.
+frame = side[side.index('struct LibrarySidebarFrame'):side.index('struct LibrarySidebarTitle')]
+header = side[side.index('struct LibrarySidebarHeader'):side.index('struct LibraryStatusChips')]
+require('TextField(L("Search your library"), text: $search)' in frame and '.focused($searchFocused)' in frame
+        and 'Image(systemName: "magnifyingglass")' in frame and 'searchFocused = true' in frame,
+        'search is at the top of the list, and the rail\'s magnifier opens it ready to type')
+require('TextField' not in header and 'if rail { LibraryStatusChips() }' in header,
+        'the page has no search bar of its own; JIT and Memory+ show there with the icon rail')
+chips = side[side.index('struct LibraryStatusChips'):]
+require('chip("JIT", jit' in chips and 'chip("Memory+", memory' in chips and 'on ? LibrarySidebar.green : Color.secondary' in chips
+        and ' on"' not in chips, 'the tags read JIT and Memory+, green when on and grey when off')
+require(library.count('.toolbar(sidebarShown ? .hidden : .automatic, for: .tabBar)') == 2,
+        'the Library and Settings switch is hidden with the sidebar, on both tabs')
+require('Button { switchTab(to: 0) } label: { Label(L("Library"), systemImage: "square.grid.2x2") }' in library,
+        'iPhone Settings has a way back to the library')
+require(re.search(r'if sidebarShown, SettingsPages\.enabled, LibrarySidebar\.padSettings \{\s*// [^\n]*\n\s*SettingsSplit\(', library) is not None
+        and 'UIDevice.current.userInterfaceIdiom == .pad' in side,
+        'iPad Settings uses the split layout; iPhone keeps its list')
+split = pages[pages.index('struct SettingsSplit'):pages.index('/// The credits')]
+require('Text(verbatim: "Madeira \\(BuildStamp.text)")' in split and 'LibraryInfoLine.freeText(free)' in split
+        and 'TextField(L("Search settings"), text: $search)' in split and 'SettingsPageView(page: current, startDock: startDock, header: true)' in split
+        and 'action: library' in split and 'action: enableJIT' in split,
+        'iPad Settings: the build under the title, search, JIT, Memory+ and free space, the page with its header, the way back')
+blurbs = pages[pages.index('var blurb: String'):pages.index('// A page shows when')]
+cases = re.search(r'case ([^\n]+)\n\s*appearance, advanced, logs, credits', pages).group(1).replace(',', ' ').split() + ['appearance', 'advanced', 'logs', 'credits']
+require(all(f'case .{c}: return L("' in blurbs for c in cases), 'every Settings page has its line under the title')
+require('[settings-split] page=' in split, 'the Settings log line')
 require('MADEIRA_LIBRARY_SIDEBAR' in docs and 'Appearance › **Store sidebar**' in docs and '**Ready to play**' in docs, 'docs/LIBRARY.md: the sidebar and its switch')
 
 print('check-library-sidebar: ' + ('FAIL' if failures else 'PASS'))
