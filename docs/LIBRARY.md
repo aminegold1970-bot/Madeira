@@ -37,6 +37,21 @@ Removing an entry never removes the game's files or saves.
 
 ## Library screen
 
+- Store sidebar (the default; `env.MADEIRA_LIBRARY_SIDEBAR = 0` brings back the
+  page described below): a list on the left with **Ready to play** (every
+  installed game of every store and the games you added, most recently played
+  first; a cover opens the game's page, where **Play** is), then **Steam**,
+  **Epic Games**, **GOG**, **itch.io** and **EA app** (the stores that are on,
+  each with its game count or **Sign in**), then **Other games** last, and
+  **Windows desktop** and **Settings** at the bottom. The right side shows the
+  chosen entry: a store's page is that store's section below (sign-in card,
+  installed games, **Not installed**), unfolded when it is opened from the
+  list. Sideways on an iPad the list shows names; upright, on an iPhone and in
+  narrow windows it is a rail of store icons, and **≡** slides the full list
+  out over the page (tap outside it to close). The chosen entry is remembered.
+  Group by is not offered (the sidebar groups by store); the layout, Sort by,
+  search and pull to refresh work as below. On a controller, up and down
+  change the entry. The log notes `[library-sidebar] shelf=<entry>`.
 - Layouts: cards, compact cards, list and compact list (one short row per
   game). Sort by last played, name, date added or folder size. Search by title.
 - Group by: **Platform** (the default) is the sections below. **Last played**
@@ -563,6 +578,7 @@ menu owns input, the game sees a connected pad at rest.
 | `MADEIRA_ONBOARDING` | on | first-run setup never opens, and Settings › JIT/Steam have no **Run setup again** |
 | `MADEIRA_LIBRARY_COLLAPSE` | on | the **Steam** and **Other games** titles do not collapse (**Not installed** still folds) |
 | `MADEIRA_LIBRARY_TABS` | on | no store tabs: every section on one page |
+| `MADEIRA_LIBRARY_SIDEBAR` | on | the library page without the store sidebar: the store tabs and Group by are back |
 | `MADEIRA_LIBRARY_AMBIENT` | on | no ambient light around the library's grid cards |
 
 Opt-in (`env.NAME = 1`), off by default:

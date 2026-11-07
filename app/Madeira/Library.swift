@@ -3454,6 +3454,8 @@ struct LibraryView: View {
     @AppStorage("madeiraLibraryHideOthers") private var hideOthers = false
     // The store tab shown with Group by Platform (LibraryStoreTab).
     @AppStorage(LibraryStoreTab.key) private var storeTab = LibraryStoreTab.all.rawValue
+    // The shelf the store sidebar shows (LibrarySidebar.swift).
+    @AppStorage(LibrarySidebar.key) private var shelf = LibraryShelf.ready.rawValue
     private var storeTabs: [LibraryStoreTab] {
         group == "platform" ? LibraryStoreTab.available(steam: MadeiraDock.enabled && (SteamGamesSection.shown || SteamGamesSection.hasInstalled)) : []
     }
@@ -3494,7 +3496,11 @@ struct LibraryView: View {
         // names stay for VoiceOver.
         TabView(selection: Binding(get: { tab }, set: { switchTab(to: $0) })) {
             // The card layouts: the zoomable page or the original one (LibraryGridArm).
-            Group { if LibraryGridArm.zoomable(setting: zoomableGrid, layout: layout) { zoomableLibrary } else { library } }
+            // The store sidebar (LibrarySidebar.swift) unless env.MADEIRA_LIBRARY_SIDEBAR = 0.
+            Group {
+                if LibrarySidebar.enabled { sidebarLibrary }
+                else if LibraryGridArm.zoomable(setting: zoomableGrid, layout: layout) { zoomableLibrary } else { library }
+            }
                 .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
                 .tabItem { Image(systemName: "square.grid.2x2.fill").accessibilityLabel("Library") }
                 .tag(0)
@@ -3575,12 +3581,15 @@ struct LibraryView: View {
                         Label("Compact list", systemImage: "list.dash").tag("compactList")
                     }
                 }
+                // The sidebar groups by store itself.
+                if !LibrarySidebar.enabled {
                 Picker("Group by", selection: $group) {
                     Label("Last played", systemImage: "clock.arrow.circlepath").tag("played")
                     Label("Installed", systemImage: "arrow.down.circle").tag("installed")
                     Label("Platform", systemImage: "square.stack").tag("platform")
                     Label("None", systemImage: "square.grid.2x2").tag("none")
                 }.pickerStyle(.menu)
+                }
                 Picker("Sort by", selection: $sort) {
                     Label("Last played", systemImage: "clock").tag("played")
                     Label("Name", systemImage: "textformat.abc").tag("name")
@@ -3841,6 +3850,69 @@ struct LibraryView: View {
         }
         }
         }
+    }
+    /// The store sidebar's page (LibrarySidebar.swift): a list of shelves on the left and the
+    /// chosen one on the right. A store's page is its own section, as on the page above, so
+    /// sign-in, installs and game pages work the same; Ready to play lists every installed
+    /// game; Other games the games you added.
+    private var sidebarLibrary: some View {
+        LibrarySidebarFrame(selection: $shelf,
+                            readyCount: LibraryReadyGame.all(search: "").count,
+                            otherCount: model.entries.filter { $0.desktop != true && $0.listedInLibrary && $0.steamAppID == nil && $0.epicAppName == nil && $0.gogProductID == nil && $0.itchGameID == nil && $0.eaOfferID == nil }.count,
+                            desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry },
+                            settings: { switchTab(to: 1) }) { shelf, width in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    switch shelf {
+                    case .ready:
+                        LibraryReadyGames(search: search, width: width, open: { selected = $0 })
+                    case .steam:
+                        SteamGamesSection(search: search, layout: layout, sort: sort, width: width, part: .all, open: { selected = $0 })
+                    case .epic:
+                        EpicGamesSection(search: search, layout: layout, width: width, open: { selected = $0 })
+                    case .gog:
+                        GOGGamesSection(search: search, layout: layout, width: width, open: { selected = $0 })
+                    case .itch:
+                        ItchGamesSection(search: search, layout: layout, width: width, open: { selected = $0 })
+                    case .ea:
+                        EAGamesSection(search: search, layout: layout, width: width, open: { selected = $0 })
+                    case .other:
+                        LibraryShelfTitle(title: L("Other games"), note: L("Games that aren't from a store."))
+                        if entries.isEmpty {
+                            Text(search.isEmpty
+                                 ? L("Copy a game's folder into Madeira › wine › drive_c with the Files app, then tap + and choose its .exe.")
+                                 : L("No other games match your search."))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            cells(entries, width: width)
+                        }
+                        Button { browser = true } label: {
+                            Label("Add a game", systemImage: "plus").font(.headline).frame(minHeight: 44).padding(.horizontal, 18)
+                                .foregroundStyle(.white).background(LibrarySidebar.blue, in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                // Ambient light behind the store sections' cards, as on the page above.
+                .backgroundPreferenceValue(AmbientGlowKey.self) { AmbientGlowLayer(items: $0) }
+                .padding(16).frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .refreshable { await SteamGamesSection.refresh() }
+            .id(shelf)
+        }
+        // A controller: up and down change the shelf, + adds a game.
+        .onReceive(controller.commands) { command in
+            guard tab == 0, selected == nil, !browser, !onboarding.presented else { return }
+            if command == "add" { browser = true }
+            else if command == "up" || command == "down" {
+                let shelves = LibraryShelf.available
+                let index = shelves.firstIndex(of: LibraryShelf.current(shelf)) ?? 0
+                let next = shelves[(index + (command == "up" ? -1 : 1) + shelves.count) % shelves.count]
+                next.unfold(); shelf = next.rawValue
+            }
+        }
+        .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit))
+        .onChange(of: scenePhase) { _, phase in if phase == .active { model.refreshFlag() } }
+        .onAppear { GlassSkin.shared.start() }
     }
     /// The Desktop button at the top of the page (both grids).
     private var desktopButton: some View {
