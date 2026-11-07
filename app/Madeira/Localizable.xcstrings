@@ -9161,46 +9161,6 @@
         }
       }
     },
-    "Frame rate and screen settings for games.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bildrate und Bildschirmeinstellungen für Spiele."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Velocidad de fotogramas y ajustes de pantalla para los juegos."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "게임의 프레임 속도와 화면 설정입니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Taxa de quadros e ajustes de tela para os jogos."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Частота кадров и настройки экрана для игр."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "游戏的帧率和屏幕设置。"
-          }
-        }
-      }
-    },
     "Free games (and pay-what-you-want ones) install without buying. A paid game needs buying on itch.io first; it then shows in the library by itself, as do the games in your itch.io collections.": {
       "localizations": {
         "de": {
@@ -10681,42 +10641,42 @@
         }
       }
     },
-    "How games are drawn on this device.": {
+    "How games are drawn, and their frame rate on this screen.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wie Spiele auf diesem Gerät dargestellt werden."
+            "value": "Wie Spiele dargestellt werden und ihre Bildrate auf diesem Bildschirm."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cómo se dibujan los juegos en este dispositivo."
+            "value": "Cómo se dibujan los juegos y su velocidad de fotogramas en esta pantalla."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 기기에서 게임 화면을 그리는 방식입니다."
+            "value": "게임 화면을 그리는 방식과 이 화면에서의 프레임 속도입니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Como os jogos são desenhados neste dispositivo."
+            "value": "Como os jogos são desenhados e sua taxa de quadros nesta tela."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Как игры отрисовываются на этом устройстве."
+            "value": "Как отрисовываются игры и с какой частотой кадров на этом экране."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "游戏在此设备上的绘制方式。"
+            "value": "游戏的绘制方式，以及它们在此屏幕上的帧率。"
           }
         }
       }
