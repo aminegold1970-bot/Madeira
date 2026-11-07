@@ -112,6 +112,18 @@ def nearest(f, direction, frames, jump=None):
     return best and best[0]
 
 
+# Wave 10: one A on a cover opened Game details, then the system's focus opened Controls and
+# Gyro aim & turbo by itself. The details' lists take no system focus with a controller, and a
+# page that opens while the ring shows is undone.
+require('list.allowsFocus = false; list.selectionFollowsFocus = false' in pad, 'the lists take no system focus')
+require('!GCController.controllers().isEmpty' in pad and 'func menuPadNoSystemFocus()' in pad, 'only while a controller is connected')
+require('UIFocusSystem.didUpdateNotification' in pad and '[menu-pad] system focus moved to' in pad, 'the system focus is logged')
+detail = library[library.index('struct LibraryDetail: View'):library.index("struct BCDGameValues")]
+require(detail.count('.menuPadNoSystemFocus()') >= 4, 'Game details, its pages, Controller binds and Gyro aim & turbo')
+require('MenuPad.shared.ring, new.count > old.count' in detail and 'withTransaction(instant) { path = old }' in detail,
+        'a page the controller did not open is undone')
+require('[menu-pad] details: stopped a page the controller did not open' in detail, 'and logged (marker)')
+
 grid = {f'{r}{c}': (c * 180, r * 280, 164, 260) for r in range(6) for c in range(4)}
 grid['signin'] = (0, -120, 700, 80)
 require(nearest(grid['00'], 'right', grid) == '01' and nearest(grid['03'], 'right', grid) is None, 'right: the next cover; none past the row')

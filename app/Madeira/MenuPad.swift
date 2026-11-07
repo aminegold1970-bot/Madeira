@@ -4,6 +4,7 @@
 import SwiftUI
 import UIKit
 import Combine
+import GameController
 
 // A controller in Madeira's own menus, on the store sidebar's library (LibrarySidebar.swift).
 // The pad is player 1's, read by GamepadInput and turned into commands by LibraryController,
@@ -122,8 +123,73 @@ import Combine
             .flatMap(\.windows).first(where: { $0.isKeyWindow }) else { return }
         GamepadEventClaim.install(on: window)
         if !claimLogged { claimLogged = true; LogStore.shared.log("[menu-pad] controller events claimed on the window") }
+        watchSystemFocus()
     }
     private var claimLogged = false
+
+    /// The log names where the system's own focus goes while the ring shows (the first 30
+    /// moves), so a page that still walks by itself can be traced.
+    private func watchSystemFocus() {
+        guard !focusWatched else { return }
+        focusWatched = true
+        NotificationCenter.default.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { note in
+            let context = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+            let next = context?.nextFocusedItem.map { String(describing: type(of: $0)) } ?? "nothing"
+            MainActor.assumeIsolated {
+                guard MenuPad.shared.focusMoves < 30 else { return }
+                MenuPad.shared.focusMoves += 1
+                LogStore.shared.log("[menu-pad] system focus moved to \(next)")
+            }
+        }
+    }
+    private var focusWatched = false
+    private var focusMoves = 0
+    /// A list that no longer takes the system's focus (MenuPadNoSystemFocus), logged once.
+    func noFocusApplied(_ count: Int) {
+        guard !noFocusLogged else { return }
+        noFocusLogged = true
+        LogStore.shared.log("[menu-pad] game details list takes no system focus (\(count))")
+    }
+    private var noFocusLogged = false
+}
+
+/// iPadOS walks a Form with the controller through its own focus: one A on a cover opened Game
+/// details, then Controls and Gyro aim & turbo opened by themselves and the walk ended at the
+/// bottom (Cameron, Wave 10, after the window's claim). While a controller is connected the
+/// Form's list takes no system focus; touch, and Madeira's own commands, work as before.
+struct MenuPadNoSystemFocus: UIViewRepresentable {
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ view: Probe, context: Context) {}
+
+    final class Probe: UIView {
+        override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { nil }
+        override var canBecomeFocused: Bool { false }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            // The list is in the hierarchy once the Form's first layout ran.
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+        private func apply() {
+            var ancestor = superview
+            for _ in 0..<8 {
+                guard let view = ancestor else { return }
+                let found = Self.lists(in: view, depth: 5)
+                if !found.isEmpty {
+                    for list in found { list.allowsFocus = false; list.selectionFollowsFocus = false }
+                    MenuPad.shared.noFocusApplied(found.count)
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+        static func lists(in view: UIView, depth: Int) -> [UICollectionView] {
+            if let list = view as? UICollectionView { return [list] }
+            guard depth > 0 else { return [] }
+            return view.subviews.flatMap { lists(in: $0, depth: depth - 1) }
+        }
+    }
 }
 
 /// Sees every touch on the window and fails at once, so taps, scrolls and buttons are untouched.
@@ -183,6 +249,14 @@ extension View {
     /// A controller-reachable item (MenuPad): `id` is unique on the page.
     @ViewBuilder func menuPad(_ id: String, cornerRadius: CGFloat = 14, action: @escaping () -> Void) -> some View {
         if MenuPad.enabled { modifier(MenuPadFocusable(id: id, cornerRadius: cornerRadius, action: action)) } else { self }
+    }
+
+    /// A Form the system's focus must not walk while a controller is connected
+    /// (MenuPadNoSystemFocus): Game details and its pages.
+    @ViewBuilder func menuPadNoSystemFocus() -> some View {
+        if MenuPad.enabled, GamepadInput.enabled, !GCController.controllers().isEmpty {
+            background(MenuPadNoSystemFocus().frame(width: 0, height: 0).allowsHitTesting(false))
+        } else { self }
     }
 
     /// A sheet over the library (a store game's sheet): while it is up the library leaves the
