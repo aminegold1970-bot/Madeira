@@ -180,6 +180,9 @@ struct GOGGameArtwork: View {
     var body: some View {
         if let entry = library.entries.first(where: { $0.gogProductID == item.id }), entry.coverFile != nil {
             LibraryArtwork(entry: entry)
+        } else if LibraryCachedArtwork.enabled {
+            // Downsampled, kept in memory and on disk (LibraryCoverCache.swift).
+            LibraryCachedArtwork(source: .store("gog", "\(item.id)", item.cover))
         } else {
             GeometryReader { geometry in
                 ZStack {

@@ -2433,6 +2433,15 @@ struct LibraryArtwork: View {
     let entry: LibraryEntry
     var backdrop = false
     var body: some View {
+        // A card's cover from the cache (LibraryCoverCache.swift): the cover file was decoded at full size on the main thread
+        // every time the card drew. The backdrop (Game details) stays as it was.
+        if !backdrop, LibraryCachedArtwork.enabled, let source = LibraryCoverCache.Source.entry(entry) {
+            LibraryCachedArtwork(source: source, glyph: entry.desktop == true ? "desktopcomputer" : "gamecontroller.fill")
+        } else {
+            plain
+        }
+    }
+    private var plain: some View {
         GeometryReader { geometry in
         ZStack {
             Color(uiColor: .secondarySystemFill)

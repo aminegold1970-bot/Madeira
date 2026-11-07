@@ -181,6 +181,9 @@ struct EpicGameArtwork: View {
     var body: some View {
         if let entry = library.entries.first(where: { $0.epicAppName == item.id }), entry.coverFile != nil {
             LibraryArtwork(entry: entry)
+        } else if LibraryCachedArtwork.enabled {
+            // Downsampled, kept in memory and on disk (LibraryCoverCache.swift).
+            LibraryCachedArtwork(source: .store("epic", "\(item.id)", item.cover))
         } else {
             GeometryReader { geometry in
                 ZStack {

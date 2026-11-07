@@ -629,3 +629,60 @@ extension LibraryCoverCache.Source {
         return (url, "file-\(leaf)-\(Int(time * 1000))")
     }
 }
+
+// MARK: - SwiftUI cards
+
+/// A cover for the SwiftUI cards (the list layouts, the original grid, and the GOG, itch.io, Epic Games and EA sections, which
+/// the zoomable grid also draws in SwiftUI). They used AsyncImage: every card decoded the full-size image on the main thread,
+/// nothing was kept on disk, and a card that scrolled away fetched its cover again when it came back, so a big library
+/// stuttered and covers kept popping in. This asks LibraryCoverCache instead: a downsampled bitmap at the card's pixel width
+/// (decoded off the main thread), resident in memory under its budget and kept on disk, and the best size already resident
+/// while the exact one loads. env.MADEIRA_LIBRARY_COVER_CACHE = 0 keeps AsyncImage.
+struct LibraryCachedArtwork: View {
+    let source: LibraryCoverCache.Source?
+    /// The glyph while there is no cover (nil: none, as for a not-downloaded Steam game, whose card draws its own).
+    var glyph: String? = "gamecontroller.fill"
+    @Environment(\.displayScale) private var scale
+    @State private var image: UIImage?
+    @State private var shownKey: String?
+
+    static let enabled = MadeiraConfig.flag("MADEIRA_LIBRARY_COVER_CACHE")
+
+    var body: some View {
+        GeometryReader { geometry in
+            let pixels = Int((geometry.size.width * scale).rounded(.up))
+            ZStack {
+                Color(uiColor: .secondarySystemFill)
+                if let image, shownKey == source?.variant {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                } else if let glyph {
+                    Image(systemName: glyph).font(.largeTitle).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+            .onAppear { refresh(pixels) }
+            .onChange(of: pixels) { _, now in refresh(now) }
+            .onChange(of: source?.variant) { _, _ in refresh(pixels) }
+            .onReceive(LibraryCoverCache.shared.updates) { key in if key == source?.variant { refresh(pixels) } }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func refresh(_ pixels: Int) {
+        guard let source, pixels > 0 else { image = nil; shownKey = nil; return }
+        if let found = LibraryCoverCache.shared.image(for: source, pixelWidth: pixels) {
+            image = found.image; shownKey = source.variant
+        } else if shownKey != source.variant {
+            image = nil; shownKey = nil
+        }
+    }
+}
+
+extension LibraryCoverCache.Source {
+    /// A store's own cover (GOG, itch.io, Epic Games, EA), keyed by store and game.
+    static func store(_ store: String, _ id: String, _ url: URL?) -> Self? {
+        guard let url else { return nil }
+        return Self(key: "\(store)-\(id)", urls: [url])
+    }
+}
