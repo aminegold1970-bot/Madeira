@@ -66,7 +66,8 @@ import Combine
         guard id != focus else { return }
         withAnimation(Self.animation) { focus = id }
     }
-    static var animation: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.15) }
+    /// Short, so the ring keeps up with a held stick (Cameron, Wave 9: the highlight felt slow).
+    static var animation: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.08) }
 
     /// The nearest item from `from` in a direction ("up", "down", "left", "right"), or `jump`
     /// points away (L2/R2): the item closest to that point below or above.

@@ -65,11 +65,13 @@ Removing an entry never removes the game's files or saves.
   (**Library** in the navigation bar on an iPhone). The log notes
   `[library-sidebar] shelf=<entry>`.
 - iPad Settings with the store sidebar is laid out like the iPad's own Settings
-  app, sideways and upright: on the left, **Settings** with the installed build
-  under it and the grid button back to the library, **Search settings**, a card
+  app, sideways and upright: on the left, **Settings** with the grid button
+  back to the library, **Search settings**, a card
   with **JIT** and **Memory+** (green when on), the free space for games and
   **Enable JIT** while JIT is off, then every page in its group, each with a
-  coloured icon. The right side shows the chosen page, starting with a card of
+  coloured icon (the picked row is highlighted to the group's corners), and the
+  installed build at the very bottom. A tap moves the highlight at once and the
+  page follows. The right side shows the chosen page, starting with a card of
   its icon, title and a line on what it is for; while the search holds text it
   shows the long page filtered. The chosen page is remembered. An iPhone keeps
   the list of pages. The log notes `[settings-split] page=<page>`.

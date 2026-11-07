@@ -73,7 +73,7 @@ require('.onChange(of: selected == nil)' in page, 'B closing a game page does no
 for command in ['"up", "down"', '"pageUp", "pageDown"', '"left"', '"right"', '"accept"', '"back"', '"previous", "next"', '"add"', '"menu"', '"search"']:
     require(f'case {command}:' in page, f'padCommand handles {command}')
 require('.toolbar(sidebarShown' in library and 'MenuPad.shared.show(); switchTab(to: 0)' in library, 'Menu in Settings goes back to the library')
-require('pad.sheets == 0' in pages and 'opacity(selected && pad.ring ? 1 : 0)' in pages and '.menuPadSheet()' in pages,
+require('pad.sheets == 0' in pages and '.opacity(selected && pad.ring ? 1 : 0)' in pages and '.menuPadSheet()' in pages,
         'iPad Settings: up and down go through the pages; its sheets close with B')
 require('MenuPadTouchWatch' in pad and 'cancelsTouchesInView = false' in pad and 'state = .failed' in pad,
         'touch hides the ring without taking the touch')

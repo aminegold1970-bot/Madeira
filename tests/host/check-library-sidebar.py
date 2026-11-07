@@ -97,7 +97,7 @@ split = pages[pages.index('struct SettingsSplit'):pages.index('/// The credits')
 require('Text(verbatim: "Madeira \\(BuildStamp.text)")' in split and 'LibraryInfoLine.freeText(free)' in split
         and 'TextField(L("Search settings"), text: $search)' in split and 'SettingsPageView(page: current, startDock: startDock, header: true)' in split
         and 'action: library' in split and 'action: enableJIT' in split,
-        'iPad Settings: the build under the title, search, JIT, Memory+ and free space, the page with its header, the way back')
+        'iPad Settings: the build, search, JIT, Memory+ and free space, the page with its header, the way back')
 blurbs = pages[pages.index('var blurb: String'):pages.index('// A page shows when')]
 cases = re.search(r'case ([^\n]+)\n\s*appearance, advanced, logs, credits', pages).group(1).replace(',', ' ').split() + ['appearance', 'advanced', 'logs', 'credits']
 require(all(f'case .{c}: return L("' in blurbs for c in cases), 'every Settings page has its line under the title')
