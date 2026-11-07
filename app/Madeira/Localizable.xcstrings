@@ -1,6 +1,46 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ games, from every store": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ Spiele aus allen Stores"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ juegos, de todas las tiendas"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 스토어의 게임 %1$@개"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ jogos, de todas as lojas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Игр: %1$@, из всех магазинов"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 款游戏，来自所有商店"
+          }
+        }
+      }
+    },
     "%@ Workshop": {
       "localizations": {
         "de": {
@@ -197,6 +237,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "除非重新下载 .NET Framework，否则这类游戏无法启动。"
+          }
+        }
+      }
+    },
+    "1 game, from every store": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Spiel aus allen Stores"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 juego, de todas las tiendas"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 스토어의 게임 1개"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 jogo, de todas as lojas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 игра, из всех магазинов"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 款游戏，来自所有商店"
           }
         }
       }
@@ -1037,6 +1117,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "成就与统计"
+          }
+        }
+      }
+    },
+    "Add a game": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spiel hinzufügen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir un juego"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "게임 추가"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar um jogo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить игру"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加游戏"
           }
         }
       }
@@ -9521,6 +9641,46 @@
         }
       }
     },
+    "Games that aren't from a store.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spiele, die nicht aus einem Store stammen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Juegos que no son de una tienda."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스토어에서 받지 않은 게임."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jogos que não são de uma loja."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Игры не из магазина."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不是来自商店的游戏。"
+          }
+        }
+      }
+    },
     "GOG": {
       "localizations": {
         "de": {
@@ -14921,6 +15081,46 @@
         }
       }
     },
+    "No installed games match your search.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine installierten Spiele passen zu deiner Suche."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ningún juego instalado coincide con tu búsqueda."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "검색과 일치하는 설치된 게임이 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum jogo instalado corresponde à sua busca."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет установленных игр, подходящих под запрос."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有符合搜索条件的已安装游戏。"
+          }
+        }
+      }
+    },
     "No logs yet. Play a game once and its log shows here.": {
       "localizations": {
         "de": {
@@ -15801,6 +16001,46 @@
         }
       }
     },
+    "Not played yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht gespielt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no jugado"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 플레이 안 함"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não jogado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ещё не запускалась"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未玩过"
+          }
+        }
+      }
+    },
     "Not present": {
       "localizations": {
         "de": {
@@ -16077,6 +16317,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "在你选择保留哪一个之前，不会改动任何内容。"
+          }
+        }
+      }
+    },
+    "Nothing is installed yet. Pick a store on the left to sign in and install a game.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch ist nichts installiert. Wähle links einen Store, um dich anzumelden und ein Spiel zu installieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía no hay nada instalado. Elige una tienda a la izquierda para iniciar sesión e instalar un juego."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 설치된 게임이 없습니다. 왼쪽에서 스토어를 골라 로그인하고 게임을 설치하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada instalado ainda. Escolha uma loja à esquerda para entrar e instalar um jogo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пока ничего не установлено. Выберите магазин слева, чтобы войти и установить игру."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有安装任何游戏。在左侧选择一个商店，登录并安装游戏。"
           }
         }
       }
@@ -18117,6 +18397,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "开始"
+          }
+        }
+      }
+    },
+    "Played today": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heute gespielt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jugado hoy"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오늘 플레이함"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jogado hoje"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускалась сегодня"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天玩过"
+          }
+        }
+      }
+    },
+    "Played yesterday": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestern gespielt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jugado ayer"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어제 플레이함"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jogado ontem"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускалась вчера"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "昨天玩过"
           }
         }
       }
@@ -21561,6 +21921,46 @@
         }
       }
     },
+    "Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置"
+          }
+        }
+      }
+    },
     "Settings › .NET Framework downloads or removes Wine Mono.": {
       "localizations": {
         "de": {
@@ -24917,6 +25317,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "商店页面"
+          }
+        }
+      }
+    },
+    "Store sidebar": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Store-Seitenleiste"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra lateral de tiendas"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스토어 사이드바"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra lateral de lojas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Боковая панель магазинов"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "商店侧边栏"
+          }
+        }
+      }
+    },
+    "Store sidebar lists your stores down the left of the library. Off, the library is one page with store tabs, as before. New library grid applies only with the sidebar off: pinch the cards to change how many fit across. Zoom haptics click as the pinch crosses a size.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Store-Seitenleiste listet deine Stores links in der Bibliothek auf. Aus: Die Bibliothek ist wie bisher eine Seite mit Store-Tabs. Das neue Bibliotheksraster gilt nur bei ausgeschalteter Seitenleiste: Zieh die Karten mit zwei Fingern auf oder zu, um zu ändern, wie viele nebeneinander passen. Zoom-Haptik klickt, wenn das Ziehen eine Größe überschreitet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La barra lateral de tiendas muestra tus tiendas a la izquierda de la biblioteca. Desactivada, la biblioteca es una sola página con pestañas de tiendas, como antes. La nueva cuadrícula de la biblioteca solo se aplica con la barra lateral desactivada: pellizca las tarjetas para cambiar cuántas caben a lo ancho. La respuesta háptica del zoom hace clic al pasar cada tamaño."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스토어 사이드바는 라이브러리 왼쪽에 스토어 목록을 보여 줍니다. 끄면 라이브러리가 예전처럼 스토어 탭이 있는 한 페이지가 됩니다. 새 라이브러리 그리드는 사이드바가 꺼져 있을 때만 적용됩니다. 카드를 핀치하여 한 줄에 들어가는 개수를 바꾸세요. 확대/축소 햅틱은 핀치가 크기를 넘을 때 딸깍합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A barra lateral de lojas lista suas lojas à esquerda da biblioteca. Desligada, a biblioteca é uma página com abas de lojas, como antes. A nova grade da biblioteca vale só com a barra lateral desligada: faça pinça nos cartões para mudar quantos cabem na largura. A vibração do zoom dá um clique quando a pinça passa de um tamanho."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Боковая панель магазинов показывает ваши магазины слева в библиотеке. Если её выключить, библиотека станет одной страницей с вкладками магазинов, как раньше. Новая сетка библиотеки действует только при выключенной панели: сведите или разведите пальцы на карточках, чтобы изменить, сколько их помещается в ряд. Тактильный отклик щёлкает при переходе через размер."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "商店侧边栏在资料库左侧列出你的商店。关闭后，资料库会像以前一样是一页带商店标签的页面。新资料库网格只在侧边栏关闭时生效：在卡片上捏合可更改每行显示的数量。缩放触感会在捏合跨过一个尺寸时轻点。"
           }
         }
       }
@@ -29357,6 +29837,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "整块预留 4 MB 以上（宽）"
+          }
+        }
+      }
+    },
+    "Windows desktop": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows-Desktop"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escritorio de Windows"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 데스크톱"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Área de trabalho do Windows"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рабочий стол Windows"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 桌面"
           }
         }
       }

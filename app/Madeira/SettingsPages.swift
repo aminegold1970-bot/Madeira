@@ -139,6 +139,7 @@ struct SettingsPageView: View {
     @ObservedObject private var liquidMetal = LiquidMetalSetting.shared
     @AppStorage(LibraryGridArm.key) private var zoomableGrid = false
     @AppStorage(GridZoomHapticPlayer.key) private var zoomHaptics = true
+    @AppStorage(LibrarySidebar.settingKey) private var sidebarOn = true
     @AppStorage(TouchControlStyle.key) private var controlStyle = "glass"
     @State private var developerUI = !FrontendChoice.preferNew
     @State private var restartNotice = false
@@ -218,12 +219,18 @@ struct SettingsPageView: View {
             Text("Glass is the system's Liquid Glass. Solid draws each button as a plain opaque disc; a game's Opacity slider still fades them.")
         }
         Section {
+            // The store sidebar (LibrarySidebar.swift), on unless env.MADEIRA_LIBRARY_SIDEBAR = 0.
+            if LibrarySidebar.enabled {
+                Toggle("Store sidebar", isOn: $sidebarOn)
+            }
             Toggle("New library grid", isOn: $zoomableGrid)
             if zoomableGrid {
                 Toggle("Zoom haptics", isOn: $zoomHaptics)
             }
         } footer: {
-            Text("Pinch the library's cards to change how many fit across. Off, the cards use the original grid. Zoom haptics click as the pinch crosses a size.")
+            Text(LibrarySidebar.enabled
+                 ? L("Store sidebar lists your stores down the left of the library. Off, the library is one page with store tabs, as before. New library grid applies only with the sidebar off: pinch the cards to change how many fit across. Zoom haptics click as the pinch crosses a size.")
+                 : L("Pinch the library's cards to change how many fit across. Off, the cards use the original grid. Zoom haptics click as the pinch crosses a size."))
         }
         Section {
             Toggle("Use developer interface", isOn: Binding(get: { developerUI }, set: { on in
