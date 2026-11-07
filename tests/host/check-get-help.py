@@ -58,7 +58,7 @@ check(not re.search(r'x-madeira-key[^\n]*"[A-Za-z0-9]{20,}"', core + view), 'no 
 # 3. Game details.
 check('+ (GetHelp.enabled ? ["help"] : [])' in lib, 'the ring reaches Get Help')
 check('case "help": getHelp = true' in lib, 'A on the ring opens Get Help')
-check('padRing("help", GetHelpRow { getHelp = true })' in lib, 'the Get Help row on Game details')
+check('detailRow("help", last: true) { GetHelpRow { getHelp = true }' in lib, 'the Get Help row on Game details')
 check('.getHelpSheet($getHelp, entry: entry) { reloadBCD() }' in lib, 'the page reads the config again after the sheet')
 check('GetHelpUndoSection(windowsPath: entry.windowsPath' in lib, 'Undo Get Help on the Advanced page')
 check('guard path.isEmpty, !getHelp, !leaving' in lib and 'guard !getHelp, !leaving, !findCover' in lib, 'the page leaves the controller to the sheet while it is open')
