@@ -1874,8 +1874,13 @@ final class LibraryModel: ObservableObject {
                 showGameView(reason: "surface")
             } else if Date().timeIntervalSince(launchStarted) > 30 { launchSlow = true }
         }
-        // iPadOS gave the JIT pool less room than asked at launch: say so once the game is up.
-        if !smallPoolNoted, !launching, current != nil, JITPoolMeter.current.shrunk {
+        // iPadOS gave the JIT pool less room than asked at launch. Without pool-split that is
+        // nearly every start (896 MB asked, 560-630 MB given, the main thread's stack splits the
+        // band), and most games never need more, so the banner only alarmed players. Off by
+        // default: a start that really runs out says "Not enough memory" (poolRestartNote).
+        // env.MADEIRA_JIT_SMALL_NOTICE = 1 brings the banner back.
+        if !smallPoolNoted, !launching, current != nil, JITPoolMeter.current.shrunk,
+           MadeiraConfig.flag("MADEIRA_JIT_SMALL_NOTICE", fallback: false) {
             smallPoolNoted = true
             let words = "JIT memory is small this time (\(JITPoolMeter.current.sizeMB.map { "\($0) MB" } ?? "smaller than usual")). " +
                 "Big games may stop loading; closing and reopening Madeira can give more."
