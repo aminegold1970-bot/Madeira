@@ -1675,6 +1675,18 @@ final class LibraryModel: ObservableObject {
     var startingEntry: LibraryEntry? { launching ? activeEntry : preparing }
     /// When the starting screen went up, for its elapsed-time line.
     var startingSince: Date { launching ? launchStarted : preparingSince }
+    /// The game whose Play was held by the one-session rule. The alert's Close Madeira
+    /// keeps it (NextLibraryGame), and the next app run starts it by itself, so the
+    /// player does not have to find it and press Play again after reopening Madeira.
+    /// Set only by holdForRestart; the alert's Later clears it (Close Madeira exits).
+    var restartEntry: UUID?
+    /// Play was held because a session already ran in this app run: the Restart Madeira
+    /// alert, naming the game that starts by itself once Madeira is open again.
+    func holdForRestart(_ entry: LibraryEntry?) {
+        guard let entry else { restartNotice = Self.restartMessage; return }
+        restartNotice = String(format: L("Madeira starts one game each time it is opened. Tap Close Madeira, then open Madeira again: %@ starts by itself."), entry.title)
+        restartEntry = entry.id
+    }
     func prepare(_ entry: LibraryEntry) {
         guard MadeiraConfig.flag("MADEIRA_LAUNCH_EARLY"), current == nil else { return }   // 0: Play keeps the Game details page up until the session begins
         preparingSince = Date(); preparing = entry
