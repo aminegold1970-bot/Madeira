@@ -88,7 +88,7 @@ final class LogStore: ObservableObject {
             try? FileManager.default.removeItem(at: prevLogURL)
             try? FileManager.default.moveItem(at: logFileURL, to: prevLogURL)
         }
-        try? "".write(to: logFileURL, atomically: true, encoding: .utf8)
+        try? LogRuns.initialHeader().write(to: logFileURL, atomically: true, encoding: .utf8)   // madeira-log-summary: the block at the top
         // A session that never returned to the library (a crash, Force close) wrote
         // no madeira-summary.txt; summarize it now. A launch without a session
         // leaves the last summary in place (LogSummary.write).
@@ -399,7 +399,7 @@ final class LogStore: ObservableObject {
         pendingUpdates.removeAll()
         stateLock.unlock()
         entries.removeAll()
-        try? "".write(to: logFileURL, atomically: true, encoding: .utf8)
+        try? LogRuns.initialHeader().write(to: logFileURL, atomically: true, encoding: .utf8)   // madeira-log-summary: the block at the top
     }
 
     /// Write to file (called from `log()` for Swift-side messages so they
