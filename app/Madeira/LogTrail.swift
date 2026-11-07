@@ -58,6 +58,9 @@ enum LogTrail {
     @MainActor static func install() {
         guard enabled, !installed else { return }
         installed = true
+        let device = UIDevice.current
+        LogRuns.device = "\(device.model) \(device.systemName) \(device.systemVersion)"
+        LogRuns.writeHeader()
         reportLastRun()
         let center = NotificationCenter.default
         center.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { note in
@@ -373,6 +376,7 @@ enum LogTrail {
         if fields["background"] == nil, let game = fields["game"] {
             GetHelpCenter.stopped(title: game, windowsPath: fields["path"], why: "Madeira closed while it ran")
         }
+        LogRuns.previousRun(String(words.dropFirst("[last-run] ".count)))
     }
 
     /// Play in the library (ContentView.launchLibraryEntry): the clock starts.
@@ -391,6 +395,7 @@ enum LogTrail {
         else if let id = entry.itchGameID { store = "itch \(id)" }
         else if let id = entry.eaOfferID { store = "EA \(id)" }
         write(.step, "[step] \(entry.title): play (\(store), \(entry.windowsPath))")
+        LogRuns.start(title: entry.title, store: store, windowsPath: entry.windowsPath)
     }
 
     /// The session begins (LibraryModel.begin): the state it starts in.
@@ -407,6 +412,10 @@ enum LogTrail {
         }
         session.inMenu = false; session.began = true
         lock.unlock()
+        if !LogRuns.began(title: entry.title) {   // a start without Play: its run starts here
+            LogRuns.start(title: entry.title, store: dock ? "Madeira Dock" : "", windowsPath: entry.windowsPath)
+            LogRuns.began(title: entry.title)
+        }
         step("session")
         let config = GameProfile(windowsPath: entry.windowsPath).values
         let configWords = config.isEmpty ? "no game config" : "game config \(config.count) line(s): "
@@ -432,6 +441,7 @@ enum LogTrail {
         lock.unlock()
         write(.step, "[step] \(title) +\(String(format: "%.2f", seconds))s \(name)")
         session.saveMarker()
+        LogRuns.stepped(name, seconds: seconds)
     }
 
     /// Why the game is ending, when Madeira knows (Quit game, Stop, a failed start).
@@ -501,6 +511,7 @@ enum LogTrail {
             || why == "it stopped before its window showed" {
             GetHelpCenter.stopped(title: title, windowsPath: windowsPath, why: "\(why); \(code)")
         }
+        LogRuns.ended(why + ", " + code + (dock.map { ", Madeira Dock result \($0)" } ?? "") + (crash.map { ", Wine: \($0)" } ?? ""), seconds: total)
     }
 
     // MARK: Reading the log
@@ -640,4 +651,230 @@ struct LogScreen: ViewModifier {
 extension View {
     /// Names this page or sheet in the log: "[screen] open game page: Stardew Valley".
     func logScreen(_ name: String) -> some View { modifier(LogScreen(name: name)) }
+}
+
+// madeira-log-summary: the top of madeira-log.txt says what happened, before the full log.
+//
+// A fixed-size block (LogRuns.headerBytes) is the first thing in the file: the build, the
+// device, madeira.cfg, and one line per game run (game, how long it ran, how it ended), each
+// with the game's own config. It is rewritten in place as games start, step and end; Wine and
+// the app keep appending below it (O_APPEND), so nothing else in the file moves. The block has
+// no [tag] lines, so nothing that reads the log mistakes it for a log line.
+//
+// LogRuns.lastRunText(game:) is one game's last run, cut from the log for Get Help: the block,
+// then that run's Madeira lines, Wine's error lines and the run's last lines. Each run is
+// marked in the log by [run-start] #N <game> and [run-end] #N.
+enum LogRuns {
+    static let enabled = LogTrail.enabled && MadeiraConfig.flag("MADEIRA_LOG_SUMMARY")
+    static let headerBytes = 4096
+    static let firstLine = "=== Madeira log summary: what happened, then the full log below ==="
+    static let lastLine = "=== end of summary ==="
+
+    struct Run {
+        var number: Int
+        var title: String
+        var store: String
+        var config: String
+        var started: Date
+        var began = false
+        var lastStep: String?
+        var ended: String?
+        var seconds: Double?
+    }
+    private static let lock = NSLock()
+    private static var runs: [Run] = []
+    private static var previous: String?
+    private static var count = 0
+    private static let started = Date()
+    /// "iPad iPadOS 27.0.1", set on the main thread at the app's first appearance (LogTrail.install).
+    static var device = "device not read yet"
+
+    /// "pool = 896; env.DOTNET_X = 0" from the game's own config file, or "none".
+    static func configText(_ windowsPath: String) -> String {
+        let values = GameProfile(windowsPath: windowsPath).values
+        return values.isEmpty ? "none" : values.keys.sorted().map { "\($0) = \(values[$0] ?? "")" }.joined(separator: "; ")
+    }
+
+    /// A run starts (Play, or a session that began without Play). Returns its number.
+    static func start(title: String, store: String, windowsPath: String) {
+        guard enabled else { return }
+        let config = configText(windowsPath)
+        lock.lock()
+        // A Play that never began a session (held for a restart, an error before the start).
+        if let last = runs.indices.last, runs[last].ended == nil, !runs[last].began {
+            runs[last].ended = "did not start (held, or stopped before the session)"
+        }
+        count += 1
+        let number = count
+        runs.append(Run(number: number, title: title, store: store, config: config, started: Date()))
+        lock.unlock()
+        LogStore.shared.log("[run-start] #\(number) \(title)")
+        writeHeader()
+    }
+
+    /// The session itself began for the newest run of `title`; true when there was one.
+    @discardableResult static func began(title: String) -> Bool {
+        guard enabled else { return false }
+        lock.lock()
+        guard let i = runs.lastIndex(where: { $0.title == title && $0.ended == nil }) else { lock.unlock(); return false }
+        runs[i].began = true
+        lock.unlock()
+        writeHeader()
+        return true
+    }
+
+    static func stepped(_ name: String, seconds: Double) {
+        guard enabled else { return }
+        lock.lock()
+        guard let i = runs.indices.last, runs[i].ended == nil else { lock.unlock(); return }
+        runs[i].lastStep = "\(name) +\(String(format: "%.1f", seconds)) s"
+        lock.unlock()
+        writeHeader()
+    }
+
+    static func ended(_ words: String, seconds: Double) {
+        guard enabled else { return }
+        lock.lock()
+        guard let i = runs.indices.last, runs[i].ended == nil else { lock.unlock(); return }
+        runs[i].ended = words; runs[i].seconds = seconds
+        let number = runs[i].number
+        lock.unlock()
+        LogStore.shared.log("[run-end] #\(number)")
+        writeHeader()
+    }
+
+    /// The previous app run ended in a game ([last-run]).
+    static func previousRun(_ words: String) {
+        guard enabled else { return }
+        lock.lock(); previous = words; lock.unlock()
+        writeHeader()
+    }
+
+    static func duration(_ seconds: Double) -> String {
+        seconds < 90 ? "\(Int(seconds.rounded())) s" : seconds < 5400 ? "\(Int((seconds / 60).rounded())) min"
+            : String(format: "%.1f h", seconds / 3600)
+    }
+
+    /// The block's text, padded to `headerBytes` (the oldest runs leave first when it is full).
+    static func headerText() -> String {
+        lock.lock()
+        let runs = self.runs, previous = self.previous
+        lock.unlock()
+        let cfg = MadeiraConfig.all().sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }.joined(separator: "; ")
+        var top = [firstLine,
+                   "Build: \(BuildStamp.text) · \(device) · Madeira opened \(LogTrail.clock(started))",
+                   "madeira.cfg: " + LogTrail.clip(cfg.isEmpty ? "none" : cfg, 600)]
+        if let previous { top.append("Previous run: " + LogTrail.clip(previous, 400)) }
+        top.append(runs.isEmpty ? "Game runs: none yet" : "Game runs (\(runs.count)):")
+        var lines: [String] = []
+        for run in runs {
+            var line = "  \(run.number). \(run.title)" + (run.store.isEmpty ? "" : " (\(run.store))") + ", started \(LogTrail.clock(run.started)): "
+            if let ended = run.ended {
+                line += (run.seconds.map { "ran \(duration($0)), " } ?? "") + ended
+            } else {
+                line += "running" + (run.lastStep.map { ", last step \($0)" } ?? "")
+            }
+            lines.append(LogTrail.clip(line, 400))
+            lines.append("     its config: " + LogTrail.clip(run.config, 400))
+        }
+        let end = [lastLine, "(The full log follows.)"]
+        func joined(_ body: [String]) -> String { (top + body + end).joined(separator: "\n") + "\n" }
+        var body = lines
+        while joined(body).utf8.count > headerBytes - 2, body.count >= 2 { body.removeFirst(2) }
+        var text = joined(body)
+        while text.utf8.count > headerBytes - 2 { text.removeLast(); }
+        let pad = headerBytes - 1 - text.utf8.count
+        return text + String(repeating: " ", count: max(0, pad)) + "\n"
+    }
+
+    private static let fileLock = NSLock()
+    /// The block alone, as the log file's first bytes (LogStore.init and clear()).
+    static func initialHeader() -> String { enabled ? headerText() : "" }
+
+    /// Rewrites the block in place, only while the file still starts with it (a cleared or
+    /// replaced log is left alone, so no log line is ever written over).
+    static func writeHeader() {
+        guard enabled else { return }
+        let text = headerText()
+        guard let data = text.data(using: .utf8), data.count == headerBytes else { return }
+        let url = LogStore.shared.logURL
+        fileLock.lock(); defer { fileLock.unlock() }
+        guard let handle = try? FileHandle(forUpdating: url) else { return }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: firstLine.utf8.count),
+              String(decoding: head, as: UTF8.self) == firstLine,
+              ((try? handle.seekToEnd()) ?? 0) >= UInt64(headerBytes) else { return }
+        try? handle.seek(toOffset: 0)
+        try? handle.write(contentsOf: data)
+    }
+
+    // MARK: One run, for Get Help
+
+    /// One game's last run, small enough to send: the summary block, then from that run's
+    /// [run-start] to its [run-end] (or the end of the file): every line Madeira wrote, Wine's
+    /// error lines (at most `wineErrors`), and the run's last `tailLines` lines; cut in the
+    /// middle past `maxBytes`. `game` nil: the last run of any game. Looks in this run's log,
+    /// then the previous app run's, then the last log that had a game. Reads files of tens
+    /// of MB: call it off the main thread. nil when no run is found.
+    static func lastRunText(game: String? = nil, maxBytes: Int = 200_000, tailLines: Int = 200, wineErrors: Int = 300) -> String? {
+        let docs = LogStore.shared.logURL.deletingLastPathComponent()
+        for name in ["madeira-log.txt", "madeira-log.prev.txt", LogSummary.gameLogName] {
+            if let text = lastRun(in: docs.appendingPathComponent(name), game: game, maxBytes: maxBytes,
+                                  tailLines: tailLines, wineErrors: wineErrors) {
+                return text
+            }
+        }
+        return nil
+    }
+
+    static func lastRun(in url: URL, game: String?, maxBytes: Int, tailLines: Int, wineErrors: Int) -> String? {
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return nil }
+        let text = String(decoding: data, as: UTF8.self)
+        return slice(text.split(separator: "\n", omittingEmptySubsequences: false), game: game,
+                     maxBytes: maxBytes, tailLines: tailLines, wineErrors: wineErrors)
+    }
+
+    /// The cutting itself, on the log's lines (host-tested in Python: check-log-trail.py mirrors it).
+    static func slice(_ lines: [Substring], game: String?, maxBytes: Int, tailLines: Int, wineErrors: Int) -> String? {
+        // The summary block: the file's first lines up to its last line.
+        var header: [Substring] = []
+        if lines.first.map({ $0.hasPrefix(firstLine) }) == true, let end = lines.firstIndex(where: { $0.hasPrefix(lastLine) }) {
+            header = Array(lines[...end])
+        }
+        // The last [run-start] (of `game`).
+        var startIndex: Int?, number: String?
+        for i in lines.indices.reversed() {
+            guard let r = lines[i].range(of: "[run-start] #") else { continue }
+            let rest = lines[i][r.upperBound...]
+            let n = rest.prefix { $0.isNumber }
+            let title = rest.dropFirst(n.count + 1)
+            if let game, title.trimmingCharacters(in: .whitespaces) != game { continue }
+            startIndex = i; number = String(n); break
+        }
+        guard let startIndex, let number else { return nil }
+        let endMarker = "[run-end] #\(number)"
+        var endIndex = lines.count - 1
+        for i in startIndex..<lines.count where lines[i].contains(endMarker) { endIndex = i; break }
+        let run = lines[startIndex...endIndex]
+        let tailStart = max(startIndex, endIndex - tailLines + 1)
+        var out: [Substring] = header
+        if !header.isEmpty { out.append("") }
+        out.append("--- One game run: Madeira's lines, Wine's errors, and its last \(tailLines) lines ---")
+        var errors = 0
+        for i in run.indices {
+            let line = lines[i]
+            let madeira = line.hasPrefix("[") && line.dropFirst().prefix(12).filter({ $0 == ":" }).count == 2
+            let wineError = line.contains(":err:") || line.contains("wine: ") || line.contains("Unhandled ")
+            if i >= tailStart || madeira { out.append(line) }
+            else if wineError, errors < wineErrors { out.append(line); errors += 1 }
+        }
+        var result = out.joined(separator: "\n") + "\n"
+        if result.utf8.count > maxBytes {
+            let keep = maxBytes / 2
+            let head = String(result.prefix(keep))
+            let tail = String(result.suffix(keep))
+            result = head + "\n--- (cut here: the run's lines were over \(maxBytes / 1000) KB) ---\n" + tail
+        }
+        return result
+    }
 }

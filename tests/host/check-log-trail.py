@@ -105,6 +105,48 @@ for marker in ['[log-trail] on: [pad] [focus] [screen] [tap] [app] [step]', '[fo
     require(len(marker.encode()) > 15 and marker in (trail + store), f'marker in the source: {marker}')
 
 
+# madeira-log-summary: the block at the top, one run for Get Help.
+require(store.count('try? LogRuns.initialHeader().write(to: logFileURL, atomically: true, encoding: .utf8)') == 2,
+        'the log starts with the summary block (at start and after Clear)')
+require('static let headerBytes = 4096' in trail and 'data.count == headerBytes' in trail, 'the block is a fixed size, rewritten in place')
+require('String(decoding: head, as: UTF8.self) == firstLine' in trail, 'the block is rewritten only while the file still starts with it')
+require('LogRuns.start(title: entry.title, store: store, windowsPath: entry.windowsPath)' in trail
+        and 'LogRuns.began(title: entry.title)' in trail and 'LogRuns.stepped(name, seconds: seconds)' in trail
+        and 'LogRuns.ended(why + ", " + code' in trail and 'LogRuns.previousRun(' in trail, 'runs start, step, end, and the previous run is noted')
+require('static func lastRunText(game: String? = nil, maxBytes: Int = 200_000' in trail, 'one game\'s last run for Get Help: LogRuns.lastRunText(game:)')
+block = trail[trail.index('static func headerText()'):trail.index('private static let fileLock')]
+require(not re.search(r'"\s*\[[a-z-]+\] ', block), 'the block has no [tag] lines')
+for marker in ['=== Madeira log summary: what happened, then the full log below ===', '--- One game run: Madeira']:
+    require(marker in trail, f'marker in the source: {marker}')
+
+
+def slice_run(lines, game, tail=3):
+    """Mirror of LogRuns.slice (no size cut)."""
+    start = number = None
+    for i in range(len(lines) - 1, -1, -1):
+        m = re.search(r'\[run-start\] #(\d+) (.*)$', lines[i])
+        if m and (game is None or m.group(2).strip() == game):
+            start, number = i, m.group(1); break
+    if start is None:
+        return None
+    end = next((i for i in range(start, len(lines)) if f'[run-end] #{number}' in lines[i]), len(lines) - 1)
+    out = []
+    for i in range(start, end + 1):
+        line = lines[i]
+        madeira = line.startswith('[') and line[1:13].count(':') == 2
+        if i >= end - tail + 1 or madeira or ':err:' in line:
+            out.append(line)
+    return out
+
+
+log = ['[00:00:01.000] [INFO] [run-start] #1 Stardew Valley', '0108:fixme:x', '0108:err:y', '[00:00:09.000] [INFO] [run-end] #1',
+       '[00:01:00.000] [INFO] [run-start] #2 Satisfactory', 'noise1', 'noise2', 'noise3', 'noise4', 'last1', 'last2']
+s1 = slice_run(log, 'Stardew Valley')
+require(s1 is not None and s1[0].endswith('#1 Stardew Valley') and '0108:err:y' in s1 and s1[-1].endswith('[run-end] #1'),
+        'a named game\'s run is cut from its start to its end, with Wine errors')
+s2 = slice_run(log, None)
+require(s2 is not None and s2[0].endswith('#2 Satisfactory') and 'noise1' not in s2 and s2[-1] == 'last2', 'no name: the last run, to the end of the file, with its last lines')
+
 # The timestamp reader, mirrored.
 def time_of(line):
     if not line.startswith('[') or len(line) <= 13:
