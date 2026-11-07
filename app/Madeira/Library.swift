@@ -3765,23 +3765,6 @@ struct LibraryView: View {
                                       part: .installed, open: { selected = $0 })
                 }
                 if SteamGamesSection.shown {
-                    if tab.shows(.other) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            // Games are added with the + in the navigation bar.
-                            LibrarySectionHeader(title: L("Other games"), count: entries.count,
-                                                 collapsed: SteamGamesSection.collapsible ? $hideOthers : nil) { EmptyView() }
-                            if hideOthers && SteamGamesSection.collapsible {
-                                EmptyView()
-                            } else if entries.isEmpty {
-                                Text(search.isEmpty
-                                     ? L("Copy a game's folder into Madeira › wine › drive_c with the Files app, then tap + and choose its .exe.")
-                                     : L("No other games match your search."))
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                cells(entries, width: viewport.size.width)
-                            }
-                        }
-                    }
                     if MadeiraDock.enabled && tab.shows(.steam) {
                         SteamGamesSection(search: search, layout: layout, sort: sort, width: viewport.size.width,
                                           part: steamFirst ? .notInstalled : .all, open: { selected = $0 })
@@ -3811,6 +3794,25 @@ struct LibraryView: View {
                 // Game details page, the others their download sheet.
                 if EALibrary.enabled && tab.shows(.ea) {
                     EAGamesSection(search: search, layout: layout, width: viewport.size.width, open: { selected = $0 })
+                }
+                // The games you added, last (other-games-last): below Steam's Not installed and the stores' sections
+                // (Cameron, Nov 7). Without the Steam section they stay where they were, as the page's own grid.
+                if SteamGamesSection.shown && tab.shows(.other) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        // Games are added with the + in the navigation bar.
+                        LibrarySectionHeader(title: L("Other games"), count: entries.count,
+                                             collapsed: SteamGamesSection.collapsible ? $hideOthers : nil) { EmptyView() }
+                        if hideOthers && SteamGamesSection.collapsible {
+                            EmptyView()
+                        } else if entries.isEmpty {
+                            Text(search.isEmpty
+                                 ? L("Copy a game's folder into Madeira › wine › drive_c with the Files app, then tap + and choose its .exe.")
+                                 : L("No other games match your search."))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            cells(entries, width: viewport.size.width)
+                        }
+                    }
                 }
                 }
             }
