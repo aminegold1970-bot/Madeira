@@ -5198,7 +5198,6 @@ struct LibraryDetail: View {
                 .frame(maxWidth: 760).frame(maxWidth: .infinity)
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-            }
             // Up and down move the ring (B and A are handled below, with the rest of the page).
             .onReceive(LibraryController.shared.commands) { command in
                 guard path.isEmpty, !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset,
