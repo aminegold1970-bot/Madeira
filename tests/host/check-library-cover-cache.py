@@ -34,6 +34,15 @@ check("asks the cache at the card's pixel width",
 check("redraws when its cover lands", "LibraryCoverCache.shared.updates" in view and "key == source?.variant" in view)
 check("shows a bitmap only for its own key", "shownKey == source?.variant" in view and "onChange(of: source?.variant)" in view)
 check("switch", 'MadeiraConfig.flag("MADEIRA_LIBRARY_COVER_CACHE")' in view)
+check("a card off screen before its cover landed withdraws its request (cover-withdraw)",
+      ".onDisappear { if let source, shownKey != source.variant { LibraryCoverCache.shared.withdraw(source) } }" in view)
+start = cache.index("    func withdraw(_ source: Source) {")
+wd = cache[start:cache.index("\n    }\n", start)]
+check("withdraw drops only a waiting view request (not decoding, not a reconsider, not the ahead lane)",
+      "job.lane == .demand, !job.reconsider, !job.decodingDownload" in wd and "!(job.op?.isExecuting ?? false)" in wd
+      and "job.demanded = false" in wd and "if job.cancelable { cancel(job) }" in wd)
+check("the SwiftUI cards keep about 150 covers resident, up to the ceiling, never lowering the grid's budget",
+      "keepAtLeast(cards: 150, pixelWidth: pixels)" in view and "min(Self.budgetCeiling," in cache and "if bytes > budgetBytes { setBudget(bytes) }" in cache)
 check("store sources keyed by store and game", 'Self(key: "\\(store)-\\(id)", urls: [url])' in cache)
 
 for name, store in [("EpicGames", "epic"), ("GOGGames", "gog"), ("ItchGames", "itch"), ("EAGames", "ea")]:
