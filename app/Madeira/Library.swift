@@ -4568,6 +4568,10 @@ struct LibraryDetail: View {
                         }
                     }
                 }
+                // A Steam game Madeira downloaded: Uninstall on this page too (SteamUninstallSection).
+                if entry.steamAppID != nil {
+                    SteamUninstallSection(entry: entry) { leaving = true; dismiss() }
+                }
                 // madeira-bcd: always last, for every entry, the Desktop too (GameRecommendationsApply.swift).
                 Section {
                     Button("Share Setup", systemImage: "square.and.arrow.up") { model.save(entry); shareSetup = true }
