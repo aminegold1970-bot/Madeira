@@ -119,7 +119,7 @@ require('list.allowsFocus = false; list.selectionFollowsFocus = false' in pad, '
 require('!GCController.controllers().isEmpty' in pad and 'func menuPadNoSystemFocus()' in pad, 'only while a controller is connected')
 require('UIFocusSystem.didUpdateNotification' in pad and '[menu-pad] system focus moved to' in pad, 'the system focus is logged')
 detail = library[library.index('struct LibraryDetail: View'):library.index("struct BCDGameValues")]
-require(detail.count('.menuPadNoSystemFocus()') >= 4, 'Game details, its pages, Controller binds and Gyro aim & turbo')
+require(detail.count('.menuPadNoSystemFocus()') >= 2, 'Game details and its pages (Controller binds and Gyro aim & turbo among them)')
 require('MenuPad.shared.ring, new.count > old.count' in detail and 'withTransaction(instant) { path = old }' in detail,
         'a page the controller did not open is undone')
 require('[menu-pad] details: stopped a page the controller did not open' in detail, 'and logged (marker)')
@@ -134,6 +134,29 @@ require(nearest(grid['01'], 'down', grid, jump=600) == '21', 'a page down jumps 
 src = pad[pad.index('static func nearest'):pad.index('/// The item to ring when the page is entered')]
 require('score = dy + abs(dx) * 2' in src and 'score = dx + abs(dy) * 3' in src and 'score = abs(abs(dy) - jump) + abs(dx) * 0.5' in src,
         'the Swift rule is the one checked here')
+
+# Cameron, Nov 7 ("Yes, instant"): the ≡ list, search, folding sections, Game details' pages and
+# the old store tabs change at once.
+side = (app / 'LibrarySidebar.swift').read_text()
+require('private var animation: Animation? { nil }' in side and 'asyncAfter(deadline: .now() + 0.3) { searchFocused' not in side,
+        'the ≡ list and search open at once')
+require('withTransaction(instant) { path.append(page) }' in detail and 'NavigationLink(value:' not in detail
+        and 'case binds, assist' in detail and 'NavigationLink("Gyro aim' not in detail, "Game details' pages open at once")
+require('withTransaction(instant) { collapsed.wrappedValue.toggle() }' in library
+        and 'withTransaction(instant) { selection = tab.rawValue }' in library, 'sections fold and store tabs switch at once')
+for store in ['EAGames', 'EpicGames', 'GOGGames', 'ItchGames', 'SteamGames']:
+    require('withTransaction(instant) { showUninstalled.toggle() }' in (app / f'{store}.swift').read_text(), f'{store}: Show uninstalled at once')
+
+# Cameron, Wave 11: in Game details A played the game from any row and the iPad's focus could
+# not get back to Play. The page has its own ring: Play, the switches, each page's row.
+detail = library[library.index('struct LibraryDetail: View'):library.index("struct BCDGameValues")]
+require('["play", "toggle:performance", "toggle:touch"] + pageGroups' in detail, 'the ring goes Play, switches, rows')
+require('case "play": start()' in detail and 'padOpened = true' in detail and 'if padOpened { padOpened = false; return }' in detail,
+        'A plays only on Play, and opens a row it is on')
+require('padMove(command == "up" ? -1 : 1, reader: reader)' in detail and 'reader.scrollTo(next, anchor: .center)' in detail,
+        'up and down move the ring and keep it on screen')
+require('[menu-pad] details: A on' in detail, 'logged (marker)')
+require('if let list = view as? UICollectionView' in pad, "the list is found from inside a row (Wave 11's search missed it)")
 
 print('check-menu-pad: ' + ('FAIL' if failures else 'PASS'))
 sys.exit(1 if failures else 0)
