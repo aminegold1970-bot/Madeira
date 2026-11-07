@@ -63,6 +63,7 @@ check('.getHelpSheet($getHelp, entry: entry) { reloadBCD() }' in lib, 'the page 
 check('GetHelpUndoSection(windowsPath: entry.windowsPath' in lib, 'Undo Get Help on the Advanced page')
 check('guard path.isEmpty, !getHelp, !leaving' in lib and 'guard !getHelp, !leaving, !findCover' in lib, 'the page leaves the controller to the sheet while it is open')
 check('.modifier(GetHelpOffer())' in lib, 'the library shows the offer')
+check('ClaudeHelpButton(entry: entry)' not in lib and 'ClaudeHelpButton(entry: entry)' in view, 'Get Help from Claude moved into the Get Help sheet')
 
 # 4. The offer.
 check('GetHelpCenter.stopped(title: title, windowsPath: windowsPath' in trail, '[game-end] offers Get Help')

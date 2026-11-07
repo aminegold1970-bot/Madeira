@@ -79,7 +79,7 @@ check('(compat-report)' in adv, 'marker comment (compat-report)')
 # Copy Compat Report; Game details ends with Uninstall on its own.
 check(adv.index('Copy Compat Report') < adv.index('(game-actions-advanced)') < adv.index('Button("Share Setup"')
       < adv.index('Button("Reset to Recommended"'), 'the setup, help and reset actions follow it on the Advanced page')
-for row in ['Button("Share Setup"', 'Button("Apply Shared Setup"', 'Button("Copy Settings"', 'ClaudeHelpButton(entry: entry)',
+for row in ['Button("Share Setup"', 'Button("Apply Shared Setup"', 'Button("Copy Settings"',
             'Button("Reset to Recommended"', 'GameRecommendations.note(recommended']:
     check(row in adv, f'Advanced page has {row}')
 body = lib[lib.index('struct LibraryDetail: View {'):]

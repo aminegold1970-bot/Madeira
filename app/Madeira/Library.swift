@@ -5068,8 +5068,8 @@ struct LibraryDetail: View {
                 let configText = entry.config ?? ""
                 UIPasteboard.general.string = configText.isEmpty ? "# Default configuration" : configText
             }
-            // ClaudeHelp.swift: one file with the fixes guide, this game's config and the report, for a chat.
-            ClaudeHelpButton(entry: entry)
+            // (get-help) Get Help from Claude is in the Get Help sheet's "Still stuck?" now (GetHelpView.swift),
+            // so the game page has one help button (Cameron, Nov 7). Settings › Diagnostics keeps its own.
             // LogsView.swift: the summary, last game log, this run's log and madeira.cfg in one scrubbed .zip.
             ShareLogsButton()
             Button("Reset to Recommended", systemImage: "arrow.counterclockwise") { confirmReset = true }
