@@ -4548,6 +4548,7 @@ struct LibraryDetail: View {
             }
         }
         .navigationTitle(page.title).navigationBarTitleDisplayMode(.inline)
+        .menuPadNoSystemFocus()
     }
 
     @ViewBuilder private var displayPage: some View {
@@ -4603,6 +4604,7 @@ struct LibraryDetail: View {
                     Text("The pad acts as keyboard and mouse. Change keys in Controller binds.").font(.caption).foregroundStyle(.secondary)
                     NavigationLink("Controller binds") {
                         Form { ControllerBindsPage(binds: $entry.controllerBinds, mouseVertical: $entry.padMouseVertical) }
+                            .menuPadNoSystemFocus()
                             .navigationTitle("Controller binds")
                             .toolbar {
                                 Button("Reset") { entry.controllerBinds = nil; entry.padMouseVertical = nil }
@@ -4614,6 +4616,7 @@ struct LibraryDetail: View {
             if GamepadInput.enabled {
                 NavigationLink("Gyro aim & turbo") {
                     Form { PadAssistPage(settings: $entry.padAssist) }
+                        .menuPadNoSystemFocus()
                         .navigationTitle("Gyro aim & turbo")
                         .toolbar { Button("Reset") { entry.padAssist = nil }.disabled(entry.padAssist == nil) }
                 }
@@ -4936,6 +4939,7 @@ struct LibraryDetail: View {
                 }
             }
             .navigationTitle("Game details").navigationBarTitleDisplayMode(.inline)
+            .menuPadNoSystemFocus()
             .navigationDestination(for: Page.self) { item in page(item) }
             .toolbarBackground(.regularMaterial, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -4989,6 +4993,15 @@ struct LibraryDetail: View {
             Button("Remove", role: .destructive) { leaving = true; model.remove(entry.id); dismiss() }
         }
         .onDisappear { if !leaving { model.save(entry) } }
+        // Madeira's commands never open a page here (B goes back, A plays): a page that opens
+        // while the ring shows (no touch since the controller was used) is the system's own
+        // focus pressing a row (Cameron, Wave 10: Controls, then Gyro aim & turbo). Undone.
+        .onChange(of: path) { old, new in
+            guard MenuPad.enabled, MenuPad.shared.ring, new.count > old.count else { return }
+            LogStore.shared.log("[menu-pad] details: stopped a page the controller did not open (\(new.last?.title ?? "?"))")
+            var instant = Transaction(); instant.disablesAnimations = true
+            withTransaction(instant) { path = old }
+        }
         .onReceive(LibraryController.shared.commands) { command in
             guard !leaving, !findCover, !importCover, !remove, !confirmReset else { return }
             if command == "back" {
