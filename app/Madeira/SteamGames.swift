@@ -586,7 +586,7 @@ struct SteamGamesSection: View {
                     }
                     if part != .installed && signedIn && !groups.notInstalled.isEmpty {
                         Button {
-                            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.2)) { showUninstalled.toggle() }
+                            var instant = Transaction(); instant.disablesAnimations = true; withTransaction(instant) { showUninstalled.toggle() }   // at once (Cameron, Nov 7)
                         } label: {
                             HStack {
                                 Text("Not installed").font(.headline)

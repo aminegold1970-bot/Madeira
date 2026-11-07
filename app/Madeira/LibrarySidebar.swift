@@ -177,7 +177,9 @@ struct LibrarySidebarFrame<Page: View>: View {
     @ObservedObject private var ea = EALibrary.shared
 
     private var current: LibraryShelf { LibraryShelf.current(selection) }
-    private var animation: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.22) }
+    /// The slid-out list opens and closes at once, like the store switch (Cameron, Nov 7: the ≡
+    /// and search buttons were still slow; "Yes, instant"). withAnimation(nil) changes it unanimated.
+    private var animation: Animation? { nil }
 
     var body: some View {
         GeometryReader { geometry in
@@ -214,7 +216,8 @@ struct LibrarySidebarFrame<Page: View>: View {
             .onReceive(pad.search) {
                 if names { searchFocused = true; return }
                 withAnimation(animation) { drawer = true }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { searchFocused = true }
+                // The field is there on the next turn of the run loop: no wait for a slide.
+                DispatchQueue.main.async { searchFocused = true }
             }
         }
         .background(LibrarySidebar.page.ignoresSafeArea())
@@ -330,7 +333,8 @@ struct LibrarySidebarFrame<Page: View>: View {
             // 🔍: the list slides out with its search field ready to type in.
             Button {
                 withAnimation(animation) { drawer = true }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { searchFocused = true }
+                // The field is there on the next turn of the run loop: no wait for a slide.
+                DispatchQueue.main.async { searchFocused = true }
             } label: {
                 Image(systemName: "magnifyingglass").font(.title3.weight(.semibold)).frame(width: 48, height: 44)
                     .foregroundStyle(search.isEmpty ? Color.primary : LibrarySidebar.blue)

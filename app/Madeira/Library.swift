@@ -3078,7 +3078,9 @@ struct LibrarySectionHeader<Trailing: View>: View {
         if let collapsed {
             HStack(alignment: .firstTextBaseline) {
                 Button {
-                    withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.2)) { collapsed.wrappedValue.toggle() }
+                    // At once (Cameron, Nov 7: "Yes, instant").
+                    var instant = Transaction(); instant.disablesAnimations = true
+                    withTransaction(instant) { collapsed.wrappedValue.toggle() }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(title).font(.title2.bold())
@@ -3157,7 +3159,7 @@ struct LibraryStoreTabBar: View {
 
     private var picked: Binding<LibraryStoreTab> {
         Binding(get: { LibraryStoreTab.current(selection, in: tabs) },
-                set: { tab in withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.2)) { selection = tab.rawValue } })
+                set: { tab in var instant = Transaction(); instant.disablesAnimations = true; withTransaction(instant) { selection = tab.rawValue } })
     }
 
     var body: some View {
@@ -4482,6 +4484,8 @@ struct LibraryDetail: View {
             case .steam: return "Steam"
             case .cloud: return "Steam Cloud"
             case .workshop: return "Steam Workshop"
+            case .binds: return "Controller binds"
+            case .assist: return "Gyro aim & turbo"
             case .gog: return "GOG"
             case .itch: return "itch.io"
             case .achievements: return "Achievements"
@@ -4499,6 +4503,8 @@ struct LibraryDetail: View {
             case .steam: return "shippingbox"
             case .cloud: return "icloud"
             case .workshop: return "square.stack.3d.up"
+            case .binds: return "keyboard"
+            case .assist: return "gyroscope"
             case .gog: return "bag"
             case .itch: return "bag"
             case .achievements: return "trophy"
@@ -4509,8 +4515,35 @@ struct LibraryDetail: View {
         }
         /// A Steam game's Steam Workshop items (SteamWorkshop.swift).
         case workshop
+        /// Controls › Controller binds and Gyro aim & turbo, pages of their own so they open
+        /// at once like the others (open(_:)).
+        case binds, assist
     }
     @State private var path: [Page] = []
+    /// Opens a page at once, without the slide (Cameron, Nov 7: "Yes, instant").
+    private func open(_ page: Page) {
+        var instant = Transaction(); instant.disablesAnimations = true
+        withTransaction(instant) { path.append(page) }
+    }
+    /// A row that opens `page` (open(_:)): its icon, title, summary and a chevron, like a
+    /// NavigationLink's row.
+    private func pageRow(_ item: Page, icon: Bool = true) -> some View {
+        Button { open(item) } label: {
+            HStack(spacing: 8) {
+                Group {
+                    if icon {
+                        Label { Text(LocalizedStringKey(item.title)).foregroundStyle(.primary) } icon: { Image(systemName: item.symbol).foregroundStyle(Color.accentColor) }
+                    } else {
+                        Text(LocalizedStringKey(item.title)).foregroundStyle(.primary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let value = summary(item) { Text(value).lineLimit(1).foregroundStyle(.secondary) }
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+    }
     /// The rows of the details page, in groups. The Desktop entry has no launch options
     /// or library details; a Steam game has its Steam pages.
     private var pageGroups: [[Page]] {
@@ -4562,9 +4595,18 @@ struct LibraryDetail: View {
             case .library: libraryPage
             case .iniFiles: GameIniFilesSection(windowsPath: entry.windowsPath, gameFolder: iniGameFolder)
             case .advanced: advancedPage
+            case .binds:
+                ControllerBindsPage(binds: $entry.controllerBinds, mouseVertical: $entry.padMouseVertical)
+                    .toolbar {
+                        Button("Reset") { entry.controllerBinds = nil; entry.padMouseVertical = nil }
+                            .disabled(entry.controllerBinds == nil && entry.padMouseVertical == nil)
+                    }
+            case .assist:
+                PadAssistPage(settings: $entry.padAssist)
+                    .toolbar { Button("Reset") { entry.padAssist = nil }.disabled(entry.padAssist == nil) }
             }
         }
-        .navigationTitle(page.title).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(LocalizedStringKey(page.title)).navigationBarTitleDisplayMode(.inline)
         .menuPadNoSystemFocus()
     }
 
@@ -4619,24 +4661,11 @@ struct LibraryDetail: View {
                 }
                 if entry.controllerMode == "keys" {
                     Text("The pad acts as keyboard and mouse. Change keys in Controller binds.").font(.caption).foregroundStyle(.secondary)
-                    NavigationLink("Controller binds") {
-                        Form { ControllerBindsPage(binds: $entry.controllerBinds, mouseVertical: $entry.padMouseVertical) }
-                            .menuPadNoSystemFocus()
-                            .navigationTitle("Controller binds")
-                            .toolbar {
-                                Button("Reset") { entry.controllerBinds = nil; entry.padMouseVertical = nil }
-                                    .disabled(entry.controllerBinds == nil && entry.padMouseVertical == nil)
-                            }
-                    }
+                    pageRow(.binds, icon: false)
                 }
             }
             if GamepadInput.enabled {
-                NavigationLink("Gyro aim & turbo") {
-                    Form { PadAssistPage(settings: $entry.padAssist) }
-                        .menuPadNoSystemFocus()
-                        .navigationTitle("Gyro aim & turbo")
-                        .toolbar { Button("Reset") { entry.padAssist = nil }.disabled(entry.padAssist == nil) }
-                }
+                pageRow(.assist, icon: false)
             }
             LabeledContent("Control opacity") {
                 Slider(value: Binding(get: { entry.controlOpacity ?? 0.7 }, set: { entry.controlOpacity = $0 }), in: 0.15...1)
@@ -4911,15 +4940,7 @@ struct LibraryDetail: View {
                 }
                 ForEach(Array(pageGroups.enumerated()), id: \.offset) { _, group in
                     Section {
-                        ForEach(group, id: \.self) { item in
-                            NavigationLink(value: item) {
-                                if let value = summary(item) {
-                                    LabeledContent { Text(value).lineLimit(1) } label: { Label(item.title, systemImage: item.symbol) }
-                                } else {
-                                    Label(item.title, systemImage: item.symbol)
-                                }
-                            }
-                        }
+                        ForEach(group, id: \.self) { item in pageRow(item) }
                     }
                 }
                 // A Steam game Madeira downloaded: Uninstall on this page too (SteamUninstallSection).
@@ -5022,7 +5043,8 @@ struct LibraryDetail: View {
         .onReceive(LibraryController.shared.commands) { command in
             guard !leaving, !findCover, !importCover, !remove, !confirmReset else { return }
             if command == "back" {
-                if path.isEmpty { model.save(entry); dismiss() } else { path.removeLast() }
+                if path.isEmpty { model.save(entry); dismiss() }
+                else { var instant = Transaction(); instant.disablesAnimations = true; withTransaction(instant) { path.removeLast() } }
             }
             if command == "accept", path.isEmpty { start() }
         }
