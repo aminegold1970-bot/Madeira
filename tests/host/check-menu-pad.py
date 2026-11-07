@@ -77,6 +77,10 @@ require('pad.sheets == 0' in pages and '.opacity(selected && pad.ring ? 1 : 0)' 
         'iPad Settings: up and down go through the pages; its sheets close with B')
 require('MenuPadTouchWatch' in pad and 'cancelsTouchesInView = false' in pad and 'state = .failed' in pad,
         'touch hides the ring without taking the touch')
+require('GamepadEventClaim.install(on: window)' in pad and 'MenuPad.shared.claimControllerEvents()' in page
+        and '.modifier(ClaimGamepadEvents())' in pad[pad.index('struct MenuPadSheet'):]
+        and library[library.index('struct LibrarySheets'):library.index('struct ExecutableBrowser')].count('.modifier(ClaimGamepadEvents())') == 2,
+        'Wave 9: the system\'s own focus never gets the pad (window, game page, browser and store sheets claim it)')
 require('[menu-pad] store=' in page and '[menu-pad] open ' in page, 'the log lines')
 require('MADEIRA_MENU_CONTROLLER' in docs and '[menu-pad] connected <controller>' in docs, 'docs/LIBRARY.md')
 

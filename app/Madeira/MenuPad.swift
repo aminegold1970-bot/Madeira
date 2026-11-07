@@ -110,7 +110,20 @@ import Combine
         guard let window else { return }
         watching = true
         window.addGestureRecognizer(MenuPadTouchWatch { MenuPad.shared.hide() })
+        claimControllerEvents()
     }
+
+    /// iOS 18 routes a controller into UIKit's own focus as well: on a page or sheet without a
+    /// claim, the D-pad walked its buttons and A pressed them, besides Madeira's own commands
+    /// (Cameron, Wave 9). Claimed on the window, every page and sheet in it is covered; Madeira
+    /// reads the pad itself (GamepadInput), so nothing is lost.
+    func claimControllerEvents() {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .flatMap(\.windows).first(where: { $0.isKeyWindow }) else { return }
+        GamepadEventClaim.install(on: window)
+        if !claimLogged { claimLogged = true; LogStore.shared.log("[menu-pad] controller events claimed on the window") }
+    }
+    private var claimLogged = false
 }
 
 /// Sees every touch on the window and fails at once, so taps, scrolls and buttons are untouched.
@@ -182,6 +195,7 @@ struct MenuPadSheet: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     func body(content: Content) -> some View {
         content
+            .modifier(ClaimGamepadEvents())
             .onAppear { MenuPad.shared.sheets += 1 }
             .onDisappear {
                 MenuPad.shared.sheets = max(0, MenuPad.shared.sheets - 1)
