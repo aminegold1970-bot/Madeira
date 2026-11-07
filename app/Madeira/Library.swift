@@ -1905,6 +1905,32 @@ final class LibraryModel: ObservableObject {
         requestQuit()
         winios_close_desktop()
         finish()
+        // The Wine desktop's view sits on the app window above the library; Wine is still
+        // closing, so the ended-session hide (which waits for Wine) would leave it up.
+        MainActor.assumeIsolated { EndedSessionSurface.hide(reason: "stopped", whileClosing: true) }   // a button action: main thread
+    }
+    /// Quit game in the in-game menu: back to the library at once, as Stop does, so the
+    /// player never waits on a screen that looks frozen. The game gets the close request
+    /// (Alt+F4) and closes behind the library; the desktop closes once a Dock game and
+    /// Steam have ended, as before, or `forceCloseAfter` seconds after Quit at the latest.
+    func quitToLibrary() {
+        LogStore.shared.log("[frontend] Quit game: back to the library; the game closes behind it")
+        let dock = DockStartScreen.shared.active
+        requestQuit()
+        finish()
+        MainActor.assumeIsolated { EndedSessionSurface.hide(reason: "quit", whileClosing: true) }   // a button action: main thread
+        let asked = Date()
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                if wine_process_is_running() == 0 && wineserver_is_running() == 0 { timer.invalidate(); return }
+                let ended = dock && MadeiraDock.pollReport().result == 0
+                let late = Date().timeIntervalSince(asked) > Self.forceCloseAfter
+                guard ended || late else { return }
+                timer.invalidate()
+                winios_close_desktop()
+                LogStore.shared.log("[frontend] Quit game: closing the desktop behind the library (\(ended ? "the Dock game ended" : "\(Int(Self.forceCloseAfter)) s after Quit"))")
+            }
+        }
     }
     func saveCurrentProfile() {
         let controls = TouchControlsModel.shared
@@ -6091,7 +6117,7 @@ struct LibraryHUD: View {
                 }
                 Divider()
                 // Red label and symbol; the menu's .primary style would otherwise win.
-                Button(role: .destructive) { model.requestQuit() } label: {
+                Button(role: .destructive) { model.quitToLibrary() } label: {
                     Label("Quit game", systemImage: "stop.circle").foregroundStyle(.red)
                 }.tint(.red)
                 Text("Closes the running session. Unsaved progress will be lost.").font(.caption).foregroundStyle(.secondary)
@@ -6709,10 +6735,21 @@ enum EndedSessionSurface {
         }
     }
 
-    @MainActor static func hide(reason: String) {
+    /// `whileClosing`: Stop or Quit game went back to the library while Wine is still
+    /// closing the session behind it, so the desktop is hidden without waiting for Wine.
+    @MainActor static func hide(reason: String, whileClosing: Bool = false) {
         guard MadeiraConfig.flag("MADEIRA_LIBRARY_HIDE_ENDED_DESKTOP"), LibraryModel.shared.enabled,
-              LibraryModel.shared.current == nil, wine_process_is_running() == 0 else { return }
-        guard winios_compositor_set_hidden(1) != 0 else { return }
+              LibraryModel.shared.current == nil, whileClosing || wine_process_is_running() == 0 else { return }
+        guard winios_compositor_set_hidden(1) != 0 else {
+            // A session stopped before its desktop drew has no view yet; it may still
+            // attach while Wine closes, so look again until Wine has gone.
+            if whileClosing, wine_process_is_running() != 0 || wineserver_is_running() != 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    MainActor.assumeIsolated { hide(reason: reason, whileClosing: true) }
+                }
+            }
+            return
+        }
         hiddenByUs = true
         LogStore.shared.log("[library-surface] hid ended desktop reason=\(reason)")
     }

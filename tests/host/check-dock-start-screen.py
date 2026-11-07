@@ -83,6 +83,16 @@ close = library[library.index('    func stopStartToLibrary() {'):]
 close = close[:close.index('\n    }\n')]
 require(close.index('requestQuit()') < close.index('winios_close_desktop()') < close.index('finish()') and 'exit(0)' not in close,
         'Stop on the starting screen closes the game and the desktop, then goes back to the library')
+require('MainActor.assumeIsolated { EndedSessionSurface.hide(reason: "stopped", whileClosing: true) }' in close,
+        'Stop hides the Wine desktop over the library while Wine is still closing')
+quit = library[library.index('    func quitToLibrary() {'):]
+quit = quit[:quit.index('\n    }\n')]
+require(quit.index('requestQuit()') < quit.index('finish()') < quit.index('whileClosing: true') < quit.index('winios_close_desktop()')
+        and 'forceCloseAfter' in quit and 'pollReport().result == 0' in quit,
+        'Quit game goes back to the library at once and closes the desktop once the game ended, or after forceCloseAfter')
+require('Button(role: .destructive) { model.quitToLibrary() }' in library and '{ model.requestQuit() }' not in library,
+        'the in-game Quit game uses quitToLibrary')
+require('whileClosing || wine_process_is_running() == 0' in library, 'the ended-desktop hide can skip the wait for Wine')
 require(row.count('{ model.stopStartToLibrary() }') == 1 and library.count('{ model.stopStartToLibrary() }') == 2 and 'model.requestQuit() }' not in row,
         'both starting-screen layouts use stopStartToLibrary')
 require(library.count('if model.current != nil {\n                        launchGlyph(L("Close session"), "stop.circle")') == 2,
