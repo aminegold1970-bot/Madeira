@@ -20,17 +20,17 @@
 //    starting screen (which also gets a Get Help button), a Windows error when a game
 //    stops, or a start that failed. Closing it over the starting screen goes back to the
 //    library. The answer is a walkthrough: one short step per screen, an Apply screen,
-//    and a last screen with Play Again and Share Log for Discord (a plain .txt).
+//    and a last screen with Play Again and Save copy for Discord (a plain .txt).
 //
 //  The sheet answers at once: the report is made while the first screen shows,
 //  a spinner with words says what is going on, and every failure has plain words,
-//  Try Again and Get Help from Claude. The first time it says what is sent and lets
+//  Try Again and Save copy for Discord. The first time it says what is sent and lets
 //  the player read it; after that it sends straight away.
 //
 //  env.MADEIRA_GET_HELP = 0 hides all of it; env.MADEIRA_GET_HELP_OFFER = 0 only
 //  the offer after a game stopped and the sheet opening by itself after a launch error. The server's key comes from the build (Info.plist
 //  MadeiraGetHelpKey, written by the build like MadeiraBuild); without it the sheet
-//  says Get Help isn't set up and offers Get Help from Claude.
+//  says Get Help isn't set up and offers Save copy for Discord.
 //
 
 import SwiftUI
@@ -505,7 +505,7 @@ struct GetHelpUndoSection: View {
     }
 }
 
-/// (get-help-auto) "Share Log for Discord": the same short, scrubbed report Get Help sends, as one
+/// (get-help-auto) "Save copy for Discord": the same short, scrubbed report Get Help sends, as one
 /// plain "<game> log.txt" (about 30 KB; Discord shows a .txt and its bot deletes a .zip).
 /// Also Settings › Logs and Game details › Advanced (ShareLogsButton, LogsView.swift).
 enum DiscordLog {
@@ -530,18 +530,31 @@ struct DiscordLogButton: View {
     var report: String? = nil
     var shown: String? = nil
     var big = false
-    var title = "Share Log for Discord"
+    var title = "Save copy for Discord"
+    /// A plain row in a Settings list (Settings > Diagnostics), not a bordered button.
+    var row = false
     @State private var file: DiscordLogFile?
     @State private var busy = false
     var body: some View {
-        Button(action: make) {
-            HStack(spacing: 8) {
-                if busy { ProgressView() } else { Image(systemName: "doc.text") }
-                Text(L(title)).fontWeight(big ? .bold : .semibold)
+        Group {
+            if row {
+                Button(action: make) {
+                    HStack {
+                        Label(L(title), systemImage: "doc.text")
+                        if busy { Spacer(); ProgressView() }
+                    }
+                }
+            } else {
+                Button(action: make) {
+                    HStack(spacing: 8) {
+                        if busy { ProgressView() } else { Image(systemName: "doc.text") }
+                        Text(L(title)).fontWeight(big ? .bold : .semibold)
+                    }
+                    .frame(maxWidth: big ? .infinity : nil, minHeight: big ? 52 : nil)
+                }
+                .modifier(GetHelpButtonStyle(prominent: big))
             }
-            .frame(maxWidth: big ? .infinity : nil, minHeight: big ? 52 : nil)
         }
-        .modifier(GetHelpButtonStyle(prominent: big))
         .disabled(busy)
         .sheet(item: $file) { ActivitySheet(items: [$0.url]) }
     }
@@ -578,7 +591,7 @@ struct GetHelpButtonStyle: ViewModifier {
 
 /// The sheet: what is sent (the first time), then the answer as a walkthrough: one short
 /// step per screen in big type, an Apply screen for setting lines, and a last screen with
-/// Play Again and Share Log for Discord. Players barely read, so each screen says one thing.
+/// Play Again and Save copy for Discord. Players barely read, so each screen says one thing.
 struct GetHelpSheet: View {
     let target: GetHelpTarget
     @Environment(\.dismiss) private var dismiss
@@ -863,7 +876,7 @@ struct GetHelpSheet: View {
             }
         case .last:
             if entry != nil { bigButton(L("Play Again")) { playAgain() } } else { bigButton(L("Done")) { close() } }
-            DiscordLogButton(entry: entry, report: report, title: "Still stuck? Share Log for Discord")
+            DiscordLogButton(entry: entry, report: report, title: "Still stuck? Save copy for Discord")
             Text("Makes one small text file. Post it in the Madeira Discord.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
@@ -875,14 +888,12 @@ struct GetHelpSheet: View {
             Text("Get Help can't answer right now").font(.largeTitle.bold())
             Text(message).font(.title3).foregroundStyle(.secondary)
             Text("Do this instead".uppercased()).font(.subheadline.weight(.bold)).foregroundStyle(Color.accentColor).padding(.top, 24)
-            Text("Tap Share Log for Discord and post the file in the Madeira Discord.").font(.title2.bold())
+            Text("Tap Save copy for Discord and post the file in the Madeira Discord.").font(.title2.bold())
         } bottom: {
             if !noRun {
                 DiscordLogButton(entry: entry, report: report, shown: target.error, big: true)
                 if GetHelp.key != nil { greyButton(L("Try Again"), "arrow.clockwise", action: send) }
             }
-            // Get Help from Claude: the messages above name it as the other way.
-            ClaudeHelpButton(entry: entry).font(.subheadline)
         }
     }
 
