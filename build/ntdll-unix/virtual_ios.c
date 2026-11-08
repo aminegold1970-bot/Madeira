@@ -4168,8 +4168,11 @@ void *ios_jit_teb_trampoline = NULL;  /* RX address of slot 0 trampoline (offset
 /* Each fallback to slot 0 overwrites another thread's saved TEB. The page
  * is already reserved in full; slots above 255 require no new mapping or
  * pool budget. Keep lifetime-monotonic allocation; never recycle a slot
- * whose trampoline may still be referenced. */
-#define IOS_JIT_MAX_SLOTS (0x4000 / IOS_JIT_TRAMPOLINE_SIZE)
+ * whose trampoline may still be referenced.
+ * The page's last 64 bytes are not TEB slots: they hold the shared
+ * RtlPcToFileHeader trampoline ([pc2fh-slot], IOS_JIT_PC2FH_SLOT_OFF). */
+#define IOS_JIT_PC2FH_SLOT_OFF (0x4000 - 64)
+#define IOS_JIT_MAX_SLOTS (IOS_JIT_PC2FH_SLOT_OFF / IOS_JIT_TRAMPOLINE_SIZE)
 static volatile int32_t ios_jit_next_slot = 0;  /* Next slot to allocate */
 
 /* Allocate a per-thread trampoline slot. Returns slot index (0-based). */
@@ -6430,6 +6433,91 @@ static int ios_iat_skip_exec_dest( void )
     return cached;
 }
 
+/* [pc2fh-slot] Madeira-owned bytes in a pool copy's padding.
+ *
+ * A patch that lives past a section's VirtualSize, on that section's last
+ * executable page, is still inside the image's alias range. The protect sync
+ * (NtProtectVirtualMemory below) copies everything outside .text from the PE
+ * image into the pool copy, so a guest protect of that page puts the image's
+ * padding back over the patch. re9.exe: VirtualProtect(RWX) on ntdll's last
+ * .text page to hook it ([exec-req] #4/#5, "Add SMC interval
+ * 71FFD56000 - 71FFD58000"), the sync copied the image's 0xcc padding over
+ * the RtlPcToFileHeader trampoline, and the next call died with c000001D on
+ * the trampoline's first word.
+ *
+ * The RtlPcToFileHeader trampoline normally lives in the pool's reserved
+ * first page, which aliases no image. Only when that slot is out of BL reach
+ * does it go back to the padding, and then it is entered here: the PE -> pool
+ * copies step around it. An entry counts only while the instruction that
+ * branches to it still does, so a pool range that a reclaimed copy gave back
+ * and another image now uses is copied as usual. */
+#define IOS_OWNED_SLACK_MAX 64
+static struct
+{
+    char *rw;                    /* RW alias of the owned bytes */
+    unsigned int len;
+    const uint32_t *site_rw;     /* RW alias of the instruction that branches there */
+    uint32_t site_insn;          /* what that instruction is while the bytes are in use */
+} ios_owned_slack[IOS_OWNED_SLACK_MAX];
+static int ios_owned_slack_count;
+
+static void ios_owned_slack_add( char *rw, unsigned int len, const uint32_t *site_rw, uint32_t site_insn )
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    int i, n;
+
+    pthread_mutex_lock( &lock );
+    n = ios_owned_slack_count;
+    for (i = 0; i < n; i++) if (ios_owned_slack[i].rw == rw) break;
+    if (i == n && n < IOS_OWNED_SLACK_MAX)
+    {
+        ios_owned_slack[n].rw = rw;
+        ios_owned_slack[n].len = len;
+        ios_owned_slack[n].site_rw = site_rw;
+        ios_owned_slack[n].site_insn = site_insn;
+        __atomic_store_n( &ios_owned_slack_count, n + 1, __ATOMIC_RELEASE );
+    }
+    pthread_mutex_unlock( &lock );
+    if (i == n && n >= IOS_OWNED_SLACK_MAX)
+        dprintf( 2, "[pc2fh-slot] owned-padding table full -- %p is not kept out of the protect sync\n", rw );
+}
+
+/* memcpy( dst, src, n ) into a pool copy, leaving every live owned range alone. */
+static void ios_copy_keep_owned( char *dst, const char *src, size_t n )
+{
+    int i, count = __atomic_load_n( &ios_owned_slack_count, __ATOMIC_ACQUIRE );
+    uintptr_t d = (uintptr_t)dst;
+    size_t done = 0;
+
+    if (!count) { memcpy( dst, src, n ); return; }
+    while (done < n)
+    {
+        size_t cut = n, resume = n;
+
+        for (i = 0; i < count; i++)
+        {
+            uintptr_t lo = (uintptr_t)ios_owned_slack[i].rw, hi = lo + ios_owned_slack[i].len;
+            if (hi <= d + done || lo >= d + n) continue;
+            if (__atomic_load_n( ios_owned_slack[i].site_rw, __ATOMIC_ACQUIRE ) != ios_owned_slack[i].site_insn)
+                continue;
+            if ((lo > d + done ? lo - d : done) < cut)
+            {
+                cut = lo > d + done ? lo - d : done;
+                resume = hi - d < n ? hi - d : n;
+            }
+        }
+        if (cut > done) memcpy( dst + done, src + done, cut - done );
+        if (cut >= n) break;
+        {
+            static unsigned said;
+            if (__atomic_fetch_add( &said, 1, __ATOMIC_RELAXED ) < 16)
+                dprintf( 2, "[pc2fh-slot] protect sync left %lu Madeira-owned byte(s) at pool rw %p as they are\n",
+                         (unsigned long)(resume - cut), dst + cut );
+        }
+        done = resume;
+    }
+}
+
 void ios_jit_sync_write(void *addr, size_t size)
 {
     int i, fallback = -1;
@@ -6456,7 +6544,7 @@ void ios_jit_sync_write(void *addr, size_t size)
         uintptr_t pool_offset = (uintptr_t)ios_jit_mappings[fallback].jit_base
                               - (uintptr_t)ios_jit_rx_base_global;
         char *jit_rw_dest = (char *)ios_jit_rw_base_global + pool_offset + off;
-        memcpy(jit_rw_dest, addr, size);
+        ios_copy_keep_owned( jit_rw_dest, addr, size );
     }
 }
 
@@ -6568,10 +6656,40 @@ static int ios_sync_ntdll_data_patch( const void *image, size_t image_size,
  * The PE ntdll is a prebuilt binary, so the pool copy of RtlPcToFileHeader is
  * patched in place: its third instruction, `mov x20, x0` (right after the
  * prologue saved x19-x21 and x30), becomes a BL to a six-instruction
- * trampoline in the padding after ntdll's .text that maps x0 through
- * ios_jit_reverse_translate_addr (identity for anything outside the pool),
- * performs the displaced `mov x20, x0` and returns. Every instruction is
- * checked first; any mismatch leaves the function alone. Idempotent. */
+ * trampoline that maps x0 through ios_jit_reverse_translate_addr (identity
+ * for anything outside the pool), performs the displaced `mov x20, x0` and
+ * returns. Every instruction is checked first; any mismatch leaves the
+ * function alone. Idempotent.
+ *
+ * [pc2fh-slot] Where the trampoline lives. It is the same for every ntdll
+ * copy, so one copy of it sits in the last 64 bytes of the pool's reserved
+ * first page (IOS_JIT_PC2FH_SLOT_OFF), which is no image's alias: no guest
+ * protect, write or SMC on an image reaches it. A copy that is out of BL
+ * reach of that slot (+-128 MB) puts it in the padding after ntdll's .text,
+ * as before, and enters it in the owned-padding table so the protect sync
+ * leaves it alone (see ios_copy_keep_owned). MADEIRA_PC2FH_OWN_SLOT=0 (env,
+ * or `env.MADEIRA_PC2FH_OWN_SLOT = 0` in a game's settings) goes back to the
+ * old behaviour: padding only, not kept out of the sync. */
+static int ios_pc2fh_own_slot_wanted( void )
+{
+    static int cached = -1;
+    if (cached < 0)
+    {
+        const char *e = getenv( "MADEIRA_PC2FH_OWN_SLOT" );
+        cached = (e && e[0] == '0') ? 0 : 1;
+    }
+    return cached;
+}
+
+/* The BL at `from` that reaches `to`; 0 when it is out of reach. */
+static int ios_pc2fh_bl( const char *from, const char *to, uint32_t *insn )
+{
+    int64_t delta = (int64_t)((intptr_t)to - (intptr_t)from);
+    if (delta & 3 || delta >= (1ll << 27) || delta < -(1ll << 27)) return 0;
+    *insn = 0x94000000u | ((uint32_t)(delta >> 2) & 0x03ffffffu);
+    return 1;
+}
+
 int ios_patch_rtl_pc_to_file_header( void *module, const void *export_addr )
 {
     static const unsigned char ffs[10] = { 0x48,0x8b,0xc4,0x48,0x89,0x58,0x20,0x55,0x5d,0xe9 };
@@ -6580,11 +6698,13 @@ int ios_patch_rtl_pc_to_file_header( void *module, const void *export_addr )
     uintptr_t base = (uintptr_t)module, body_pe, rx_lo = (uintptr_t)ios_jit_rx_base_global;
     uint32_t e_lfanew, nsec, optsz, size_of_image, body_rva, sec_va = 0, sec_vs = 0, gap_end = 0, tramp_rva, i;
     const unsigned char *sh;
-    char *base_rx, *body_rx, *tramp_rx, *body_rw, *tramp_rw;
-    uint32_t *tw, bl, want_tramp[6] = { 0xa9bf7be1, 0x580000b0, 0xd63f0200, 0xa8c17be1, 0xaa0003f4, 0xd65f03c0 };
+    char *base_rx, *body_rx, *tramp_rx, *body_rw, *tramp_rw, *own_rx, *own_rw;
+    uint32_t *tw, bl, own_bl = 0, slack_bl = 0, slack_lo, slack_hi;
+    uint32_t want_tramp[6] = { 0xa9bf7be1, 0x580000b0, 0xd63f0200, 0xa8c17be1, 0xaa0003f4, 0xd65f03c0 };
+    unsigned char code[32];
+    const char *where;
     int32_t rel;
-    int64_t delta;
-    int found = 0;
+    int found = 0, own_wanted = ios_pc2fh_own_slot_wanted(), own_ok, slack_ok;
 
     if (!module || !export_addr || !rx_lo || !ios_jit_rw_base_global) return -1;
     /* the export is an x64 fast-forward thunk: mov rax,rsp; mov [rax+20h],rbx; push rbp; pop rbp; jmp body */
@@ -6612,7 +6732,7 @@ int ios_patch_rtl_pc_to_file_header( void *module, const void *export_addr )
         memcpy( &va, sh + 40 * i + 12, 4 );
         if (va > sec_va && va < gap_end) gap_end = va;
     }
-    /* The trampoline goes in the tail of the section's LAST PAGE, past its
+    /* The padding place is the tail of the section's LAST PAGE, past its
      * VirtualSize and before the next section: the only padding the pool copy
      * maps executable (whole 16 KB pages), and no section's virtual range, so
      * nothing in the image refers to it. It is not zero on the device (the
@@ -6624,49 +6744,100 @@ int ios_patch_rtl_pc_to_file_header( void *module, const void *export_addr )
         uint32_t lo = ((sec_va + sec_vs + 15u) & ~15u) + 16u;
         uint32_t hi = (sec_va + sec_vs + 0x3fffu) & ~0x3fffu;
         if (hi > gap_end) hi = gap_end;
-        if (lo + 48 > hi) { dprintf( 2, "[pc2fh] no room after .text in its last page (%08x..%08x) -- not patched\n", lo, hi ); return -1; }
+        slack_lo = lo; slack_hi = hi;
+        slack_ok = lo + 48 <= hi;
         tramp_rva = lo;
     }
 
     base_rx = ios_jit_translate_addr( module );
     if ((uintptr_t)base_rx == base || (uintptr_t)base_rx < rx_lo || (uintptr_t)base_rx - rx_lo >= ios_jit_pool_size_global) return -1;
-    body_rx = base_rx + body_rva; tramp_rx = base_rx + tramp_rva;
+    body_rx = base_rx + body_rva;
     body_rw = (char *)ios_jit_rw_base_global + ((uintptr_t)body_rx - rx_lo);
-    tramp_rw = (char *)ios_jit_rw_base_global + ((uintptr_t)tramp_rx - rx_lo);
     tw = (uint32_t *)body_rx;
-    delta = (int64_t)((intptr_t)tramp_rx - (intptr_t)(body_rx + 8));
-    if (delta & 3 || delta >= (1ll << 27) || delta < -(1ll << 27)) return -1;
-    bl = 0x94000000u | ((uint32_t)(delta >> 2) & 0x03ffffffu);
-    if (tw[2] == bl) return 0;   /* this copy is already patched */
+    own_rx = (char *)ios_jit_rx_base_global + IOS_JIT_PC2FH_SLOT_OFF;
+    own_rw = (char *)ios_jit_rw_base_global + IOS_JIT_PC2FH_SLOT_OFF;
+    own_ok = own_wanted && ios_pc2fh_bl( body_rx + 8, own_rx, &own_bl );
+    slack_ok = slack_ok && ios_pc2fh_bl( body_rx + 8, base_rx + tramp_rva, &slack_bl );
+    if ((own_ok && tw[2] == own_bl) || (slack_ok && tw[2] == slack_bl)) return 0;   /* this copy is already patched */
     if (tw[0] != 0xa9be53f3 || tw[1] != 0xa9017bf5 || tw[2] != 0xaa0003f4)
     {
         dprintf( 2, "[pc2fh] RtlPcToFileHeader at %p starts %08x %08x %08x, not the expected prologue -- not patched\n",
                  body_rx, tw[0], tw[1], tw[2] );
         return -1;
     }
-    /* The pool copy's bytes there must be what the image has (or zero): anything
-     * else means another patch already lives there. */
-    {
-        const unsigned char *pr = (const unsigned char *)tramp_rx, *ir = img + tramp_rva;
-        int zero = 1;
-        for (i = 0; i < 48; i++) if (pr[i]) { zero = 0; break; }
-        if (!zero && memcmp( pr, ir, 48 ))
-        {
-            dprintf( 2, "[pc2fh] padding at %p differs from the image -- in use, not patched\n", tramp_rx );
-            return -1;
-        }
-    }
 
-    memcpy( tramp_rw, want_tramp, sizeof(want_tramp) );
+    memcpy( code, want_tramp, sizeof(want_tramp) );
     {
         uint64_t fn = (uint64_t)(uintptr_t)ios_jit_reverse_translate_addr;
-        memcpy( tramp_rw + 24, &fn, 8 );   /* ldr x16 literal at +24 (8-aligned: tramp_rva is 16-aligned) */
+        memcpy( code + 24, &fn, 8 );   /* ldr x16 literal at +24 (both places are 16-aligned) */
     }
-    sys_icache_invalidate( tramp_rx, 32 );
+
+    /* The shared slot holds nothing yet (the first copy patched) or this very
+     * trampoline; anything else and the padding is used instead. */
+    if (own_ok && memcmp( own_rx, code, sizeof(code) ))
+    {
+        for (i = 0; i < 64; i++) if (own_rx[i]) break;
+        if (i < 64)
+        {
+            dprintf( 2, "[pc2fh-slot] shared slot %p is not empty -- trampoline goes in ntdll's padding\n", own_rx );
+            own_ok = 0;
+        }
+        else
+        {
+            memcpy( own_rw, code, sizeof(code) );
+            sys_icache_invalidate( own_rx, sizeof(code) );
+        }
+    }
+    if (own_ok)
+    {
+        tramp_rx = own_rx;
+        bl = own_bl;
+        where = "the pool's reserved first page, no image's alias";
+    }
+    else
+    {
+        if (!slack_ok)
+        {
+            dprintf( 2, "[pc2fh] no room after .text in its last page (%08x..%08x) and no shared slot -- not patched\n",
+                     slack_lo, slack_hi );
+            return -1;
+        }
+        tramp_rx = base_rx + tramp_rva;
+        tramp_rw = (char *)ios_jit_rw_base_global + ((uintptr_t)tramp_rx - rx_lo);
+        bl = slack_bl;
+        /* The pool copy's bytes there must be what the image has (or zero): anything
+         * else means another patch already lives there. */
+        {
+            const unsigned char *pr = (const unsigned char *)tramp_rx, *ir = img + tramp_rva;
+            int zero = 1;
+            for (i = 0; i < 48; i++) if (pr[i]) { zero = 0; break; }
+            if (!zero && memcmp( pr, ir, 48 ))
+            {
+                dprintf( 2, "[pc2fh] padding at %p differs from the image -- in use, not patched\n", tramp_rx );
+                return -1;
+            }
+        }
+        memcpy( tramp_rw, code, sizeof(code) );
+        sys_icache_invalidate( tramp_rx, sizeof(code) );
+        if (own_wanted)
+        {
+            ios_owned_slack_add( tramp_rw, sizeof(code), (const uint32_t *)(body_rw + 8), bl );
+            where = "ntdll's padding after .text (shared slot out of BL reach), kept out of the protect sync";
+        }
+        else where = "ntdll's padding after .text (MADEIRA_PC2FH_OWN_SLOT=0: not kept out of the protect sync)";
+    }
     __atomic_store_n( (uint32_t *)(body_rw + 8), bl, __ATOMIC_RELEASE );
     sys_icache_invalidate( body_rx + 8, 4 );
+    /* A protect sync between writing the padding and the BL above did not see
+     * the entry as live yet; put the trampoline back if it got there first. */
+    if (!own_ok && own_wanted && memcmp( tramp_rx, code, sizeof(code) ))
+    {
+        memcpy( tramp_rw, code, sizeof(code) );
+        sys_icache_invalidate( tramp_rx, sizeof(code) );
+    }
     dprintf( 2, "[pc2fh] RtlPcToFileHeader %p (pool %p) now maps JIT-pool aliases to their image; trampoline %p\n",
              (void *)body_pe, body_rx, tramp_rx );
+    dprintf( 2, "[pc2fh-slot] trampoline %p for the ntdll copy at %p is in %s\n", tramp_rx, base_rx, where );
     return 1;
 }
 
@@ -36784,8 +36955,9 @@ NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T 
 
                     if (text_sz == 0 || text_abs_end <= rgn_start || text_abs_start >= rgn_end)
                     {
-                        /* No overlap with .text — safe to copy whole region */
-                        memcpy(jit_rw_dest, base, size);
+                        /* No overlap with .text — safe to copy whole region
+                         * (Madeira-owned padding excepted: [pc2fh-slot]) */
+                        ios_copy_keep_owned(jit_rw_dest, base, size);
                         ERR("iOS JIT IAT sync: full copy %p+0x%lx → JIT (no text overlap)\n",
                             base, (unsigned long)size);
                     }
@@ -36796,9 +36968,9 @@ NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T 
                         size_t overlap_end   = text_abs_end   < rgn_end   ? text_abs_end   - rgn_start : size;
 
                         if (overlap_start > 0)
-                            memcpy(jit_rw_dest, (char *)base, overlap_start);
+                            ios_copy_keep_owned(jit_rw_dest, (char *)base, overlap_start);
                         if (overlap_end < size)
-                            memcpy(jit_rw_dest + overlap_end, (char *)base + overlap_end, size - overlap_end);
+                            ios_copy_keep_owned(jit_rw_dest + overlap_end, (char *)base + overlap_end, size - overlap_end);
 
                         ERR("iOS JIT IAT sync: partial copy %p+0x%lx → JIT (skipping text [0x%lx-0x%lx])\n",
                             base, (unsigned long)size,
