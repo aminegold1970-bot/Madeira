@@ -1088,6 +1088,22 @@ enum GameRecommendations {
         """,
         avx: true, nvidia: false, wineVCRT: false, display: "fit")
 
+    /// Unity's menu needs gradual underflow for Mathf.Approximately. On hosts
+    /// with AFP, opt in so FEX can keep x86 FTZ and DAZ independent.
+    /// The 64-bit media parser supplies ARGB32 frames. Keep video samples
+    /// CPU-backed so Unity does not expect a D3D11 decoder transform.
+    static let aviciiInvector = GameRecommendation(
+        id: "avicii-invector", title: "AVICII Invector", version: 1,
+        config: """
+        # Madeira's recommended settings for AVICII Invector.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.FEX_HOSTFEATURES = enableafp
+        env.MADEIRA_WG_64BIT = 1
+        env.MADEIRA_WG_VIDEO_FORMAT = argb32
+        env.MADEIRA_D3D11_NO_VIDEO_DEVICE = 1
+        """)
+
     /// Every other game, and the Desktop (owner's decisions, 2026-10-12): most games
     /// the owner tried outside these lists closed at start until the [ec-hook]
     /// reporter was off. It reads code a game's protection rewrites at run time
@@ -1157,6 +1173,59 @@ enum GameRecommendations {
         id: "rockstar-launcher-setup", title: "Rockstar Games Launcher installer", version: 1,
         config: """
         # Madeira's recommended settings for the Rockstar Games Launcher installer.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        launchMode: "desktop", startServices: true)
+
+    /// [battle-net] Blizzard's Battle.net app (Battle.net Launcher.exe, which starts
+    /// Battle.net.exe), our list version 4 from the old builds (63 and 67, 2026-11-01):
+    /// home page at 60 FPS, and it starts StarCraft. Battle.net.exe is a 32-bit
+    /// Chromium, so none of the 64-bit Chromium lines (no Social Club pool layout, no
+    /// pool-low): spare window slots instead (WOW placeholders, 2 GB margin), the swap
+    /// file, small DXMT rings for its three programs, and Windows services first for
+    /// its Agent. Its web pages get one renderer, in-process GPU and V8 interpreted
+    /// (--jitless gave a blank page); YouTube is blocked (its videos on the store
+    /// page ran out of memory) and videos don't play by themselves. locationapi off:
+    /// the app hung waiting for it under Wine (Lutris's line). Switch it all off by
+    /// removing the lines in the app's own settings (Reset to Recommended brings them back).
+    static let battleNet = GameRecommendation(
+        id: "battle-net", title: "Battle.net", version: 4,
+        config: """
+        # Madeira's recommended settings for Battle.net.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        swap-mb = 4096
+        swap-min-mb = 1
+        pool-split = 1
+        env.MADEIRA_SWAP_COVERAGE = broad
+        env.MADEIRA_LOCK_ORPHAN = stamped
+        env.MADEIRA_TOUCH_MOUSE = 1
+        env.MADEIRA_WOW_MIN_FREE_GB = 2
+        env.MADEIRA_WOW_PLACEHOLDERS = 1
+        env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
+        env.WINEDLLOVERRIDES = locationapi=d
+        env.MADEIRA_CHILD_ARGS = Battle.net.exe --renderer-process-limit=1 --in-process-gpu --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND"
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        fastSync: true, display: "fit", launchMode: "desktop", startServices: true)
+
+    /// [battle-net] Battle.net's installer (Battle.net-Setup.exe): it installs the Agent
+    /// and its service, so the Wine desktop with Windows services first, and the
+    /// standard line.
+    static let battleNetSetup = GameRecommendation(
+        id: "battle-net-setup", title: "Battle.net installer", version: 1,
+        config: """
+        # Madeira's recommended settings for the Battle.net installer.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         # The defaults this list was tested with (upstream's differ).
@@ -1238,7 +1307,8 @@ enum GameRecommendations {
 
     static let all = [rdr2Steam, rdr2Other, gta5EnhancedSteam, gta5EnhancedOther, gta5LegacySteam, gta5LegacyOther, gta4Steam,
                       ghostOfTsushima, godOfWar, horizonZeroDawn, horizonForbiddenWest, ratchetClankRiftApart, crysisRemastered,
-                      crysis2Remastered, crysis3Remastered, rockstarLauncher, rockstarLauncherSetup, steamBigPicture,
+                      crysis2Remastered, crysis3Remastered, rockstarLauncher, rockstarLauncherSetup, battleNet, battleNetSetup,
+                      steamBigPicture,
                       darkSoulsRemastered, darkSoulsIII, falloutNewVegas, fallout3, blackOps1, blackOps2, borderlands2, standard]
         + steamTitles.map(\.list)
 
@@ -1361,6 +1431,11 @@ enum GameRecommendations {
             return rockstarLauncher
         case "rockstar-games-launcher.exe":
             return rockstarLauncherSetup
+        case "battle.net launcher.exe", "battle.net.exe":
+            // [battle-net] Blizzard's Battle.net app, wherever it was installed.
+            return battleNet
+        case "battle.net-setup.exe":
+            return battleNetSetup
         default:
             return steamTitles.first { $0.programs.contains(last) || (inSteam && $0.steamPrograms.contains(last)) }?.list
         }
@@ -1394,6 +1469,8 @@ extension GameRecommendations {
     }
 
     static let steamTitles: [SteamTitle] = [
+        SteamTitle(appIDs: [986800], folders: ["avicii - invector"],
+                   programs: ["avicii invector.exe"], steamPrograms: [], list: aviciiInvector),
         SteamTitle(appIDs: [2537590], folders: ["msfs2024"],
                    programs: ["flightsimulator2024.exe"], steamPrograms: [], list: msfs2024),
         SteamTitle(appIDs: [730], folders: ["counter-strike global offensive"],
