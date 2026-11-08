@@ -274,6 +274,8 @@ struct UnityOptionsPage: View {
     @State private var error: String?
     @State private var saved = false
     @State private var info: UnityPlayerPrefs.Value?
+    /// A tap anywhere on a row puts the cursor in its value (see IniFileEditor).
+    @FocusState private var focused: Int?
 
     private var registry: URL { LibraryModel.drive.deletingLastPathComponent().appendingPathComponent("user.reg") }
 
@@ -305,6 +307,7 @@ struct UnityOptionsPage: View {
         }
         .navigationTitle("Unity game options").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(edits.isEmpty) } }
+        .interactiveDismissDisabled(!edits.isEmpty || focused != nil)   // see IniFileEditor
         .onAppear { if original == nil { load() } }
         .alert(info.map { IniSettingHelp.info(key: $0.title).title ?? $0.title } ?? "",
                isPresented: Binding(get: { info != nil }, set: { if !$0 { info = nil } }), presenting: info) { _ in
@@ -323,7 +326,11 @@ struct UnityOptionsPage: View {
                     .multilineTextAlignment(.trailing).font(.callout.monospaced())
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                     .keyboardType(value.isText ? .default : .numbersAndPunctuation)
+                    .focused($focused, equals: value.id)
                     .frame(minWidth: 56, maxWidth: 150)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { focused = value.id })
             } else {
                 Text(value.shown).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
             }
@@ -342,6 +349,8 @@ struct UnityOptionsPage: View {
                     .buttonStyle(.borderless).foregroundStyle(.blue)
                     .accessibilityLabel("About \(value.title)")
             }
+            .contentShape(Rectangle())
+            .onTapGesture { if value.editable { focused = value.id } }
         }
     }
 

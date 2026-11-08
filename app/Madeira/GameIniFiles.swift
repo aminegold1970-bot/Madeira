@@ -920,6 +920,10 @@ struct IniFileEditor: View {
     @State private var note: String?
     @State private var error: String?
     @State private var info: IniDocument.Setting?
+    /// The setting whose value is being typed. A tap anywhere on a row puts the
+    /// cursor in its value: the field alone is one line of text high, so most taps
+    /// on a row missed it (Cameron, iPad, Wave 16).
+    @FocusState private var focused: Int?
 
     private var url: URL { LibraryModel.drive.appendingPathComponent(file) }
 
@@ -959,6 +963,9 @@ struct IniFileEditor: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(!changed) }
         }
+        // The game page is a sheet: a drag down while typing or scrolling closed it,
+        // edits and all (Cameron, Wave 16: "you can slide out of it really easy").
+        .interactiveDismissDisabled(changed || focused != nil)
         .onAppear { if document == nil { load() } }
         .alert(info.map { IniSettingHelp.info(key: $0.key, section: $0.section).title ?? $0.key } ?? "",
                isPresented: Binding(get: { info != nil }, set: { if !$0 { info = nil } }), presenting: info) { _ in
@@ -986,9 +993,15 @@ struct IniFileEditor: View {
                 TextField("", text: Binding(get: { setting.value }, set: { update(setting.line, $0) }))
                     .multilineTextAlignment(.trailing).font(.callout.monospaced())
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .focused($focused, equals: setting.line)
                     .frame(minWidth: 56, maxWidth: 150)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { focused = setting.line })
             } label: {
                 label(setting)
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = setting.line }
             }
         }
     }
