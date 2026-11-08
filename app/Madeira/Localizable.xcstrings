@@ -10321,42 +10321,42 @@
         }
       }
     },
-    "Save copy for Discord makes one small text file with the key lines of the last game log and your settings, with personal details taken out. Post it in the Madeira Discord.": {
+    "Save copy for Discord makes one text file (up to 5 MB) with the last game's log and your settings, with personal details taken out. Post it in the Madeira Discord.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "„Kopie für Discord speichern“ erstellt eine kleine Textdatei mit den wichtigsten Zeilen des letzten Spielprotokolls und deinen Einstellungen, ohne persönliche Daten. Poste sie im Madeira-Discord."
+            "value": "„Kopie für Discord speichern“ erstellt eine Textdatei (bis 5 MB) mit dem Protokoll des letzten Spiels und deinen Einstellungen, ohne persönliche Daten. Poste sie im Madeira-Discord."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guardar copia para Discord crea un pequeño archivo de texto con las líneas clave del último registro del juego y tus ajustes, sin datos personales. Publícalo en el Discord de Madeira."
+            "value": "Guardar copia para Discord crea un archivo de texto (hasta 5 MB) con el registro del último juego y tus ajustes, sin datos personales. Publícalo en el Discord de Madeira."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Discord용 사본 저장은 마지막 게임 로그의 핵심 줄과 설정을 담은 작은 텍스트 파일을 개인 정보를 뺀 채로 만듭니다. Madeira Discord에 올려 주세요."
+            "value": "Discord용 사본 저장은 마지막 게임 로그와 설정을 담은 텍스트 파일(최대 5MB)을 개인 정보를 뺀 채로 만듭니다. Madeira Discord에 올려 주세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salvar cópia para o Discord cria um pequeno arquivo de texto com as linhas principais do último log do jogo e suas configurações, sem dados pessoais. Poste no Discord do Madeira."
+            "value": "Salvar cópia para o Discord cria um arquivo de texto (até 5 MB) com o log do último jogo e suas configurações, sem dados pessoais. Poste no Discord do Madeira."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Сохранить копию для Discord» создаёт небольшой текстовый файл с ключевыми строками последнего журнала игры и вашими настройками, без личных данных. Опубликуйте его в Discord Madeira."
+            "value": "«Сохранить копию для Discord» создаёт текстовый файл (до 5 МБ) с журналом последней игры и вашими настройками, без личных данных. Опубликуйте его в Discord Madeira."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“保存副本用于 Discord”会生成一个小文本文件，包含上次游戏日志的关键行和你的设置，并去掉个人信息。请把它发到 Madeira Discord。"
+            "value": "“保存副本用于 Discord”会生成一个文本文件（最多 5 MB），包含上次游戏的日志和你的设置，并去掉个人信息。请把它发到 Madeira Discord。"
           }
         }
       }
@@ -34681,42 +34681,42 @@
         }
       }
     },
-    "Makes one small text file. Post it in the Madeira Discord.": {
+    "Makes one text file with the whole log. Post it in the Madeira Discord.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erstellt eine kleine Textdatei. Poste sie im Madeira-Discord."
+            "value": "Erstellt eine Textdatei mit dem ganzen Protokoll. Poste sie im Madeira-Discord."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crea un pequeño archivo de texto. Publícalo en el Discord de Madeira."
+            "value": "Crea un archivo de texto con el registro completo. Publícalo en el Discord de Madeira."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "작은 텍스트 파일 하나를 만듭니다. Madeira Discord에 올려 주세요."
+            "value": "전체 로그가 담긴 텍스트 파일을 만듭니다. Madeira Discord에 올려 주세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cria um pequeno arquivo de texto. Poste no Discord do Madeira."
+            "value": "Cria um arquivo de texto com o log completo. Poste no Discord do Madeira."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Создаёт один небольшой текстовый файл. Опубликуйте его в Discord Madeira."
+            "value": "Создаёт текстовый файл с полным журналом. Опубликуйте его в Discord Madeira."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "生成一个小文本文件。请发到 Madeira 的 Discord。"
+            "value": "生成一个包含完整日志的文本文件。请把它发到 Madeira Discord。"
           }
         }
       }
@@ -34881,42 +34881,42 @@
         }
       }
     },
-    "Share Logs makes one small text file with the important lines of the last game's log and your settings, with personal details taken out. Post it in the Madeira Discord. To send a whole log, tap it below and share it.": {
+    "Share Logs makes one text file (up to 5 MB) with the last game's log and your settings, with personal details taken out. Post it in the Madeira Discord. To send another log, tap it below and share it.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Protokolle teilen erstellt eine kleine Textdatei mit den wichtigen Zeilen aus dem Protokoll des letzten Spiels und deinen Einstellungen, ohne persönliche Daten. Poste sie im Madeira-Discord. Um ein ganzes Protokoll zu senden, tippe es unten an und teile es."
+            "value": "„Protokolle teilen“ erstellt eine Textdatei (bis 5 MB) mit dem Protokoll des letzten Spiels und deinen Einstellungen, ohne persönliche Daten. Poste sie im Madeira-Discord. Um ein anderes Protokoll zu senden, tippe es unten an und teile es."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartir registros crea un pequeño archivo de texto con las líneas importantes del registro del último juego y tus ajustes, sin datos personales. Publícalo en el Discord de Madeira. Para enviar un registro completo, tócalo abajo y compártelo."
+            "value": "Compartir registros crea un archivo de texto (hasta 5 MB) con el registro del último juego y tus ajustes, sin datos personales. Publícalo en el Discord de Madeira. Para enviar otro registro, tócalo abajo y compártelo."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "로그 공유는 마지막 게임 로그의 중요한 줄과 설정을 담은 작은 텍스트 파일 하나를 만들며, 개인 정보는 빠집니다. Madeira Discord에 올려 주세요. 전체 로그를 보내려면 아래에서 탭해 공유하세요."
+            "value": "로그 공유는 마지막 게임 로그와 설정을 담은 텍스트 파일(최대 5MB)을 개인 정보를 뺀 채로 만듭니다. Madeira Discord에 올려 주세요. 다른 로그를 보내려면 아래에서 눌러 공유하세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compartilhar logs cria um pequeno arquivo de texto com as linhas importantes do log do último jogo e suas configurações, sem dados pessoais. Poste no Discord do Madeira. Para enviar um log inteiro, toque nele abaixo e compartilhe."
+            "value": "Compartilhar logs cria um arquivo de texto (até 5 MB) com o log do último jogo e suas configurações, sem dados pessoais. Poste no Discord do Madeira. Para enviar outro log, toque nele abaixo e compartilhe."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Поделиться журналами» создаёт один небольшой текстовый файл с важными строками журнала последней игры и вашими настройками, без личных данных. Опубликуйте его в Discord Madeira. Чтобы отправить весь журнал, нажмите на него ниже и поделитесь."
+            "value": "«Поделиться журналами» создаёт текстовый файл (до 5 МБ) с журналом последней игры и вашими настройками, без личных данных. Опубликуйте его в Discord Madeira. Чтобы отправить другой журнал, нажмите на него ниже и поделитесь."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“分享日志”会生成一个小文本文件，包含上一个游戏日志中的重要内容和你的设置，个人信息已去除。请发到 Madeira 的 Discord。要发送完整日志，请点按下方的日志并分享。"
+            "value": "“分享日志”会生成一个文本文件（最多 5 MB），包含上次游戏的日志和你的设置，并去掉个人信息。请把它发到 Madeira Discord。要发送其他日志，请点按下面的日志并分享。"
           }
         }
       }

@@ -3813,7 +3813,7 @@ struct LibraryView: View {
                         Label("Logs", systemImage: "doc.text.magnifyingglass")      // LogsView.swift
                     }
                 } header: { Text("Diagnostics") } footer: {
-                    Text("Save copy for Discord makes one small text file with the key lines of the last game log and your settings, with personal details taken out. Post it in the Madeira Discord.")
+                    Text("Save copy for Discord makes one text file (up to 5 MB) with the last game's log and your settings, with personal details taken out. Post it in the Madeira Discord.")
                 }
             }
             if settingsShow("pointer", "mouse", "cursor", "touch", "trackpad", "sensitivity") {
