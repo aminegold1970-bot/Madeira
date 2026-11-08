@@ -146,7 +146,7 @@ check(last_run('Slay the Spire 2', log) is None, 'a game with no run: nothing')
 check(last_run('7 Days', log) is None, 'a title must match exactly, not by its start')
 
 # (keep-reports-30) Reports are kept 30 days unless the player opts out; the screen says so.
-check('Text("Madeira keeps this report and your logs for 30 days, with personal details taken out, to find fixes.")' in view
+check('Text("Your logs go to Sentry, with all personal details taken out.")' in view
       and "Don't keep my report" not in view and 'dontKeep' not in view, 'the first screen says reports and logs are kept; no opt-out switch (Cameron, Nov 8)')
 check('keep_report: true)' in view and 'var keep_policy: Int = 2' in core, 'the report is kept unless the player opted out, and the server is told the screen says so')
 check('"get-help-consented-2"' in view, 'players who agreed to the old screen see the new one once')

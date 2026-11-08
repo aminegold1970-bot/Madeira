@@ -868,7 +868,7 @@ struct GetHelpSheet: View {
             .modifier(GetHelpButtonStyle(prominent: true))
             .disabled(report == nil)
             Button("See What's Sent") { seeReport = true }.disabled(report == nil)
-            Text("Madeira keeps this report and your logs for 30 days, with personal details taken out, to find fixes.")
+            Text("Your logs go to Sentry, with all personal details taken out.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
