@@ -79,7 +79,7 @@ assert set(presets) == {'rdr2-steam', 'rdr2-other', 'gta5e-steam', 'gta5e-other'
                         'ghost-of-tsushima', 'god-of-war', 'horizon-zero-dawn', 'horizon-forbidden-west', 'ratchet-clank-rift-apart',
                         'crysis-remastered', 'crysis-2-remastered', 'crysis-3-remastered', 'rockstar-launcher', 'rockstar-launcher-setup',
                         'battle-net', 'battle-net-setup', 'steam-big-picture', 'dark-souls-remastered', 'dark-souls-iii', 'fallout-new-vegas', 'fallout-3', 'black-ops-1', 'black-ops-2', 'borderlands-2',
-                        'standard', 'melonloader', 'avicii-invector'} | MERGED, \
+                        'standard', 'melonloader', 'avicii-invector', 'final-fantasy-resonance'} | MERGED, \
     sorted(presets)
 assert ('static let all = [rdr2Steam, rdr2Other, gta5EnhancedSteam, gta5EnhancedOther, gta5LegacySteam, gta5LegacyOther, gta4Steam,\n'
         '                      ghostOfTsushima, godOfWar, horizonZeroDawn, horizonForbiddenWest, ratchetClankRiftApart, crysisRemastered,\n'
@@ -128,7 +128,8 @@ assert 'if let on = rec.startServices { entry.startServices = on ? true : nil }'
 titles_src = block(lists_src, '    static let steamTitles: [SteamTitle] = [', '\n    ]\n')
 for ident in MERGED | {'avicii-invector'}:
     assert titles_src.count('list: %s)' % presets[ident]['name']) == 1, ident
-assert titles_src.count('SteamTitle(') == len(MERGED) + 1
+assert titles_src.count('list: finalFantasyResonance)') == 1
+assert titles_src.count('SteamTitle(') == len(MERGED) + 2   # AVICII Invector and FINAL FANTASY RESONANCE
 # ml2021: the Big Picture entry (C:\big-picture.bat) is recognised by its batch name and gets the Steam Big Picture list
 assert 'if last == "big-picture.bat" { return steamBigPicture }' in lists_src
 assert 'static var bigPictureEntry: LibraryEntry' in library and 'relativePath: "big-picture.bat"' in library \
@@ -186,7 +187,7 @@ for ident, p in presets.items():
         continue
     # These lists were tested without madeira-bcd's defaults.
     if ident in ('standard', 'fallout-new-vegas', 'fallout-3', 'black-ops-1', 'black-ops-2', 'borderlands-2', 'persona-3-reload', 'avicii-invector',
-                  'satisfactory-steam', 'melonloader'):
+                  'satisfactory-steam', 'melonloader', 'final-fantasy-resonance'):
         assert not set(FORK_DEFAULTS) & set(p['lines']), (ident, "the standard list has none of madeira-bcd's defaults")
         p['tested'], p['fork'] = p['lines'][2:], []
         continue
@@ -719,6 +720,20 @@ func id(_ path: String, _ app: Int? = nil, files: [String] = []) -> String {
 }
 
 // How a game is recognised.
+
+let ffrs = steam + #"\FINAL FANTASY RESONANCE"#
+check(id(ffrs, 3259780) == "final-fantasy-resonance", "full FFRS by Steam app ID")
+check(id(ffrs) == "final-fantasy-resonance", "full FFRS by install folder")
+check(id(#"C:\Games\FFRS.exe"#, 3259780) == "final-fantasy-resonance", "full FFRS launcher by app ID outside its Steam folder")
+check(id(#"C:\Games\FFRS-Win64-Shipping.exe"#, 3259780) == "final-fantasy-resonance", "full FFRS shipping program by app ID outside its Steam folder")
+check(id(#"C:\Games\FFRS.exe"#, 4474710) == "final-fantasy-resonance-demo", "demo launcher by app ID remains separate")
+check(id(ffrs + #"\FFRS.exe"#) == "final-fantasy-resonance", "full FFRS launcher")
+check(id(ffrs + #"\FFRS\Binaries\Win64\FFRS-Win64-Shipping.exe"#) == "final-fantasy-resonance", "full FFRS shipping executable")
+check(id(steam + #"\FINAL FANTASY RESONANCE DEMO"#, 4474710) == "final-fantasy-resonance-demo", "FFRS demo remains separate")
+check(id(ffrs + #"\Engine\Extras\Redist\vc_redist.x64.exe"#) == "none", "FFRS redistributable is not the game")
+check(R.finalFantasyResonance.config.split(separator: "\n").filter { !$0.hasPrefix("#") }.map(String.init) == [
+    "env.MADEIRA_EC_HOOK_TRACE = 0", "env.MADEIRA_X64_IMAGE_NOCOPY = 1", "pool-split = 1", "pool-low = 1"
+], "FFRS uses existing separate code-buffer storage without replacing audio DLLs")
 let rdr2 = steam + #"\Red Dead Redemption 2"#
 check(id(#"C:\Program Files\Rockstar Games\Launcher\Launcher.exe"#) == "rockstar-launcher", "the publisher launcher in its folder")
 check(id(#"C:\Games\Some Game\Launcher.exe"#) == "none", "another program called Launcher.exe")
@@ -863,10 +878,10 @@ check(id(#"C:\Program Files\Epic Games\InnerSpace\InnerSpace.exe"#,
          files: [#"C:\Program Files\Epic Games\InnerSpace\version.dll"#, #"C:\Program Files\Epic Games\InnerSpace\MelonLoader"#]) == "innerspace",
       "a game's own list wins over the MelonLoader list")
 check(R.melonLoader.fileText.contains("\noversize-reserve = 1\n"), "the MelonLoader list serves large reservations in part")
-check(R.steamTitles.count == 57 && R.all.count == 86, "57 titles in the Steam table, 86 lists")
+check(R.steamTitles.count == 58 && R.all.count == 87, "58 titles in the Steam table, 87 lists")
 check(id(#"C:\Games\Foo\foo.exe"#) == "none" && id(steam + #"\Portal 2"#, 620) == "none", "other games")
 check(id("") == "none" && id("C:\\") == "none", "no path")
-print("PASS: Steam games by App ID or steamapps\\common folder, GTA V Enhanced and RDR2 inside and outside Steam, GoT, GoW, the Horizon games, Rift Apart and the three Crysis Remastered games by their programs, GTA V Legacy outside Steam, the 51 merged Steam titles, others none")
+print("PASS: Steam games by App ID or steamapps\\common folder, GTA V Enhanced and RDR2 inside and outside Steam, GoT, GoW, the Horizon games, Rift Apart and the three Crysis Remastered games by their programs, GTA V Legacy outside Steam, the Steam title table, others none")
 
 // The lists themselves.
 check(Set(R.all.map(\.id)).count == R.all.count, "ids are unique")
