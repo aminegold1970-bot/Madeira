@@ -254,6 +254,8 @@ exit(bad == 0 ? 0 : 1)
 _view = (root / 'app/Madeira/GetHelpView.swift').read_text()
 check('static let maxBytes = 5 * 1024 * 1024' in _view and 'appendFullLog(' in _view and 'PrivacyScrub.line(raw)' in _view,
       'Save copy for Discord adds the whole log, scrubbed, under 5 MB')
+check('madeiraShare = 2 * 1024 * 1024' in _view and 'appendFullLog(madeira, to: url' in _view and 'limit: maxBytes - reserve' in _view,
+      'Save copy for Discord also adds madeira-log.txt (up to 2 MB kept back for it), still under 5 MB')
 
 # sentry-full-log (Cameron, Nov 8): after a kept answer, one scrubbed zip to POST /upload, under Sentry's 40 MB.
 _view2 = (root / 'app/Madeira/GetHelpView.swift').read_text()

@@ -513,6 +513,8 @@ struct GetHelpUndoSection: View {
 enum DiscordLog {
     /// The whole file stays under this (Discord's own limit is higher).
     static let maxBytes = 5 * 1024 * 1024
+    /// Most of the 5 MB kept back for madeira-log.txt after the game's log.
+    static let madeiraShare = 2 * 1024 * 1024
 
     /// Writes the report and the full log to a temporary "<game> log.txt". Off the main thread.
     static func file(title: String?, report: String) -> URL? {
@@ -525,17 +527,28 @@ enum DiscordLog {
         }
         // The same log the report was made from: this game's last run, or the chosen log (Settings).
         let log = ClaudeHelp.documents.flatMap { ClaudeHelp.logFor(title: title, in: $0) }
-        let added = log.map { appendFullLog($0, to: url, after: report.utf8.count) } ?? 0
-        LogStore.shared.log("[logs] share \(name) (\(report.utf8.count) bytes report + \(added) bytes full log, scrubbed)")
+        // (discord-madeira-log) Then madeira-log.txt, Madeira's own log, when it isn't the log above:
+        // up to 2 MB of its newest part is kept back for it, so the whole file stays under 5 MB.
+        let docs = ClaudeHelp.documents
+        let madeira = docs?.appendingPathComponent("madeira-log.txt")
+        let madeiraSize = madeira.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
+        let wantMadeira = madeira != nil && madeiraSize > 0 && madeira?.standardizedFileURL != log?.standardizedFileURL
+        let reserve = wantMadeira ? min(madeiraSize, madeiraShare) : 0
+        let added = log.map { appendFullLog($0, to: url, after: report.utf8.count, limit: maxBytes - reserve) } ?? 0
+        var addedMadeira = 0
+        if wantMadeira, let madeira {
+            addedMadeira = appendFullLog(madeira, to: url, after: report.utf8.count + added, limit: maxBytes)
+        }
+        LogStore.shared.log("[logs] share \(name) (\(report.utf8.count) bytes report + \(added) bytes full log + \(addedMadeira) bytes madeira-log.txt, scrubbed)")
         return url
     }
 
     /// Appends "## Full log" and the scrubbed log, newest part only when it would pass maxBytes.
     /// Returns the bytes added; 0 when the file can't be opened (the report alone still shares).
-    static func appendFullLog(_ log: URL, to url: URL, after used: Int) -> Int {
+    static func appendFullLog(_ log: URL, to url: URL, after used: Int, limit: Int = maxBytes) -> Int {
         let size = (try? FileManager.default.attributesOfItem(atPath: log.path)[.size] as? UInt64) ?? 0
         // Room left, with 64 KB spare for scrubbed lines that come out a little longer.
-        let room = UInt64(max(0, maxBytes - used - 64 * 1024))
+        let room = UInt64(max(0, limit - used - 64 * 1024))
         let from = size > room ? size - room : 0
         guard let out = try? FileHandle(forWritingTo: url) else { return 0 }
         defer { try? out.close() }
@@ -548,7 +561,7 @@ enum DiscordLog {
         LogLines.forEach(in: log, fromByte: from) { raw in
             if first { first = false; return }
             let clean = PrivacyScrub.line(raw)
-            guard used + total + buffer.count + clean.utf8.count + 1 < maxBytes else { return }
+            guard used + total + buffer.count + clean.utf8.count + 1 < limit else { return }
             buffer.append(contentsOf: clean.utf8)
             buffer.append(0x0A)
             if buffer.count >= 1 << 20 { out.write(buffer); total += buffer.count; buffer.removeAll(keepingCapacity: true) }
