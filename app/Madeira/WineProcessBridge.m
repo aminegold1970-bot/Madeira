@@ -831,6 +831,41 @@ static void madeira_overlay_vcruntime32(NSFileManager *fm, NSString *prefix)
     dprintf(STDERR_FILENO, "[WineProc] Symlinked %d MS VC++ x86 runtime DLLs over i386 builtins (Documents/vcruntime32; MADEIRA_VCREDIST_X86=0 leaves them out)\n", linked);
 }
 
+/* C:\windows\<farm>: links whose bundle file is gone. Each session relinks
+ * every file the bundle has by its own name, but a link whose name the bundle
+ * no longer has stays behind, pointing at nothing. Wine's file lookup ignores
+ * case and takes the first name that matches, so a dead WLDAP32.dll beside
+ * the live wldap32.dll can still win and fail with c0000135. Only dead links
+ * into an app bundle are removed; links into Documents are left alone. */
+static void madeira_prune_dead_farm_links(NSString *dir)
+{
+    DIR *d = opendir(dir.fileSystemRepresentation);
+    struct dirent *e;
+    int pruned = 0;
+
+    if (!d) return;
+    while ((e = readdir(d)))
+    {
+        char path[PATH_MAX], target[PATH_MAX];
+        struct stat st;
+        ssize_t n;
+
+        if (e->d_name[0] == '.') continue;
+        if (snprintf(path, sizeof(path), "%s/%s", dir.fileSystemRepresentation, e->d_name) >= (int)sizeof(path))
+            continue;
+        if (lstat(path, &st) != 0 || !S_ISLNK(st.st_mode)) continue;
+        if (stat(path, &st) == 0) continue;   /* the link still resolves */
+        n = readlink(path, target, sizeof(target) - 1);
+        if (n <= 0) continue;
+        target[n] = 0;
+        if (!strstr(target, ".app/")) continue;
+        if (unlink(path) == 0) pruned++;
+    }
+    closedir(d);
+    if (pruned)
+        dprintf(STDERR_FILENO, "[farm-names] removed %d dead bundle links from %s\n", pruned, dir.UTF8String);
+}
+
 /* C:\windows\syswow64: the i386 farm, the Windows name for this pattern. A
  * 32-bit process's system32 is redirected here, and the unix loader's
  * machine -> directory mapping looks here for the 32-bit ntdll, kernel32 and
@@ -2260,6 +2295,9 @@ static void *wine_process_thread(void *arg) {
             NSFileManager *fm = [NSFileManager defaultManager];
 
             [fm createDirectoryAtPath:sys32Dir withIntermediateDirectories:YES attributes:nil error:nil];
+            for (NSString *farm in @[ @"system32", @"sysx64", @"sysaa64", @"syswow64" ])
+                madeira_prune_dead_farm_links([prefix stringByAppendingPathComponent:
+                    [@"drive_c/windows" stringByAppendingPathComponent:farm]]);
 
             NSArray *dlls = [fm contentsOfDirectoryAtPath:dllSource error:nil];
             int linked = 0;
