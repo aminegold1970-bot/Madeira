@@ -191,6 +191,8 @@
 		A1007C01 /* GPUCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007C01 /* GPUCards.swift */; };
 		A1000914 /* LibraryPrefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000914 /* LibraryPrefs.swift */; };
 		A1000990 /* GameIniFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000990 /* GameIniFiles.swift */; };
+		A1E1A001 /* IniSettingHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2E1A001 /* IniSettingHelp.swift */; };
+		B1E1A002 /* game-config-folders.txt in Resources */ = {isa = PBXBuildFile; fileRef = B2E1A002 /* game-config-folders.txt */; };
 		A100D501 /* ModsCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200D501 /* ModsCore.swift */; };
 		A100D502 /* ModsArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200D502 /* ModsArchive.swift */; };
 		A100D503 /* ModsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200D503 /* ModsView.swift */; };
@@ -500,6 +502,8 @@
 		A2007C01 /* GPUCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPUCards.swift; sourceTree = "<group>"; };
 		A2000914 /* LibraryPrefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryPrefs.swift; sourceTree = "<group>"; };
 		A2000990 /* GameIniFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameIniFiles.swift; sourceTree = "<group>"; };
+		A2E1A001 /* IniSettingHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IniSettingHelp.swift; sourceTree = "<group>"; };
+		B2E1A002 /* game-config-folders.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "game-config-folders.txt"; sourceTree = "<group>"; };
 		A200D501 /* ModsCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModsCore.swift; sourceTree = "<group>"; };
 		A200D502 /* ModsArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModsArchive.swift; sourceTree = "<group>"; };
 		A200D503 /* ModsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModsView.swift; sourceTree = "<group>"; };
@@ -756,6 +760,8 @@
 				A2007C01 /* GPUCards.swift */,
 				A2000914 /* LibraryPrefs.swift */,
 				A2000990 /* GameIniFiles.swift */,
+				A2E1A001 /* IniSettingHelp.swift */,
+				B2E1A002 /* game-config-folders.txt */,
 				A200D501 /* ModsCore.swift */,
 				A200D502 /* ModsArchive.swift */,
 				A200D503 /* ModsView.swift */,
@@ -1056,6 +1062,7 @@
 				A1000910 /* Assets.xcassets in Resources */,
 				B1000004 /* madeira-jit.js in Resources */,
 				B100CA02 /* Give-to-Claude-with-log-and-cfg.txt in Resources */,
+				B1E1A002 /* game-config-folders.txt in Resources */,
 				B1000051 /* Madeira JIT.shortcut in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1234,6 +1241,7 @@
 				A1007C01 /* GPUCards.swift in Sources */,
 				A1000914 /* LibraryPrefs.swift in Sources */,
 				A1000990 /* GameIniFiles.swift in Sources */,
+				A1E1A001 /* IniSettingHelp.swift in Sources */,
 				A100D501 /* ModsCore.swift in Sources */,
 				A100D502 /* ModsArchive.swift in Sources */,
 				A100D503 /* ModsView.swift in Sources */,
