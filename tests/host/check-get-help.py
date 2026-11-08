@@ -250,5 +250,11 @@ exit(bad == 0 ? 0 : 1)
             print(run.stdout, end='')
             check(run.returncode == 0, 'the Swift checks pass' + ('' if run.returncode == 0 else '\n' + run.stderr[-2000:]))
 
+# discord-full-log (Cameron, Nov 8): Save copy for Discord / Share Logs add the whole scrubbed log, capped at 5 MB.
+_view = (root / 'app/Madeira/GetHelpView.swift').read_text()
+check('static let maxBytes = 5 * 1024 * 1024' in _view and 'appendFullLog(' in _view and 'PrivacyScrub.line(raw)' in _view,
+      'Save copy for Discord adds the whole log, scrubbed, under 5 MB')
+
 print(f'\n{len(failures)} failure(s)' if failures else '\nall checks pass')
 sys.exit(1 if failures else 0)
+

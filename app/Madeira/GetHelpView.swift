@@ -505,11 +505,16 @@ struct GetHelpUndoSection: View {
     }
 }
 
-/// (get-help-auto) "Save copy for Discord": the same short, scrubbed report Get Help sends, as one
-/// plain "<game> log.txt" (about 30 KB; Discord shows a .txt and its bot deletes a .zip).
+/// (get-help-auto) "Save copy for Discord": the same short, scrubbed report Get Help sends, then
+/// (discord-full-log, Cameron Nov 8: "the full big megabyte file ... under 5 megabytes") the whole
+/// log it came from, scrubbed line by line, as one plain "<game> log.txt". A log bigger than the
+/// 5 MB cap keeps its newest part. Discord shows a .txt; its bot deletes a .zip.
 /// Also Settings › Logs and Game details › Advanced (ShareLogsButton, LogsView.swift).
 enum DiscordLog {
-    /// Writes the report to a temporary "<game> log.txt". Off the main thread.
+    /// The whole file stays under this (Discord's own limit is higher).
+    static let maxBytes = 5 * 1024 * 1024
+
+    /// Writes the report and the full log to a temporary "<game> log.txt". Off the main thread.
     static func file(title: String?, report: String) -> URL? {
         let safe = (title ?? "Madeira").map { "/\\:?*\"<>|".contains($0) ? "-" : $0 }
         let name = String(String(safe).prefix(60)).trimmingCharacters(in: .whitespaces) + " log.txt"
@@ -518,8 +523,38 @@ enum DiscordLog {
             LogStore.shared.log("[logs] could not write \(name): \(error)", level: .error)
             return nil
         }
-        LogStore.shared.log("[logs] share \(name) (\(report.utf8.count) bytes, scrubbed report)")
+        // The same log the report was made from: this game's last run, or the chosen log (Settings).
+        let log = ClaudeHelp.documents.flatMap { ClaudeHelp.logFor(title: title, in: $0) }
+        let added = log.map { appendFullLog($0, to: url, after: report.utf8.count) } ?? 0
+        LogStore.shared.log("[logs] share \(name) (\(report.utf8.count) bytes report + \(added) bytes full log, scrubbed)")
         return url
+    }
+
+    /// Appends "## Full log" and the scrubbed log, newest part only when it would pass maxBytes.
+    /// Returns the bytes added; 0 when the file can't be opened (the report alone still shares).
+    static func appendFullLog(_ log: URL, to url: URL, after used: Int) -> Int {
+        let size = (try? FileManager.default.attributesOfItem(atPath: log.path)[.size] as? UInt64) ?? 0
+        // Room left, with 64 KB spare for scrubbed lines that come out a little longer.
+        let room = UInt64(max(0, maxBytes - used - 64 * 1024))
+        let from = size > room ? size - room : 0
+        guard let out = try? FileHandle(forWritingTo: url) else { return 0 }
+        defer { try? out.close() }
+        _ = try? out.seekToEnd()
+        var head = "\n\n## Full log (\(log.lastPathComponent), personal details taken out)\n"
+        if from > 0 { head += "(The start was cut to keep this file under 5 MB; the newest part is below.)\n" }
+        var buffer = Data(head.utf8)
+        var total = 0
+        var first = from > 0 // a cut lands mid-line: drop that half line
+        LogLines.forEach(in: log, fromByte: from) { raw in
+            if first { first = false; return }
+            let clean = PrivacyScrub.line(raw)
+            guard used + total + buffer.count + clean.utf8.count + 1 < maxBytes else { return }
+            buffer.append(contentsOf: clean.utf8)
+            buffer.append(0x0A)
+            if buffer.count >= 1 << 20 { out.write(buffer); total += buffer.count; buffer.removeAll(keepingCapacity: true) }
+        }
+        if !buffer.isEmpty { out.write(buffer); total += buffer.count }
+        return total
     }
 }
 
@@ -877,7 +912,7 @@ struct GetHelpSheet: View {
         case .last:
             if entry != nil { bigButton(L("Play Again")) { playAgain() } } else { bigButton(L("Done")) { close() } }
             DiscordLogButton(entry: entry, report: report, title: "Still stuck? Save copy for Discord")
-            Text("Makes one small text file. Post it in the Madeira Discord.")
+            Text("Makes one text file with the whole log. Post it in the Madeira Discord.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
     }
