@@ -29,6 +29,8 @@ long madeira_stdout_read(void *buf, unsigned long len);
 
 // Check if Wine process is running
 int wine_process_is_running(void);
+/* Quit game was asked: a launcher session stops waiting for its game 10 s later (quit-ends-children). */
+void wine_session_quit_asked(void);
 
 /* How the last guest program ended. Only meaningful once
  * wine_process_is_running() returns 0. */

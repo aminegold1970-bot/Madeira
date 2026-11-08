@@ -6,6 +6,10 @@
 #import <os/log.h>
 #import <pthread.h>
 #import "WineProcessBridge.h"
+
+/* quit-ends-children: set by wine_session_quit_asked() (Quit game), cleared per launch. */
+static int g_madeira_quit_asked;
+void wine_session_quit_asked(void) { __atomic_store_n(&g_madeira_quit_asked, 1, __ATOMIC_RELEASE); }
 /* AVFoundation: AVAudioSession activation for the Tier-2 audio driver
  * (audio_null_ios.c RemoteIO backend). AudioToolbox: pulls the framework
  * in via autolink — the static-lib driver code can't autolink itself. */
@@ -2832,9 +2836,18 @@ static void *wine_process_thread(void *arg) {
                 dprintf(STDERR_FILENO, "[WineProc] the main process exited but %d child process(es) "
                         "it started still run (%s) -- a launcher started the game; the session goes on until "
                         "they exit (MADEIRA_WAIT_CHILDREN=1)\n", n, names);
-                unsigned ticks = 0;
+                unsigned ticks = 0, quitTicks = 0;
                 while ((n = madeira_live_game_children(names, sizeof names, -1.0)) > 0) {
                     usleep(200 * 1000);
+                    /* quit-ends-children: the player quit and the desktop was closed, but a
+                     * game that ignores the close (Stardew Valley, Nov 8) kept the session,
+                     * and with it Steam downloads and Repair, held forever. 10 s after
+                     * Quit the wait ends; wineserver_stop below closes what is left. */
+                    if (__atomic_load_n(&g_madeira_quit_asked, __ATOMIC_ACQUIRE) && ++quitTicks >= 50) {
+                        dprintf(STDERR_FILENO, "[WineProc] quit-ends-children: Quit was asked; %d child process(es) (%s) "
+                                "still run 10 s later, ending the session\n", n, names);
+                        break;
+                    }
                     if ((++ticks % 300) == 0)
                         dprintf(STDERR_FILENO, "[WineProc] still running: %d child process(es) (%s), %u s\n",
                                 n, names, ticks / 5);
@@ -2892,6 +2905,7 @@ int wine_process_start(const char *prefix_path) {
         LOG("Wine process already running");
         return 0;
     }
+    __atomic_store_n(&g_madeira_quit_asked, 0, __ATOMIC_RELEASE);   /* quit-ends-children */
 
     if (g_prefix_path) free(g_prefix_path);
     g_prefix_path = strdup(prefix_path);
@@ -2974,6 +2988,7 @@ int madeira_write_continue_flag(void) {
 #include <errno.h>
 #include <fcntl.h>
 #include <mach/mach.h>
+
 static void mc_sample(const char *mode, const char *phase, uint64_t *fp_out) {
     task_vm_info_data_t v; mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
     memset(&v, 0, sizeof v);

@@ -2099,6 +2099,7 @@ final class LibraryModel: ObservableObject {
                 guard ended || late else { return }
                 timer.invalidate()
                 winios_close_desktop()
+                wine_session_quit_asked()   // quit-ends-children
                 LogStore.shared.log("[frontend] Quit game: closing the desktop behind the library (\(ended ? "the Dock game ended" : "\(Int(Self.forceCloseAfter)) s after Quit"))")
             }
         }
