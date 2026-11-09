@@ -561,8 +561,13 @@ enum GameRecommendations {
     /// the session is the game's (ARM64EC), where that aarch64 program cannot run. In the
     /// desktop sechost starts it on demand, as for the launcher's own list (no services
     /// batch: it would write the Epic sign-in arguments to disk).
+    /// Version 11 (the old build line's device-tested Epic config, "v7", 2026-11-01..04): the Rockstar launcher's
+    /// Social Club browser (SocialClubHelper.exe) crashes in Wine's DXCore.dll on its GPU thread, which ended in
+    /// "Failed to initialize. Error code: 17"; turning dxcore off makes Chromium fall back to DXGI. The launcher
+    /// installer's 32-bit VC++ setup (Redistributables\VCRed\vc_redist.x86.exe) crashed the session, so it is not
+    /// started, and the Social Club and launcher processes get small argument rings, as in the launcher's own list.
     static let gta5EnhancedOther = GameRecommendation(
-        id: "gta5e-other", title: "GTA V Enhanced (outside Steam)", version: 10,
+        id: "gta5e-other", title: "GTA V Enhanced (outside Steam)", version: 11,
         config: """
         # Madeira's recommended settings for GTA V Enhanced outside Steam (Rockstar Games Launcher or another store).
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -591,15 +596,16 @@ enum GameRecommendations {
         env.MADEIRA_POOL_LOW_IMAGES = 1
         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
         env.MADEIRA_SC_PA_POOLS = 2
-        env.MADEIRA_SPAWN_BLOCK = RockstarErrorHandler;.be\\vc_redist
+        env.MADEIRA_SPAWN_BLOCK = RockstarErrorHandler;VCRed\\vc_redist;.be\\vc_redist
         env.MADEIRA_TOUCH_MOUSE = 1
         env.MADEIRA_WOW_MIN_FREE_GB = 2
         env.MADEIRA_X64_GRAPHICS_ENTRY = 1
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
-        env.WINEDLLOVERRIDES = video64=
+        env.WINEDLLOVERRIDES = dxcore=;video64=
         env.MADEIRA_DEVICE_STATS = 1
         env.MADEIRA_PAD_MODE = hid
         env.MADEIRA_METAL_HUD_MAIN = 1
+        env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe
         env.SteamDeck = 1
         env.MADEIRA_EC_HOOK_TRACE = 0
         # The defaults this list was tested with (upstream's differ).
