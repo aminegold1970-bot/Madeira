@@ -10789,18 +10789,50 @@ static struct ios_wow_window *ios_wow_slot_at_base( ULONG_PTR base )
  * ios_jit_current_peb() cannot resolve the PEB.  `owner` is the owning
  * process's own boot thread, so the fallback can only resolve to that
  * process's window. */
+/* x64-child-no-window: set on the booting thread of a 64-bit child (machine 0x8664, no guest window).
+ * Such a thread has no TEB/PEB yet when virtual_alloc_teb() runs, so slot_current's owner fallback
+ * could match a recycled pthread_t of a live 32-bit parent's window and put the child's TEB and PEB
+ * inside it (the child then booted as WoW64: wow64.dll, ILL in ntdll, exit 0xC00000FD).
+ * MADEIRA_X64_CHILD_NO_WINDOW=0 leaves the flag unset (old behaviour). */
+static __thread int ios_x64_child_thread;
+
+void ios_x64_child_no_window_mark( int on )
+{
+    const char *e = getenv( "MADEIRA_X64_CHILD_NO_WINDOW" );
+
+    if (e && e[0] == '0') on = 0;
+    ios_x64_child_thread = on;
+}
+
 static struct ios_wow_window *ios_wow_slot_current(void)
 {
     struct ios_wow_window *slot;
     unsigned i, n = ios_wow_window_count;
+    void *cur;
 
     if (!n) return NULL;   /* no window in this session: nothing to resolve */
-    if ((slot = ios_wow_slot_for_peb( ios_jit_current_peb() ))) return slot;
+    cur = ios_jit_current_peb();
+    if ((slot = ios_wow_slot_for_peb( cur ))) return slot;
     for (i = 0; i < n; i++)
         if (ios_wow_windows[i].base && !ios_wow_windows[i].leaked &&
             !ios_wow_windows[i].dead &&
             pthread_equal( ios_wow_windows[i].owner, pthread_self() ))
+        {
+            /* x64-child-no-window: a slot already bound to a live peb that is not this thread's own
+             * process is a recycled owner thread, not ours (the boot gap has no peb to compare, and
+             * an unbound slot has none to compare against, so both still resolve). */
+            if (ios_wow_windows[i].peb && cur && ios_wow_windows[i].peb != cur) continue;
+            if (ios_x64_child_thread)
+            {
+                static int outside_logged;
+                if (outside_logged++ < 16)
+                    dprintf( 2, "[wow-window] x64-child-outside: 64-bit child thread matched B=%p (slot %d, "
+                                "peb=%p) by a recycled owner thread; no window for its allocations\n",
+                             (void *)ios_wow_windows[i].base, (int)i, ios_wow_windows[i].peb );
+                return NULL;
+            }
             return &ios_wow_windows[i];
+        }
     return NULL;
 }
 
