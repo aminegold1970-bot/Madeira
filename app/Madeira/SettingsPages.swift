@@ -134,6 +134,18 @@ enum SettingsPages {
         ("Device", [.jit, .signing, .saves, .drives]),
         (nil, [.appearance, .advanced, .logs, .credits]),
     ]
+
+    /// The new look's Settings tab: short groups as in its mock-up, games first. Signing in to a
+    /// store is also on the Stores tab, so the stores come lower down.
+    static let newLookGroups: [(String?, [Page])] = [
+        ("Games", [.displayGraphics, .memory, .pointer, .runtimes]),
+        ("Storage", [.saves, .drives]),
+        ("This device", [.jit, .signing]),
+        ("Stores", [.steam, .gog, .itch, .epic, .ea]),
+        ("Look", [.appearance]),
+        ("Help", [.logs, .advanced]),
+        ("About", [.credits]),
+    ]
 }
 
 /// The Settings tab's first page: the status, then a row for each page.

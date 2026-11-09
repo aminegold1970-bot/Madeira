@@ -4440,6 +4440,25 @@ struct LibraryDetail: View {
             case .advanced: return "wrench.and.screwdriver"
             }
         }
+        /// The new look's second line under the page's row, saying what is in it (the mock-up's
+        /// game page; Cameron, Nov 9: follow the mock-up).
+        var blurb: String {
+            switch self {
+            case .display: return L("Resolution, screen shape and upscaling.")
+            case .controls: return L("Controller mode, binds and the touch buttons.")
+            case .launch: return L("How the game starts.")
+            case .compatibility: return L("Fixes for games that crash or won't start.")
+            case .steam, .gog, .itch, .epic, .ea: return L("This game in its store.")
+            case .cloud: return L("Saves kept in Steam Cloud.")
+            case .workshop: return L("Steam Workshop items for this game.")
+            case .achievements: return L("Your achievements in this game.")
+            case .binds: return L("What each controller button presses.")
+            case .assist: return L("Gyro aiming and turbo buttons.")
+            case .library: return L("Cover art, and removing it from the library.")
+            case .iniFiles: return L("The game's .ini and .cfg files.")
+            case .advanced: return L("Logs, sharing its setup, and reset.")
+            }
+        }
         /// A Steam game's Steam Workshop items (SteamWorkshop.swift).
         case workshop
         /// Controls › Controller binds and Gyro aim & turbo, pages of their own so they open
@@ -7742,7 +7761,7 @@ extension LibraryView {
                 lookScroll(geo, top: top)
                     .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit,
                                             tab: { lookPick($0) }))
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     if !top { NewLookPadHints(tab: lookTab) }
                     NewLookTabBar(tab: Binding(get: { lookTab }, set: { lookPick($0) }), top: top,
                                   reselect: { if $0 == .search { lookSearch = "" }; if $0 == .stores { lookStore = nil } })
@@ -7750,7 +7769,7 @@ extension LibraryView {
                         .padding(.horizontal, 12)
                         .padding(.top, top ? 14 : 0)
                         .padding(.bottom, top ? 0 : 6)
-                    if top { Spacer(minLength: 0); NewLookPadHints(tab: lookTab).padding(.bottom, 14) }
+                    if top { Spacer(minLength: 0); NewLookPadHints(tab: lookTab).padding(.bottom, 16) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: top ? .infinity : nil)
                 if let entry = lookOptions {
@@ -7840,6 +7859,21 @@ extension LibraryView {
     }
 }
 
+/// Play's look: on iOS 26 Apple's .glassProminent button in Play's blue (capsule, as the
+/// system draws it); before that, and with Reduce Transparency, a solid blue capsule.
+struct LookPlayStyle: ViewModifier {
+    let leaving: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            content.buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(NewLookColor.button)
+        } else {
+            content.buttonStyle(.plain)
+                .background(leaving ? Color(uiColor: .systemGray) : NewLookColor.button, in: Capsule())
+        }
+    }
+}
+
 /// The controller's buttons for the open screen, while the highlight shows.
 struct NewLookPadHints: View {
     let tab: NewLookTab
@@ -7904,14 +7938,14 @@ extension LibraryDetail {
                             .frame(width: 48, height: 48).contentShape(Circle())
                     }
                     .buttonStyle(.plain).foregroundStyle(.primary)
-                    .newLookGlass(24)
+                    .newLookGlass()
                     .accessibilityLabel(L("Back"))
-                    .padItem("gp-back", cornerRadius: 24) { lookBack() }
+                    .padItem("gp-back", capsule: true) { lookBack() }
                     .padding(.leading, top ? 24 : 16).padding(.top, top ? 18 : 6)
                     Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
                 }
                 if let pickTab {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 12) {
                         if !top { NewLookPadHints(tab: .library) }
                         NewLookTabBar(tab: Binding(get: { .library }, set: { pickTab($0) }), top: top,
                                       reselect: { _ in lookBack() })
@@ -7919,7 +7953,7 @@ extension LibraryDetail {
                             .padding(.horizontal, 12).padding(.top, top ? 14 : 0).padding(.bottom, top ? 0 : 6)
                             // Beside the back button, not over it.
                             .padding(.leading, top ? 80 : 0)
-                        if top { Spacer(minLength: 0); NewLookPadHints(tab: .library).padding(.bottom, 14) }
+                        if top { Spacer(minLength: 0); NewLookPadHints(tab: .library).padding(.bottom, 16) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: top ? .infinity : nil)
                 }
@@ -7949,7 +7983,7 @@ extension LibraryDetail {
             return parts.joined(separator: " · ")
         }()
         let playButton = Button(action: start) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 if playing {
                     ProgressView().tint(.white)
                     Text("Starting JIT").fontWeight(.semibold)
@@ -7960,20 +7994,20 @@ extension LibraryDetail {
             .font(.body)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(.white)
-            .background(leaving ? Color(uiColor: .systemGray) : NewLookColor.button, in: Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        // Apple's own prominent glass button on iOS 26 (the one filled button on the page), the blue capsule before.
+        .modifier(LookPlayStyle(leaving: leaving))
         .disabled(leaving)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { playFrame = $0 }
-        .padItem("gp-play", cornerRadius: 25) { start() }
+        .padItem("gp-play", capsule: true) { start() }
         return VStack(alignment: .leading, spacing: 16) {
             if wide {
-                HStack(alignment: .bottom, spacing: 18) {
+                HStack(alignment: .bottom, spacing: 16) {
                     artwork(backdrop: false).frame(width: 170, height: 255)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
                         .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 12) {
                         Text(entry.title).font(.largeTitle.bold()).lineLimit(3).minimumScaleFactor(0.7)
                         if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                         LibraryBadges(entry: entry)
@@ -7982,7 +8016,7 @@ extension LibraryDetail {
                 }
             } else {
                 artwork(backdrop: false).frame(width: 140, height: 210)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
                     .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                 Text(entry.title).font(.largeTitle.bold()).lineLimit(3).minimumScaleFactor(0.7)
                 if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
@@ -8013,11 +8047,17 @@ extension LibraryDetail {
             }
             lookRow("gp-overlay", press: { entry.performance.toggle() }) {
                 NewLookBadge(symbol: "chart.bar.xaxis", color: .teal)
-                Toggle("Performance overlay", isOn: $entry.performance).tint(NewLookColor.green)
+                Toggle(isOn: $entry.performance) {
+                    lookLabel(L("Performance overlay"), L("Frame rate and memory over the game."))
+                }
+                .tint(NewLookColor.green)
             }
             lookRow("gp-touch", last: true, press: { entry.touchControls.toggle() }) {
                 NewLookBadge(symbol: "hand.tap", color: .purple)
-                Toggle("Touch controls", isOn: $entry.touchControls).tint(NewLookColor.green)
+                Toggle(isOn: $entry.touchControls) {
+                    lookLabel(L("Touch controls"), L("Buttons on the screen while you play."))
+                }
+                .tint(NewLookColor.green)
             }
         }
         ForEach(Array(pageGroups.enumerated()), id: \.offset) { index, group in
@@ -8025,7 +8065,7 @@ extension LibraryDetail {
                 ForEach(group, id: \.self) { item in
                     lookRow("gp-page-\(item)", last: item == group.last, press: { open(item) }) {
                         NewLookBadge(symbol: item.symbol, color: Self.lookColor(item))
-                        Text(LocalizedStringKey(item.title)).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                        lookLabel(L(item.title), item.blurb)
                         Spacer(minLength: 8)
                         if let value = summary(item) { Text(value).lineLimit(1).foregroundStyle(.secondary) }
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -8069,6 +8109,14 @@ extension LibraryDetail {
         }
     }
 
+    /// A row's name and, under it, what it does (as Get Help's row).
+    private func lookLabel(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+            Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// One row of a group: tappable, highlightable, with a line under it unless it is the last.
     private func lookRow<Content: View>(_ id: String, last: Bool = false, press: @escaping () -> Void,
                                         @ViewBuilder _ content: () -> Content) -> some View {
@@ -8080,9 +8128,9 @@ extension LibraryDetail {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 58) }
+            if !last { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 16 + 30 + 12) }
         }
-        .padItem(id, cornerRadius: 16, press: press)
+        .padItem(id, cornerRadius: NewLook.cardRadius, inset: 4, press: press)
     }
 
     private func lookGroupTitle(_ group: [Page]) -> String? {
@@ -8130,8 +8178,8 @@ extension LibraryHUD {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .center, spacing: 16) {
                     launchCover(entry).frame(width: wide ? 96 : 72, height: wide ? 144 : 108)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+                        .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
                         .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { coverFrame = $0; LaunchCurtain.shared.track($0) }
                         .opacity(coverLanded ? 1 : 0)
@@ -8153,13 +8201,13 @@ extension LibraryHUD {
                         ForEach(lookSteps(entry)) { NewLookStepTile(step: $0) }
                     }
                 }
-                .padding(10)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(6)   // step tiles (16) 6 pt inside the card (22): concentric
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous))
                 .modifier(LaunchEntrance(visible: launchVisible, step: 2, still: curtained))
                 if failed { lookFailure(entry) } else { lookControls }
                 if showLogs {
                     LibraryLiveLogs().frame(height: min(170, available * 0.3))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
                 }
             }
             .padding(20)
@@ -8188,7 +8236,7 @@ extension LibraryHUD {
 
     /// Stop, the live log, Show desktop, Close Madeira and Show game view, as the old screen had.
     @ViewBuilder fileprivate var lookControls: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             if model.current != nil {
                 NewLookSheetButton(id: "ln-stop", title: L("Stop"), symbol: "stop.fill") { model.stopStartToLibrary() }
             }
@@ -8197,7 +8245,7 @@ extension LibraryHUD {
                     model.closeForInstallsRestart()
                 }
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 NewLookSheetButton(id: "ln-log", title: model.launchLogs ? L("Hide live log") : L("Show live log"),
                                    symbol: "text.alignleft") { model.toggleLaunchLogs() }
                 if dockStart.holding {
@@ -8215,7 +8263,7 @@ extension LibraryHUD {
     /// Why the start stopped: the Dock's words or "Not enough memory", then Get Help (filled),
     /// Close Madeira when a fresh run is needed, and Close back to the library.
     fileprivate func lookFailure(_ entry: LibraryEntry) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if let note = model.poolRestartNote {
                 Text(JITPoolAuto.startHeadline).font(.headline)
                 Text(note).font(.subheadline).foregroundStyle(.white.opacity(0.88)).fixedSize(horizontal: false, vertical: true)
@@ -8223,7 +8271,7 @@ extension LibraryHUD {
                 Text("Madeira Dock stopped").font(.headline)
                 Text(failure).font(.subheadline).foregroundStyle(.white.opacity(0.88)).fixedSize(horizontal: false, vertical: true)
             }
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 // (get-help-auto) The sheet also opens by itself a second after the Dock stopped.
                 if dockStart.failure != nil && GetHelp.enabled {
                     NewLookSheetButton(id: "ln-help", title: L("Get Help"), symbol: "lifepreserver", filled: true) {
@@ -8236,7 +8284,7 @@ extension LibraryHUD {
                     NewLookSheetButton(id: "ln-restart", title: L("Close Madeira"), symbol: "arrow.clockwise",
                                        filled: !(dockStart.failure != nil && GetHelp.enabled)) { model.closeForPoolRestart() }
                 }
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     if model.current != nil {
                         NewLookSheetButton(id: "ln-close", title: L("Close"), symbol: nil) { model.stopStartToLibrary() }
                     }

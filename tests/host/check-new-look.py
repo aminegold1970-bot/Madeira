@@ -101,8 +101,10 @@ check('struct NewLookTabBar' in look and 'case library, stores, downloads, setti
       'tabs: Library, Stores, Downloads, Settings and Search')
 check('.fullScreenCover(item: NewLook.enabled ? $selected : .constant(nil))' in library, 'the game page fills the screen')
 detail = library[library.index('extension LibraryDetail {'):library.index('// MARK: - New look: the starting screen')]
-check(detail.count('NewLookColor.button') == 1 and 'filled: true' not in detail and '"gp-play"' in detail,
-      'Play is the only filled button on the game page')
+play_style = library[library.index('struct LookPlayStyle'):library.index('struct NewLookPadHints')]
+check(detail.count('LookPlayStyle(') == 1 and 'NewLookColor.button' not in detail and play_style.count('NewLookColor.button') == 2
+      and 'filled: true' not in detail
+      and '"gp-play"' in detail, 'Play is the only filled button on the game page')
 helpers = detail[detail.index('@ViewBuilder private var lookHelp'):]
 check(helpers.index('"gp-help"') < helpers.index('"gp-uninstall"'), 'Uninstall at the bottom')
 check('.padLayer("game", start: "gp-play"' in library, 'the game page starts on Play')
@@ -195,7 +197,7 @@ check('.background(Color.clear.contentShape(Rectangle()).onTapGesture { field = 
 check('ForEach(games, id: \\.padID)' in look and 'var padID: String { "g-" + id }' in look
       and 'grids.first(where: { $0.value.ids.contains(focus) })?.key' in pad,
       'Library: the page scrolls with the highlight down the covers')
-check('.padItem("status", cornerRadius: 18, when: !on) { enableJIT() }' in look, 'Ready is not selectable; Enable JIT is')
+check('.padItem("status", when: !on, capsule: true) { enableJIT() }' in look, 'Ready is not selectable; Enable JIT is')
 check('.padLayer("game-\\(page)", back: { lookBack() })' in library and '.padScrollFollow(reader)\n        .padLayer("game-' in library,
       'game pages: their own layer, following the highlight')
 for item in ['gd-resolution', 'gd-aspect', 'gd-metalfx', 'gd-framegen', 'gc-mode', 'gc-opacity', 'gc-size', 'gl-start', 'gl-services',
@@ -212,8 +214,9 @@ check('NewLook.coverWidth(coverWidth * Double(pinch ?? 1), wide: wide)' in look 
 check('if pinch == nil, Date().timeIntervalSince(pinchEnded) > 0.4 { open(game.entry) }' in look, 'a pinch never opens the cover under it')
 check('func detail(_ row: Row) -> String?' in look and 'L("about %@ left")' in look and 'downloads.detail(row)' in look,
       'Downloads: "1.2 GB of 13 GB · about 5 min left"')
-check('Capsule().strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)' in pad and look.count('capsule: true') == 2,
-      'the tab bar highlight is the tab\'s own capsule')
+check('Capsule().strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)' in pad
+      and '.padItem("tab-\\(item.rawValue)", capsule: true, inset: 0)' in look,
+      'the tab bar highlight is the tab\'s own capsule, inside the bar')
 check('if let back, items[back] == nil { move(to: back, scroll: false); pending = back; return }' in pad
       and 'if id == pending { pending = nil;' in pad and 'register(id, .init(frame: last.frame,' in pad,
       'back from a game\'s page: the highlight returns to its row at once (no touch needed)')
@@ -222,6 +225,23 @@ check('.padScrollFollow(reader, toTop: ["gp-play"])' in library and '.id("pad-to
 check('!focus.hasPrefix("tab-") { remembered[page] = focus }' in pad and 'private func settle(layer: String, page: String?, at: Int)' in pad,
       'back from Search (or any tab change): the highlight starts on the page, never stuck on a tab button')
 
+# 0041 (Cameron, Nov 9: "make sure things line up", "use all of Apple's stuff", follow the original mock-up).
+check('RoundedRectangle(cornerRadius: max(0, cornerRadius - inset), style: .continuous)' in pad and '.padding(inset)' in pad
+      and 'var inset: CGFloat = -4' in pad, 'the highlight is concentric with what it is on (around it, on it, or inside a card row)')
+check(look.count('cornerRadius: NewLook.cardRadius, inset: 4') >= 3 and 'cornerRadius: NewLook.cardRadius, inset: 4' in library,
+      'rows inside cards: the highlight follows the card\'s curve instead of poking out')
+check('content.glassEffect(.regular.interactive(), in: Capsule())' in look and 'GlassEffectContainer(spacing: 12)' in look
+      and 'accessibilityReduceTransparency' in look, 'iOS 26: the tab bar, Search, Back and hints are Apple\'s Liquid Glass (solid with Reduce Transparency)')
+check('.buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(NewLookColor.button)' in library, 'iOS 26: Play is Apple\'s prominent glass button')
+check('struct NewLookStatusTiles' in look and 'NewLookStatusTiles()' in look and 'static let newLookGroups' in pages,
+      'Settings: the four status tiles and the mock-up\'s short groups')
+check('NewLookSection(title: L("Now")) { nowCard(now) }' in look and 'static func steps(_ row: NewLookDownloads.Row) -> [NewLookStep]' in look
+      and look.count('phase: d.progress.phase.rawValue') == 5, 'Downloads: the running one big under Now, with its store\'s real steps')
+check('var blurb: String' in library and 'lookLabel(L(item.title), item.blurb)' in library, 'game page: a line under each row saying what it does')
+check('button.sfSymbolsName' in look and '.GCControllerDidBecomeCurrent' in look, 'button hints use the controller in hand\'s own symbols')
+check('.system(size:' not in look[look.index('struct NewLookTabBar'):look.index('// MARK: - Downloads')],
+      'tab bar and hints: text styles, not fixed sizes')
+
 # 7. Words in all six languages.
 langs = ['de', 'es', 'ko', 'pt-BR', 'ru', 'zh-Hans']
 words = ['New look', 'Library', 'Stores', 'Downloads', 'Settings', 'Search', 'Stop', 'Get ready', 'First-time setup',
@@ -229,7 +249,9 @@ words = ['New look', 'Library', 'Stores', 'Downloads', 'Settings', 'Search', 'St
          '%@ of %@ signed in', '%@ installed · %@ in your library', 'Sign in to see your games', 'Change icon', 'Reset icon',
          'Choose from Photos', 'Choose from Files', 'Remove %@ from Downloads?', 'Keep downloading', 'Pause', 'Resume', 'Try again',
          'Games, stores and settings', 'In your stores', 'Nothing matches. Try another name.', 'Getting games', 'Steam and Dock',
-         'Cover size', 'Small', 'Medium', 'Large', 'Loading your games…', '%@ of %@', 'about %@ left']
+         'Cover size', 'Small', 'Medium', 'Large', 'Loading your games…', '%@ of %@', 'about %@ left',
+         'Now', 'Needs attention', 'Free space', 'Games ready', 'Step %@ of %@', 'Check files', 'Download files',
+         'Finish installing', 'In progress · %@%%', 'How the game starts.', 'Buttons on the screen while you play.']
 missing = [w for w in words if not all(catalog.get(w, {}).get('localizations', {}).get(l, {}).get('stringUnit', {}).get('value') for l in langs)]
 check(not missing, 'the new look\'s words are translated' + (f' (missing: {missing})' if missing else ''))
 

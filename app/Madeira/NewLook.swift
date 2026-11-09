@@ -4,6 +4,7 @@
 import SwiftUI
 import UIKit
 import ImageIO
+import GameController
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -26,6 +27,13 @@ enum NewLook {
     /// The Library's cover width in points on a phone (a pinch sets any width between; Settings
     /// › Appearance › Cover size picks Small, Medium or Large). Wide screens use it × 1.27.
     static let coverWidthKey = "madeiraNewLookCoverWidth"
+    /// The shape scale (tests/host/audit-new-look-shapes.py): small badges 10, covers 16, cards 22;
+    /// buttons, pills, chips and bars are capsules.
+    static let badgeRadius: CGFloat = 8
+    /// Sheets and panels that float over the page.
+    static let sheetRadius: CGFloat = 28
+    static let coverRadius: CGFloat = 16
+    static let cardRadius: CGFloat = 22
     static let coverWidths: [Double] = [84, 104, 150]
     static let coverRange: ClosedRange<Double> = 64...230
     /// The narrowest a cover may be; the grid fits as many as it can.
@@ -69,20 +77,39 @@ struct NewLookCard: ViewModifier {
     }
 }
 
-/// The floating navigation (tab bar, search, back): a thicker glass with a soft shadow.
+/// The floating navigation (tab bar, Search, Back, the button hints), always a capsule. On iOS 26
+/// Apple's own Liquid Glass (glassEffect, which bends the light and reacts to a touch); before
+/// that a thick material with a hairline and a soft shadow; with Reduce Transparency, solid.
+/// Only the navigation layer is glass: cards and rows stay the plain material (Apple's rule).
 struct NewLookGlass: ViewModifier {
-    var radius: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
-        content
-            .background(.thickMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+        if reduceTransparency {
+            content
+                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.5))
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            content
+                .background(.thickMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+        }
+    }
+}
+
+/// On iOS 26 the tab bar and Search sit in one glass container, so their glass is drawn as
+/// one piece and blends where they meet, as Apple's own tab bar does.
+struct NewLookGlassGroup: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { GlassEffectContainer(spacing: 12) { content } } else { content }
     }
 }
 
 extension View {
     func newLookCard(_ radius: CGFloat = 22) -> some View { modifier(NewLookCard(radius: radius)) }
-    func newLookGlass(_ radius: CGFloat) -> some View { modifier(NewLookGlass(radius: radius)) }
+    func newLookGlass() -> some View { modifier(NewLookGlass()) }
 }
 
 // MARK: - Background
@@ -178,7 +205,7 @@ struct NewLookTabBar: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             HStack(spacing: 2) {
                 if pad.shown && top { shoulder("LB") }
                 ForEach([NewLookTab.library, .stores, .downloads, .settings], id: \.self) { item in
@@ -186,28 +213,31 @@ struct NewLookTabBar: View {
                 }
                 if pad.shown && top { shoulder("RB") }
             }
-            .padding(5)
-            .newLookGlass(top ? 30 : 34)
+            .padding(4)   // the tabs are capsules 4 pt inside the bar's capsule: concentric
+            .newLookGlass()
             Button { pick(.search) } label: {
-                Image(systemName: NewLookTab.search.symbol).font(.system(size: 21, weight: .semibold))
+                Image(systemName: NewLookTab.search.symbol).font(.title2.weight(.semibold))
                     .frame(width: top ? 56 : 66, height: top ? 56 : 66)
                     .foregroundStyle(tab == .search ? NewLookColor.link : Color.primary)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .newLookGlass(top ? 28 : 33)
+            .newLookGlass()
             .accessibilityLabel(NewLookTab.search.title)
             .accessibilityAddTraits(tab == .search ? .isSelected : [])
-            .padItem("tab-search", cornerRadius: 28, capsule: true) { pick(.search) }
+            .padItem("tab-search", capsule: true) { pick(.search) }
         }
+        .modifier(NewLookGlassGroup())
+        // The labels follow the text size up to where four tabs still fit (XAG 101 with a cap, as Apple's bar).
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
     private func pick(_ item: NewLookTab) {
         if item == tab { reselect(item) } else { tab = item }
     }
     private func shoulder(_ name: String) -> some View {
-        Text(verbatim: name).font(.system(size: 11, weight: .heavy))
-            .padding(.horizontal, 5).frame(minWidth: 30, minHeight: 22)
-            .background(Color.primary, in: RoundedRectangle(cornerRadius: 7))
+        Text(verbatim: name).font(.caption2.weight(.heavy))
+            .padding(.horizontal, 6).frame(minWidth: 30, minHeight: 22)
+            .background(Color.primary, in: Capsule())
             .foregroundStyle(Color(uiColor: .systemBackground))
             .accessibilityHidden(true)
     }
@@ -216,14 +246,14 @@ struct NewLookTabBar: View {
         let label = Group {
             if top {
                 HStack(spacing: 8) {
-                    Image(systemName: item.symbol).font(.system(size: 17, weight: .semibold))
-                    Text(item.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    Image(systemName: item.symbol).font(.body.weight(.semibold))
+                    Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, minHeight: 46)
             } else {
                 VStack(spacing: 2) {
-                    Image(systemName: item.symbol).font(.system(size: 21, weight: .semibold))
-                    Text(item.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Image(systemName: item.symbol).font(.title2.weight(.semibold))
+                    Text(item.title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, minHeight: 56)
             }
@@ -234,8 +264,8 @@ struct NewLookTabBar: View {
                 .background(on ? NewLookColor.link.opacity(0.18) : .clear, in: Capsule())
                 .overlay(alignment: top ? .topTrailing : .top) {
                     if item == .downloads, let badge = downloads.badge {
-                        Text(verbatim: badge).font(.system(size: 11, weight: .bold)).monospacedDigit()
-                            .padding(.horizontal, 5).frame(minWidth: 20, minHeight: 18)
+                        Text(verbatim: badge).font(.caption2.weight(.bold)).monospacedDigit()
+                            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18)
                             .background(NewLookColor.button, in: Capsule()).foregroundStyle(.white)
                             .offset(x: top ? 2 : 18, y: top ? -6 : 2)
                             .accessibilityHidden(true)
@@ -247,31 +277,60 @@ struct NewLookTabBar: View {
         .accessibilityLabel(item.title)
         .accessibilityValue(item == .downloads ? (downloads.badge ?? "") : "")
         .accessibilityAddTraits(on ? .isSelected : [])
-        .padItem("tab-\(item.rawValue)", cornerRadius: 28, capsule: true) { pick(item) }
+        .padItem("tab-\(item.rawValue)", capsule: true, inset: 0) { pick(item) }
     }
 }
 
-/// The buttons the controller has here, under the screen while the highlight shows.
+/// The buttons the controller has here, under the screen while the highlight shows. Each button
+/// is drawn with the controller's own symbol from Game Controller (sfSymbolsName), so a
+/// DualSense shows its cross, circle, square and triangle and an Xbox pad its letters (Steam
+/// Deck's rule: glyphs match the controller in hand). The words follow the text size.
 struct NewLookHints: View {
     let items: [(String, String)]
+    @State private var symbols: [String: String] = [:]
     var body: some View {
         HStack(spacing: 6) {
             ForEach(items.indices, id: \.self) { index in
-                let (button, word) = items[index]
-                HStack(spacing: 5) {
-                    Text(verbatim: button).font(.system(size: 11, weight: .heavy))
-                        .padding(.horizontal, 5).frame(minWidth: 22, minHeight: 22)
-                        .background(Color.primary, in: Capsule())
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                    Text(word).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                let (buttons, word) = items[index]
+                HStack(spacing: 4) {
+                    ForEach(buttons.split(separator: " ").map(String.init), id: \.self) { button in
+                        if let symbol = symbols[button] {
+                            Image(systemName: symbol).font(.title3.weight(.semibold))
+                        } else {
+                            Text(verbatim: button).font(.caption2.weight(.heavy))
+                                .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 22)
+                                .background(Color.primary, in: Capsule())
+                                .foregroundStyle(Color(uiColor: .systemBackground))
+                        }
+                    }
+                    Text(word).font(.caption.weight(.semibold)).lineLimit(1).padding(.leading, 2)
                 }
                 .padding(.horizontal, 4)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .newLookGlass(20)
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .newLookGlass()
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+        .onAppear { symbols = Self.symbols() }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidBecomeCurrent)) { _ in symbols = Self.symbols() }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in symbols = Self.symbols() }
+    }
+
+    /// Our button names to the controller in hand's own symbols ("xmark.circle" on a DualSense's
+    /// A). A button the system names nothing for keeps its letters.
+    static func symbols() -> [String: String] {
+        guard let pad = (GCController.current ?? GCController.controllers().first)?.extendedGamepad else { return [:] }
+        let buttons: [String: GCControllerButtonInput] = [
+            "A": pad.buttonA, "B": pad.buttonB, "X": pad.buttonX, "Y": pad.buttonY,
+            "LB": pad.leftShoulder, "RB": pad.rightShoulder, "LT": pad.leftTrigger, "RT": pad.rightTrigger, "Menu": pad.buttonMenu,
+        ]
+        var names: [String: String] = [:]
+        for (name, button) in buttons {
+            if let symbol = button.sfSymbolsName, UIImage(systemName: symbol) != nil { names[name] = symbol }
+        }
+        return names
     }
 }
 
@@ -294,6 +353,9 @@ struct NewLookHints: View {
         let failed: Bool
         let active: Bool
         let paused: Bool
+        /// The store downloader's own step: preparing, checking or verifying, downloading,
+        /// finishing (itch.io: preparing, downloading, unpacking).
+        var phase = ""
     }
     @Published private(set) var rows: [Row] = []
     /// "43%" while something downloads, nil otherwise.
@@ -313,11 +375,11 @@ struct NewLookHints: View {
     }
 
     private static func row(_ store: NewLookStore, _ key: String, _ title: String, queued: Bool, paused: Bool, failure: String?,
-                            fraction: Double, done: UInt64, total: UInt64) -> Row {
+                            fraction: Double, done: UInt64, total: UInt64, phase: String) -> Row {
         let state: String
         if let failure { state = failure } else if paused { state = L("Paused") } else if queued { state = L("Waiting") } else { state = L("Downloading") }
         return Row(id: store.rawValue + ":" + key, title: title, store: store, key: key, fraction: fraction, done: done, total: total,
-                   state: state, failed: failure != nil, active: failure == nil && !paused && !queued, paused: paused)
+                   state: state, failed: failure != nil, active: failure == nil && !paused && !queued, paused: paused, phase: phase)
     }
 
     func refresh() {
@@ -326,32 +388,37 @@ struct NewLookHints: View {
         for (id, d) in steam.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
             list.append(Self.row(.steam, String(id), steam.game(id)?.name ?? "Steam \(id)", queued: d.state == .queued, paused: d.state == .paused,
-                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
+                                 phase: d.progress.phase.rawValue))
         }
         let epic = EpicLibrary.shared
         for (app, d) in epic.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
             list.append(Self.row(.epic, app, epic.owned.first { $0.appName == app }?.title ?? app, queued: d.state == .queued, paused: d.state == .paused,
-                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
+                                 phase: d.progress.phase.rawValue))
         }
         let gog = GOGLibrary.shared
         for (id, d) in gog.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
             list.append(Self.row(.gog, id, gog.owned.first { $0.id == id }?.title ?? id, queued: d.state == .queued, paused: d.state == .paused,
-                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
+                                 phase: d.progress.phase.rawValue))
         }
         let itch = ItchLibrary.shared
         for (id, d) in itch.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
             let title = (itch.owned.first(where: { $0.id == id }) ?? itch.added.first(where: { $0.id == id }))?.title ?? "itch.io \(id)"
             list.append(Self.row(.itch, String(id), title, queued: d.state == .queued, paused: d.state == .paused,
-                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
+                                 phase: d.progress.phase.rawValue))
         }
         let ea = EALibrary.shared
         for (id, d) in ea.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
             list.append(Self.row(.ea, id, ea.owned.first { $0.id == id }?.title ?? id, queued: d.state == .queued, paused: d.state == .paused,
-                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
+                                 phase: d.progress.phase.rawValue))
         }
         list.sort { a, b in
             if a.active != b.active { return a.active }
@@ -451,16 +518,20 @@ struct NewLookHints: View {
     }
 }
 
-/// The Downloads tab: what is downloading, waiting, paused or failed, with its progress,
-/// and Pause, Resume (Try again after a failure) and Remove on each.
+/// The Downloads tab, as in the mock-up: the running download big under "Now", with each of its
+/// steps; then what failed ("Needs attention") and what waits or is paused ("Waiting"). Pause,
+/// Resume (Try again after a failure) and Remove on each.
 struct NewLookDownloadsPage: View {
     @ObservedObject private var downloads = NewLookDownloads.shared
     let stores: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let now = downloads.rows.first(where: \.active)
+        let failed = downloads.rows.filter(\.failed)
+        let waiting = downloads.rows.filter { !$0.failed && $0.id != now?.id }
+        VStack(alignment: .leading, spacing: 24) {
             NewLookTitle(title: L("Downloads"), note: downloads.rows.isEmpty ? "" : String(format: L("%@ in the list"), String(downloads.rows.count)))
             if downloads.rows.isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 16) {
                     Text("Nothing is downloading. Games you install from a store show up here.")
                         .font(.body).foregroundStyle(.secondary)
                     NewLookSheetButton(id: "dl-stores", title: L("Go to Stores"), symbol: nil, filled: true, action: stores)
@@ -468,47 +539,101 @@ struct NewLookDownloadsPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16).newLookCard()
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(downloads.rows.enumerated()), id: \.element.id) { index, row in
-                        VStack(alignment: .leading, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(alignment: .firstTextBaseline) {
-                                    Text(row.title).font(.headline).lineLimit(2)
-                                    Spacer(minLength: 8)
-                                    Text(row.total > 0 && !row.failed ? "\(Int(row.fraction * 100))%" : "")
-                                        .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
-                                }
-                                if let detail = downloads.detail(row) {
-                                    Text(detail).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                Text(row.store.name + " · " + row.state).font(.subheadline)
-                                    .foregroundStyle(row.failed ? NewLookColor.red : Color.secondary).lineLimit(3)
-                                if !row.failed { ProgressView(value: row.fraction).tint(NewLookColor.link) }
-                            }
-                            .accessibilityElement(children: .combine)
-                            HStack(spacing: 10) {
-                                if row.failed {
-                                    NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Try again"), symbol: "arrow.clockwise", filled: true) { downloads.resume(row) }
-                                } else if row.paused {
-                                    NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Resume"), symbol: "arrow.down.circle.fill", filled: true) { downloads.resume(row) }
-                                } else {
-                                    NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Pause"), symbol: "pause.fill") { downloads.pause(row) }
-                                }
-                                NewLookSmallButton(id: "dl-remove-\(row.id)", title: L("Remove"), symbol: nil) {
-                                    withAnimation(.easeOut(duration: 0.15)) { downloads.confirm = row }
-                                }
-                                Spacer(minLength: 0)
-                            }
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .bottom) {
-                            if index < downloads.rows.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 16) }
-                        }
-                    }
+                if let now {
+                    NewLookSection(title: L("Now")) { nowCard(now) }
                 }
-                .newLookCard()
+                if !failed.isEmpty {
+                    NewLookSection(title: L("Needs attention")) { list(failed) }
+                }
+                if !waiting.isEmpty {
+                    NewLookSection(title: L("Waiting")) { list(waiting) }
+                }
             }
+        }
+    }
+
+    /// The running download: its store, name, step and time left, Pause and Remove, and its steps.
+    private func nowCard(_ row: NewLookDownloads.Row) -> some View {
+        let steps = Self.steps(row)
+        let at = steps.firstIndex { $0.state == .active }
+        let line = [at.map { String(format: L("Step %@ of %@"), String($0 + 1), String(steps.count)) }, downloads.detail(row)]
+            .compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                NewLookStoreIcon(store: row.store, size: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title).font(.headline).lineLimit(2)
+                    if !line.isEmpty { Text(line).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(2) }
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            VStack(spacing: 8) { ForEach(steps) { NewLookStepTile(step: $0) } }
+            buttons(row)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The rows under "Needs attention" and "Waiting".
+    private func list(_ rows: [NewLookDownloads.Row]) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(row.title).font(.headline).lineLimit(2)
+                        Spacer(minLength: 8)
+                        Text(row.total > 0 && !row.failed ? "\(Int(row.fraction * 100))%" : "")
+                            .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    if let detail = downloads.detail(row) {
+                        Text(detail).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Text(row.store.name + " · " + row.state).font(.subheadline)
+                        .foregroundStyle(row.failed ? NewLookColor.red : Color.secondary).lineLimit(3)
+                    if !row.failed { ProgressView(value: row.fraction).tint(NewLookColor.link) }
+                }
+                .accessibilityElement(children: .combine)
+                buttons(row)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .bottom) {
+                if index < rows.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 16) }
+            }
+        }
+    }
+
+    private func buttons(_ row: NewLookDownloads.Row) -> some View {
+        HStack(spacing: 12) {
+            if row.failed {
+                NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Try again"), symbol: "arrow.clockwise", filled: true) { downloads.resume(row) }
+            } else if row.paused {
+                NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Resume"), symbol: "arrow.down.circle.fill", filled: true) { downloads.resume(row) }
+            } else {
+                NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Pause"), symbol: "pause.fill") { downloads.pause(row) }
+            }
+            NewLookSmallButton(id: "dl-remove-\(row.id)", title: L("Remove"), symbol: nil) {
+                withAnimation(.easeOut(duration: 0.15)) { downloads.confirm = row }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The store downloader's steps in their order (each downloader goes preparing, checking,
+    /// downloading, finishing; itch.io preparing, downloading, unpacking), the running one with
+    /// its percent.
+    static func steps(_ row: NewLookDownloads.Row) -> [NewLookStep] {
+        let all: [(keys: Set<String>, title: String, symbol: String)] = row.store == .itch
+            ? [(["preparing"], L("Get ready"), "hourglass"), (["downloading"], L("Download files"), "arrow.down"),
+               (["unpacking"], L("Unpack files"), "shippingbox")]
+            : [(["preparing"], L("Get ready"), "hourglass"), (["checking", "verifying"], L("Check files"), "checkmark.shield"),
+               (["downloading"], L("Download files"), "arrow.down"), (["finishing"], L("Finish installing"), "folder")]
+        let at = all.firstIndex { $0.keys.contains(row.phase) } ?? 0
+        return all.enumerated().map { index, step in
+            let percent = index == at && row.total > 0 ? String(format: L("In progress · %@%%"), String(Int(row.fraction * 100))) : nil
+            return NewLookStep(id: step.title, title: step.title, detail: percent, symbol: step.symbol,
+                               state: index < at ? .done : index == at ? .active : .waiting)
         }
     }
 }
@@ -533,7 +658,7 @@ struct NewLookSmallButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .padItem(id, cornerRadius: 22, press: action)
+        .padItem(id, capsule: true, press: action)
     }
 }
 
@@ -556,7 +681,7 @@ struct NewLookRemoveSheet: View {
             }
             .padding(20)
             .frame(maxWidth: 520)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: NewLook.sheetRadius, style: .continuous))
             .padding(12)
         }
         .padLayer("remove", start: "rm-keep", back: close)
@@ -751,7 +876,7 @@ struct NewLookStoresPage: View {
                     Text(String(format: L("%@ of %@ signed in"), String(signed), String(accounts.count)))
                         .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 }
-                .padding(.horizontal, 14).frame(minHeight: 36)
+                .padding(.horizontal, 16).frame(minHeight: 36)
                 .background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
                 .accessibilityElement(children: .combine)
@@ -760,9 +885,9 @@ struct NewLookStoresPage: View {
                 ForEach(Array(stores.enumerated()), id: \.element) { index, store in
                     let installed = ready.filter { $0.id.hasPrefix(store.prefix) }.count
                     Button { open(store) } label: {
-                        HStack(spacing: 14) {
+                        HStack(spacing: 16) {
                             NewLookStoreIcon(store: store, size: 40)
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(store.name).font(.headline).foregroundStyle(.primary)
                                 Text(Self.line(store, installed: installed)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                             }
@@ -779,11 +904,11 @@ struct NewLookStoresPage: View {
                     }
                     .buttonStyle(.plain)
                     .overlay(alignment: .bottom) {
-                        if index < stores.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 70) }
+                        if index < stores.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 16 + 40 + 16) }
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
-                    .padItem("st-" + store.rawValue, cornerRadius: 16) { open(store) }
+                    .padItem("st-" + store.rawValue, cornerRadius: NewLook.cardRadius, inset: 4) { open(store) }
                 }
             }
             .newLookCard()
@@ -818,20 +943,20 @@ struct NewLookStorePage: View {
     @ObservedObject private var ea = EALibrary.shared
     @ObservedObject private var library = LibraryModel.shared
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             Button(action: back) {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left").font(.body.weight(.semibold))
                     Text("Stores")
                 }
                 .font(.body).foregroundStyle(NewLookColor.link)
-                .padding(.horizontal, 14).frame(minHeight: 44)
+                .padding(.horizontal, 16).frame(minHeight: 44)
                 .background(.regularMaterial, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L("Back to Stores"))
-            .padItem("sp-back", cornerRadius: 22, press: back)
-            HStack(alignment: .center, spacing: 14) {
+            .padItem("sp-back", capsule: true, press: back)
+            HStack(alignment: .center, spacing: 16) {
                 Button { NewLookStoreIcons.shared.editing = store } label: {
                     NewLookStoreIcon(store: store, size: 64)
                         .overlay(alignment: .bottomTrailing) {
@@ -845,7 +970,7 @@ struct NewLookStorePage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L("Change icon"))
-                .padItem("sp-icon", cornerRadius: 20) { NewLookStoreIcons.shared.editing = store }
+                .padItem("sp-icon", capsule: true) { NewLookStoreIcons.shared.editing = store }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(store.name).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                     if let signedIn = store.signedIn {
@@ -877,7 +1002,7 @@ struct NewLookStorePage: View {
         let spacing: CGFloat = 12
         let columns = max(2, Int((width + spacing) / (minimum + spacing)))
         let ids = games.map { "og-" + $0.id }
-        return VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: 16) {
             NewLookSheetButton(id: "og-add", title: L("Add a game file"), symbol: "plus", filled: true, action: add)
                 .frame(maxWidth: 360)
             if games.isEmpty {
@@ -885,7 +1010,7 @@ struct NewLookStorePage: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columns),
-                          alignment: .leading, spacing: 18) {
+                          alignment: .leading, spacing: 16) {
                     ForEach(games) { game in
                         Button { open(game.entry) } label: { NewLookCover(game: game) }
                             .buttonStyle(LibraryCardButtonStyle())
@@ -924,7 +1049,7 @@ struct NewLookIconSheet: View {
             }
             .padding(20)
             .frame(maxWidth: 520)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: NewLook.sheetRadius, style: .continuous))
             .padding(12)
         }
         .padLayer("icon", start: "ic-cancel", back: close)
@@ -1011,7 +1136,7 @@ struct NewLookStatusPill: View {
                 Circle().fill(on ? NewLookColor.green : NewLookColor.orange).frame(width: 9, height: 9)
                 Text(text).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, 14).frame(minHeight: 36)
+            .padding(.horizontal, 16).frame(minHeight: 36)
             .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
         }
@@ -1019,7 +1144,7 @@ struct NewLookStatusPill: View {
         .disabled(on)
         .accessibilityHint(on ? "" : L("Enable JIT"))
         // Only while JIT is off: Ready only says how things are (Cameron, Nov 9: it should not be selectable).
-        .padItem("status", cornerRadius: 18, when: !on) { enableJIT() }
+        .padItem("status", when: !on, capsule: true) { enableJIT() }
         .task {
             free = (try? LibraryModel.documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
                 .volumeAvailableCapacityForImportantUsage
@@ -1068,13 +1193,13 @@ struct NewLookLibraryPage: View {
                 NewLookStatusPill(enableJIT: enableJIT)
             }
             if loading {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     ProgressView()
                     Text("Loading your games…").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 40)
             } else if all.isEmpty {
-                VStack(spacing: 14) {
+                VStack(spacing: 16) {
                     Text("Nothing installed yet").font(.title2.bold())
                     Text("Sign in to a store and install a game, or add a game you copied in.")
                         .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 340)
@@ -1083,7 +1208,7 @@ struct NewLookLibraryPage: View {
                             .background(NewLookColor.button, in: Capsule()).foregroundStyle(.white)
                     }
                     .buttonStyle(.plain)
-                    .padItem("first-stores", cornerRadius: 25, press: stores)
+                    .padItem("first-stores", capsule: true, press: stores)
                     addButton
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 28)
@@ -1128,7 +1253,7 @@ struct NewLookLibraryPage: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
-        .padItem("chip-\(value.isEmpty ? "all" : value)", cornerRadius: 22) { store = value }
+        .padItem("chip-\(value.isEmpty ? "all" : value)", capsule: true) { store = value }
     }
 
     private var addButton: some View {
@@ -1140,7 +1265,7 @@ struct NewLookLibraryPage: View {
                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
-        .padItem("add-game", cornerRadius: 22, press: add)
+        .padItem("add-game", capsule: true, press: add)
     }
 
     private func grid(_ games: [LibraryReadyGame]) -> some View {
@@ -1150,7 +1275,7 @@ struct NewLookLibraryPage: View {
         let columns = max(2, Int((width + spacing) / (minimum + spacing)))
         let ids = games.map(\.padID)
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columns),
-                         alignment: .leading, spacing: 18) {
+                         alignment: .leading, spacing: 16) {
             // Identified by the highlight's own ids, so scrolling to a cover not drawn yet works.
             ForEach(games, id: \.padID) { game in
                 Button { if pinch == nil, Date().timeIntervalSince(pinchEnded) > 0.4 { open(game.entry) } } label: { NewLookCover(game: game) }
@@ -1222,7 +1347,7 @@ struct NewLookOptionsSheet: View {
             }
             .padding(20)
             .frame(maxWidth: 520)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: NewLook.sheetRadius, style: .continuous))
             .padding(12)
         }
         .padLayer("options", start: "op-cancel", back: close)
@@ -1255,7 +1380,7 @@ struct NewLookSheetButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .padItem(id, cornerRadius: 25, press: action)
+        .padItem(id, capsule: true, press: action)
     }
 }
 
@@ -1354,7 +1479,7 @@ struct NewLookSearchPage: View {
         let pages = NewLookSearch.settings(query)
         VStack(alignment: .leading, spacing: 16) {
             NewLookTitle(title: L("Search"))
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField(L("Games, stores and settings"), text: $text)
                     .focused($field).submitLabel(.search)
@@ -1365,8 +1490,9 @@ struct NewLookSearchPage: View {
                 }
             }
             .padding(.horizontal, 16).frame(minHeight: 50)
-            .newLookCard(25)
-            .padItem("search-field", cornerRadius: 25) { field = true }
+            .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+            .padItem("search-field", capsule: true) { field = true }
             if !query.isEmpty {
                 if games.isEmpty && others.isEmpty && stores.isEmpty && pages.isEmpty {
                     Text("Nothing matches. Try another name.").foregroundStyle(.secondary)
@@ -1377,7 +1503,7 @@ struct NewLookSearchPage: View {
                             NewLookSearchRow(id: "sr-" + game.id, last: index == games.count - 1, title: game.entry.title, note: game.note,
                                              action: { open(game.entry) }) {
                                 LibraryArtwork(entry: game.entry).frame(width: 46, height: 69)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: NewLook.badgeRadius, style: .continuous))
                             }
                         }
                     }
@@ -1443,15 +1569,15 @@ struct NewLookSearchRow<Leading: View>: View {
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
+            .padding(.horizontal, 16).padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 74) }
+            if !last { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 16 + 46 + 12) }
         }
-        .padItem(id, cornerRadius: 16, press: action)
+        .padItem(id, cornerRadius: NewLook.cardRadius, inset: 4, press: action)
     }
 }
 
@@ -1465,15 +1591,17 @@ struct NewLookSettingsList: View {
     @ObservedObject private var jitState = LibraryJITState.shared
     @ObservedObject private var liquidMetal = LiquidMetalSetting.shared
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 24) {
             NewLookTitle(title: L("Settings")) { NewLookStatusPill(enableJIT: enableJIT) }
-            ForEach(Array(SettingsPages.groups.enumerated()), id: \.offset) { _, group in
+            // How things stand, in four tiles (the mock-up's Settings; Cameron, Nov 9: follow the mock-up).
+            NewLookStatusTiles()
+            ForEach(Array(SettingsPages.newLookGroups.enumerated()), id: \.offset) { _, group in
                 let pages = group.1.filter(\.shown)
                 if !pages.isEmpty {
                     NewLookSection(title: group.0.map { L($0) }) {
                         ForEach(Array(pages.enumerated()), id: \.element) { index, page in
                             Button { open(page) } label: {
-                                HStack(spacing: 14) {
+                                HStack(spacing: 16) {
                                     NewLookBadge(symbol: page.symbol, color: page.color)
                                     Text(L(page.title)).font(.body).foregroundStyle(.primary).lineLimit(2)
                                     Spacer(minLength: 8)
@@ -1487,11 +1615,11 @@ struct NewLookSettingsList: View {
                             }
                             .buttonStyle(.plain)
                             .overlay(alignment: .bottom) {
-                                if index < pages.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 60) }
+                                if index < pages.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 16 + 30 + 16) }
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(.isButton)
-                            .padItem("set-" + page.key, cornerRadius: 16) { open(page) }
+                            .padItem("set-" + page.key, cornerRadius: NewLook.cardRadius, inset: 4) { open(page) }
                         }
                     }
                 }
@@ -1505,6 +1633,47 @@ struct NewLookSettingsList: View {
         case .appearance: return NewLook.enabled ? L("New look") : (liquidMetal.on ? L("Liquid metal") : L("Liquid Glass"))
         default: return nil
         }
+    }
+}
+
+/// JIT, Memory+, free space and games ready, each a big number in a tile, at the top of Settings.
+/// They only show how things are: the status pill beside the title is what turns JIT on.
+struct NewLookStatusTiles: View {
+    @ObservedObject private var jit = LibraryJITState.shared
+    @State private var memory: Bool?
+    @State private var free: Int64?
+    var body: some View {
+        let ready = LibraryReadyGame.all(search: "").count
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
+            tile(L("JIT"), jit.enabled ? L("On") : L("Off"), color: jit.enabled ? NewLookColor.green : NewLookColor.orange)
+            tile(L("Memory+"), memory.map { $0 ? L("On") : L("Off") } ?? "–",
+                 color: memory == true ? NewLookColor.green : memory == false ? NewLookColor.orange : .primary)
+            tile(L("Free space"), free.map { Self.gigabytes($0) } ?? "–", unit: free == nil ? nil : "GB")
+            tile(L("Games ready"), "\(ready)")
+        }
+        .task {
+            memory = EntitlementStatus.check().increasedMemory
+            free = (try? LibraryModel.documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+                .volumeAvailableCapacityForImportantUsage
+        }
+    }
+    private func tile(_ name: String, _ value: String, unit: String? = nil, color: Color = .primary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.footnote).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(value).font(.title.bold()).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.6)
+                if let unit { Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .newLookCard(NewLook.cardRadius)
+        .accessibilityElement(children: .combine)
+    }
+    /// 212 GB, 9.5 GB: whole numbers from 10 up (decimal gigabytes, as Files shows them).
+    static func gigabytes(_ bytes: Int64) -> String {
+        let gb = Double(bytes) / 1_000_000_000
+        return gb >= 10 ? String(Int(gb)) : String(format: "%.1f", gb)
     }
 }
 
@@ -1530,7 +1699,7 @@ struct NewLookSection<Content: View>: View {
     let title: String?
     @ViewBuilder var content: () -> Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if let title { Text(title).font(.title3.bold()).padding(.horizontal, 4).accessibilityAddTraits(.isHeader) }
             VStack(spacing: 0) { content() }.newLookCard()
         }
@@ -1544,7 +1713,7 @@ struct NewLookBadge: View {
     var body: some View {
         Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
             .frame(width: 30, height: 30)
-            .background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(color, in: RoundedRectangle(cornerRadius: NewLook.badgeRadius, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -1640,7 +1809,7 @@ struct NewLookStepTile: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.title).font(.body.weight(.semibold)).lineLimit(2)
                 if let detail = step.detail, !detail.isEmpty {
-                    Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.75))
+                    Text(detail).font(.footnote).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1650,25 +1819,25 @@ struct NewLookStepTile: View {
                 Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(NewLookColor.green)
                     .accessibilityLabel(L("Done"))
             case .active:
-                ProgressView().tint(.white).accessibilityLabel(L("In progress"))
+                ProgressView().tint(.primary).accessibilityLabel(L("In progress"))
             case .waiting:
-                Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 2).frame(width: 20, height: 20)
+                Circle().strokeBorder(Color.primary.opacity(0.35), lineWidth: 2).frame(width: 20, height: 20)
                     .accessibilityLabel(L("Waiting"))
             case .failed:
                 Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(NewLookColor.red)
                     .accessibilityLabel(L("Stopped"))
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, 12).padding(.vertical, 12)
         .frame(minHeight: 54)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(fill))
+        .background(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous).fill(fill))
         .accessibilityElement(children: .combine)
     }
     private var fill: Color {
         switch step.state {
         case .active: return NewLookColor.link.opacity(0.2)
         case .failed: return NewLookColor.red.opacity(0.18)
-        default: return Color.white.opacity(0.08)
+        default: return Color.primary.opacity(0.08)
         }
     }
 }

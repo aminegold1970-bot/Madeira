@@ -384,12 +384,17 @@ final class PadLastFrame { var frame: CGRect = .zero }
 /// An item the highlight can reach: its ring, its place on screen, and what A, X and Menu do.
 struct PadItem: ViewModifier {
     let id: String
-    var cornerRadius: CGFloat = 14
+    var cornerRadius: CGFloat = 16
     var grid: String? = nil
     var play: (() -> Void)? = nil
     var menu: (() -> Void)? = nil
-    /// The outline sits on the item's own capsule instead of around it (the tab bar: it must stay inside the bar).
+    /// The item is a capsule or a circle (buttons, pills, chips): the outline is a capsule around it.
     var capsule = false
+    /// Where the outline sits: negative is a gap outside the item (the usual 4 pt), 0 is on its own
+    /// edge (a tab inside the tab bar, so it stays inside the bar), positive is inside it (a row in a
+    /// card, so it follows the card's curve instead of poking out). Its corners are always
+    /// `cornerRadius - inset`, which keeps it concentric with the item.
+    var inset: CGFloat = -4
     let press: () -> Void
     @Environment(\.padLayer) private var layer
     /// Its last place: a page that comes back (a pushed page closed) is not measured again
@@ -401,15 +406,17 @@ struct PadItem: ViewModifier {
         let on = pad.shown && pad.focus == id
         content
             .overlay {
+                // Every outline is concentric with its item (Apple's rule; Cameron, Nov 9: "make sure things
+                // line up"): the same shape, moved out or in by `inset`, corners changed by the same amount.
                 Group {
                     if capsule {
                         Capsule().strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)
                     } else {
-                        RoundedRectangle(cornerRadius: cornerRadius + 4, style: .continuous)
+                        RoundedRectangle(cornerRadius: max(0, cornerRadius - inset), style: .continuous)
                             .strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)
-                            .padding(-5)
                     }
                 }
+                .padding(inset)
                 .opacity(on ? 1 : 0)
                 .allowsHitTesting(false)
             }
@@ -470,11 +477,11 @@ struct PadScrollFollow: ViewModifier {
 extension View {
     /// A controller-reachable item (PadHighlight): `id` is unique on the screen.
     /// `when`: false leaves the view out of the highlight (a pill that only shows a state).
-    @ViewBuilder func padItem(_ id: String, cornerRadius: CGFloat = 14, grid: String? = nil,
+    @ViewBuilder func padItem(_ id: String, cornerRadius: CGFloat = 16, grid: String? = nil,
                               play: (() -> Void)? = nil, menu: (() -> Void)? = nil, when: Bool = true, capsule: Bool = false,
-                              press: @escaping () -> Void) -> some View {
+                              inset: CGFloat = -4, press: @escaping () -> Void) -> some View {
         if PadHighlight.enabled && when {
-            modifier(PadItem(id: id, cornerRadius: cornerRadius, grid: grid, play: play, menu: menu, capsule: capsule, press: press))
+            modifier(PadItem(id: id, cornerRadius: cornerRadius, grid: grid, play: play, menu: menu, capsule: capsule, inset: inset, press: press))
         } else { self }
     }
     /// A layer over the screens below (PadHighlight): `start` is its safe first item, `back` B.

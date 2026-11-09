@@ -17,8 +17,12 @@ root = Path(__file__).resolve().parents[2]
 app = root / 'app' / 'Madeira'
 
 # The scale (points). Capsule (fully round) is always fine for pills, buttons and bars.
-RADII = {10: 'small: chips, badges, icons', 16: 'covers, rows, small cards', 22: 'cards and grouped lists',
-         28: 'big buttons and floating glass bars'}
+RADII = {8: 'settings icon badges', 16: 'covers, step tiles, small cards', 22: 'cards and grouped lists',
+         28: 'sheets and floating panels'}
+# The same values by name (NewLook.swift), and shapes worked out from another one (concentric
+# rings, an icon's rounding as a share of its size): all fine.
+NAMED = {'NewLook.badgeRadius': 8, 'NewLook.coverRadius': 16, 'NewLook.cardRadius': 22, 'NewLook.sheetRadius': 28}
+DERIVED = ('cornerRadius - inset', 'size * ')
 SPACING = {2, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40, 48}
 
 # Where the new look lives: all of NewLook.swift and PadHighlight.swift, and the new-look parts of Library.swift.
@@ -41,6 +45,11 @@ for file, n, line in new_look_lines():
     code = line.split('//')[0]
     for m in radius_re.finditer(code):
         expr = m.group(1).strip()
+        if expr in NAMED:
+            radii[str(NAMED[expr])].append(f'{file}:{n}')
+            continue
+        if any(d in code for d in DERIVED) or expr in ('0', 'cornerRadius'):
+            continue  # derived from another shape (checked under CONCENTRIC)
         nums = re.findall(r'\b\d+(?:\.\d+)?\b', expr)
         if 'radius' in expr and not nums:
             continue  # a parameter passed through
@@ -79,14 +88,18 @@ for v, where in sorted(fonts.items(), key=lambda kv: num(kv[0]) or 0):
 # Concentric: a glass bar of radius R with .padding(p) inside it should hold shapes of radius R - p.
 print('\nCONCENTRIC CHECKS')
 look = (app / 'NewLook.swift').read_text(encoding='utf-8')
-bar = re.search(r'\.padding\((\d+)\)\s*\n\s*\.newLookGlass\(top \? (\d+) : (\d+)\)', look)
-if bar:
-    p, r_top, r_bottom = map(int, bar.groups())
-    for name, r in [('top bar', r_top), ('bottom bar', r_bottom)]:
-        print(f'  tab bar ({name}): radius {r}, inset {p} -> a selected tab inside should be radius {r - p}'
-              ' (a Capsule of the tab\'s own height is only concentric when the tab is exactly the bar\'s height - 2 x inset)')
+bar = re.search(r'\.padding\((\d+)\)[^\n]*\n\s*\.newLookGlass\(\)', look)
+tab = re.search(r'\.padItem\("tab-\\\(item\.rawValue\)", capsule: true, inset: 0\)', look)
+if bar and tab:
+    print(f'  tab bar: a capsule; the tabs are capsules {bar.group(1)} pt inside it (concentric), and the'
+          ' highlight sits on the tab\'s own edge (inset 0), so it stays inside the bar')
 else:
     print('  tab bar: pattern not found (check by hand)')
+ring = (app / 'PadHighlight.swift').read_text(encoding='utf-8')
+if 'cornerRadius: max(0, cornerRadius - inset)' in ring and '.padding(inset)' in ring:
+    print('  highlight ring: the item\'s own shape moved out or in by `inset`, corners changed by the same amount (concentric)')
+else:
+    print('  highlight ring: concentric rule not found (check PadItem by hand)')
 
 print(f'\n{off} values off the scale.')
 sys.exit(1 if off and '--strict' in sys.argv else 0)

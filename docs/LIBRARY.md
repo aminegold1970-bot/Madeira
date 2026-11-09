@@ -42,7 +42,10 @@ Removing an entry never removes the game's files or saves.
   **New library grid** if that is on): the Madeira island behind every page and a
   tab bar with **Library**, **Stores**, **Downloads**, **Settings** and a separate
   **Search** button. On an iPhone held upright the bar floats at the bottom;
-  sideways and on iPad it sits at the top. **Library** lists every installed game
+  sideways and on iPad it sits at the top. On iOS 26 the bar, Search, the game
+  page's back button and the button hints are Apple's Liquid Glass and **Play** is
+  Apple's prominent glass button (before iOS 26, and with Reduce Transparency, a
+  blurred or solid capsule); cards and rows stay plain. **Library** lists every installed game
   of every store and the games you added, most recently played first, with a chip
   per store, and the JIT pill (**Ready** and the free space when JIT is on, **JIT
   is off** to enable it). Until Steam's install records are read the first time,
@@ -51,7 +54,7 @@ Removing an entry never removes the game's files or saves.
   each column goes; lifting the fingers never opens a game), and Settings ›
   Appearance › **Cover size** picks Small, Medium or Large. A cover opens the game's page; there **Play** is the only
   filled button, the quick switches (FPS limit, performance overlay, touch
-  controls) and each group of pages follow, then **Get Help**, and **Uninstall**
+  controls) and each group of pages follow, each row with a line saying what it does, then **Get Help**, and **Uninstall**
   is last. Its pages slide in and out (with New look off they open at once). **Stores** lists every store with whether you are signed in and how
   many of its games are installed; a store's page is that store's own section
   below (sign-in, downloading and installed games, Not installed, and each game's
@@ -59,12 +62,18 @@ Removing an entry never removes the game's files or saves.
   Photos**, **Choose from Files**: the middle square of the picture, kept in
   Documents/madeira-art/store-icon-<store>.png; **Reset icon** brings the letter
   back). **Other games** is the games you added and **Add a game file**.
-  **Downloads** lists every store's downloads with **Pause**, **Resume** (**Try
+  **Downloads** shows the running download big under **Now**, with its store's
+  steps (Get ready, Check files, Download files, Finish installing; itch.io: Get
+  ready, Download files, Unpack files) and "Step 2 of 4 · 1.2 GB of 13 GB · about 5
+  min left"; failed ones are under **Needs attention** and waiting or paused ones
+  under **Waiting**, each with **Pause**, **Resume** (**Try
   again** after a failure) and **Remove**, which asks first (a first install also
   loses the files downloaded so far; an update or a repair only stops). Each row
   shows how much is done, e.g. "1.2 GB of 13 GB · about 5 min left". The tab
-  shows the overall % while one runs and **!** when one failed. **Settings** lists
-  the pages in their groups, each with its coloured icon, under the JIT pill; a page
+  shows the overall % while one runs and **!** when one failed. **Settings** starts
+  with four tiles (JIT, Memory+, Free space, Games ready), then the pages in short
+  groups (Games, Storage, This device, Stores, Look, Help, About), each with its
+  coloured icon, under the JIT pill; a page
   opens as before, with the island behind it. **Search** finds your installed games,
   the games in your stores that are not installed (opening that store's page and the
   game's own sheet), the stores, and the Settings pages; a tap outside the field or
@@ -92,7 +101,11 @@ Removing an entry never removes the game's files or saves.
   highlight item and the page scrolls with it: A flips a switch, steps a choice or a
   slider to its next value, or opens the row. **Ready** in the JIT pill is not an
   item (only **JIT is off** is). In the Library the page scrolls with the highlight
-  down the covers. The highlight on a tab is that tab's own capsule.
+  down the covers. The highlight follows the shape it is on: around a button or
+  cover at a 4 pt gap, on a tab's own capsule (so it stays inside the bar), and
+  inside a row of a card, rounded to match the card. The button hints draw the
+  controller's own symbols (a DualSense's cross, circle, square and triangle; an
+  Xbox pad's letters).
   The log notes `[new-look] cover size <width> (<n> across)` after a pinch.
   `env.MADEIRA_NEW_LOOK_PAD = 0` turns the highlight off. The log notes
   `[pad-highlight] on` and `[pad-highlight] layer <name> opened`, and
