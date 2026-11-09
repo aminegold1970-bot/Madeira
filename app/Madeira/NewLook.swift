@@ -3,6 +3,9 @@
 
 import SwiftUI
 import UIKit
+import ImageIO
+import PhotosUI
+import UniformTypeIdentifiers
 
 // The new look (Settings › Appearance › New look, on by default): Apple's structure (a tab
 // bar, large titles, grouped rows) with the Madeira island behind it, and one controller
@@ -267,7 +270,9 @@ struct NewLookHints: View {
     struct Row: Identifiable {
         let id: String
         let title: String
-        let store: String
+        let store: NewLookStore
+        /// The store's own id for the game (a Steam or itch.io number as text).
+        let key: String
         let fraction: Double
         let done: UInt64
         let total: UInt64
@@ -275,10 +280,13 @@ struct NewLookHints: View {
         let state: String
         let failed: Bool
         let active: Bool
+        let paused: Bool
     }
     @Published private(set) var rows: [Row] = []
     /// "43%" while something downloads, nil otherwise.
     @Published private(set) var badge: String?
+    /// The download whose Remove asks first (NewLookOverlays).
+    @Published var confirm: Row?
     private var timer: Timer?
 
     private init() {
@@ -288,11 +296,12 @@ struct NewLookHints: View {
         self.timer = timer
     }
 
-    private static func words(_ queued: Bool, _ paused: Bool, _ failure: String?) -> (String, Bool, Bool) {
-        if let failure { return (failure, true, false) }
-        if paused { return (L("Paused"), false, false) }
-        if queued { return (L("Waiting"), false, false) }
-        return (L("Downloading"), false, true)
+    private static func row(_ store: NewLookStore, _ key: String, _ title: String, queued: Bool, paused: Bool, failure: String?,
+                            fraction: Double, done: UInt64, total: UInt64) -> Row {
+        let state: String
+        if let failure { state = failure } else if paused { state = L("Paused") } else if queued { state = L("Waiting") } else { state = L("Downloading") }
+        return Row(id: store.rawValue + ":" + key, title: title, store: store, key: key, fraction: fraction, done: done, total: total,
+                   state: state, failed: failure != nil, active: failure == nil && !paused && !queued, paused: paused)
     }
 
     func refresh() {
@@ -300,43 +309,33 @@ struct NewLookHints: View {
         let steam = SteamOwnedLibrary.shared
         for (id, d) in steam.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
-            let w = Self.words(d.state == .queued, d.state == .paused, failure)
-            list.append(Row(id: "steam:\(id)", title: steam.game(id)?.name ?? "Steam \(id)", store: "Steam",
-                            fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
-                            state: w.0, failed: w.1, active: w.2))
+            list.append(Self.row(.steam, String(id), steam.game(id)?.name ?? "Steam \(id)", queued: d.state == .queued, paused: d.state == .paused,
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
         }
         let epic = EpicLibrary.shared
         for (app, d) in epic.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
-            let w = Self.words(d.state == .queued, d.state == .paused, failure)
-            list.append(Row(id: "epic:" + app, title: epic.owned.first { $0.appName == app }?.title ?? app, store: "Epic Games",
-                            fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
-                            state: w.0, failed: w.1, active: w.2))
+            list.append(Self.row(.epic, app, epic.owned.first { $0.appName == app }?.title ?? app, queued: d.state == .queued, paused: d.state == .paused,
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
         }
         let gog = GOGLibrary.shared
         for (id, d) in gog.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
-            let w = Self.words(d.state == .queued, d.state == .paused, failure)
-            list.append(Row(id: "gog:" + id, title: gog.owned.first { $0.id == id }?.title ?? id, store: "GOG",
-                            fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
-                            state: w.0, failed: w.1, active: w.2))
+            list.append(Self.row(.gog, id, gog.owned.first { $0.id == id }?.title ?? id, queued: d.state == .queued, paused: d.state == .paused,
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
         }
         let itch = ItchLibrary.shared
         for (id, d) in itch.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
-            let w = Self.words(d.state == .queued, d.state == .paused, failure)
             let title = (itch.owned.first(where: { $0.id == id }) ?? itch.added.first(where: { $0.id == id }))?.title ?? "itch.io \(id)"
-            list.append(Row(id: "itch:\(id)", title: title, store: "itch.io",
-                            fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
-                            state: w.0, failed: w.1, active: w.2))
+            list.append(Self.row(.itch, String(id), title, queued: d.state == .queued, paused: d.state == .paused,
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
         }
         let ea = EALibrary.shared
         for (id, d) in ea.downloads {
             var failure: String?; if case .failed(let m) = d.state { failure = m }
-            let w = Self.words(d.state == .queued, d.state == .paused, failure)
-            list.append(Row(id: "ea:" + id, title: ea.owned.first { $0.id == id }?.title ?? id, store: "EA app",
-                            fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes,
-                            state: w.0, failed: w.1, active: w.2))
+            list.append(Self.row(.ea, id, ea.owned.first { $0.id == id }?.title ?? id, queued: d.state == .queued, paused: d.state == .paused,
+                                 failure: failure, fraction: d.progress.fraction, done: d.progress.doneBytes, total: d.progress.totalBytes))
         }
         list.sort { a, b in
             if a.active != b.active { return a.active }
@@ -353,46 +352,574 @@ struct NewLookHints: View {
         if ids != rows.map(\.id) + rows.map(\.state) || list.map(\.done) != rows.map(\.done) { rows = list }
         if badge != self.badge { self.badge = badge }
     }
+
+    // MARK: Actions (the same calls as each store's own game sheet)
+
+    /// Pause a running or waiting download.
+    func pause(_ row: Row) {
+        LogStore.shared.log("[new-look] downloads: pause \(row.id)")
+        switch row.store {
+        case .steam: if let id = Int(row.key) { SteamOwnedLibrary.shared.pause(id) }
+        case .epic: EpicLibrary.shared.pause(row.key)
+        case .gog: GOGLibrary.shared.pause(row.key)
+        case .itch: if let id = Int(row.key) { ItchLibrary.shared.pause(id) }
+        case .ea: EALibrary.shared.pause(row.key)
+        case .other: break
+        }
+        refresh()
+    }
+
+    /// Resume a paused download, or try a failed one again (it continues where it stopped).
+    func resume(_ row: Row) {
+        LogStore.shared.log("[new-look] downloads: resume \(row.id)")
+        switch row.store {
+        case .steam: if let id = Int(row.key) { SteamOwnedLibrary.shared.install(id) }
+        case .epic: EpicLibrary.shared.install(row.key)
+        case .gog: GOGLibrary.shared.install(row.key)
+        case .itch: if let id = Int(row.key) { ItchLibrary.shared.install(id) }
+        case .ea: EALibrary.shared.install(row.key)
+        case .other: break
+        }
+        refresh()
+    }
+
+    /// Take a download out of the list. A first install also loses its partial files; an
+    /// update or a repair only stops (each store's own cancel).
+    func remove(_ row: Row) {
+        LogStore.shared.log("[new-look] downloads: remove \(row.id)")
+        switch row.store {
+        case .steam:
+            if let id = Int(row.key) {
+                // Steam needs to be told: a game it lists already is only paused, never deleted.
+                SteamOwnedLibrary.shared.cancelInstall(id, installed: SteamGamesModel.shared.games.contains { $0.id == id })
+            }
+        case .epic: EpicLibrary.shared.cancel(row.key)
+        case .gog: GOGLibrary.shared.cancel(row.key)
+        case .itch: if let id = Int(row.key) { ItchLibrary.shared.cancel(id) }
+        case .ea: EALibrary.shared.cancel(row.key)
+        case .other: break
+        }
+        refresh()
+    }
 }
 
-/// The Downloads tab: what is downloading, waiting, paused or failed, with its progress.
-/// (Pause, resume and remove stay on each store's own game sheet until the Stores redesign.)
+/// The Downloads tab: what is downloading, waiting, paused or failed, with its progress,
+/// and Pause, Resume (Try again after a failure) and Remove on each.
 struct NewLookDownloadsPage: View {
     @ObservedObject private var downloads = NewLookDownloads.shared
+    let stores: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             NewLookTitle(title: L("Downloads"), note: downloads.rows.isEmpty ? "" : String(format: L("%@ in the list"), String(downloads.rows.count)))
             if downloads.rows.isEmpty {
-                Text("Nothing is downloading. Games you install from a store show up here.")
-                    .font(.body).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16).newLookCard()
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Nothing is downloading. Games you install from a store show up here.")
+                        .font(.body).foregroundStyle(.secondary)
+                    NewLookSheetButton(id: "dl-stores", title: L("Go to Stores"), symbol: nil, filled: true, action: stores)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16).newLookCard()
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(downloads.rows.enumerated()), id: \.element.id) { index, row in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(row.title).font(.headline).lineLimit(2)
-                                Spacer(minLength: 8)
-                                Text(row.total > 0 && !row.failed ? "\(Int(row.fraction * 100))%" : "")
-                                    .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(row.title).font(.headline).lineLimit(2)
+                                    Spacer(minLength: 8)
+                                    Text(row.total > 0 && !row.failed ? "\(Int(row.fraction * 100))%" : "")
+                                        .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+                                }
+                                Text(row.store.name + " · " + row.state).font(.subheadline)
+                                    .foregroundStyle(row.failed ? NewLookColor.red : Color.secondary).lineLimit(3)
+                                if !row.failed { ProgressView(value: row.fraction).tint(NewLookColor.link) }
                             }
-                            Text(row.store + " · " + row.state).font(.subheadline)
-                                .foregroundStyle(row.failed ? NewLookColor.red : Color.secondary).lineLimit(3)
-                            if !row.failed { ProgressView(value: row.fraction).tint(NewLookColor.link) }
+                            .accessibilityElement(children: .combine)
+                            HStack(spacing: 10) {
+                                if row.failed {
+                                    NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Try again"), symbol: "arrow.clockwise", filled: true) { downloads.resume(row) }
+                                } else if row.paused {
+                                    NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Resume"), symbol: "arrow.down.circle.fill", filled: true) { downloads.resume(row) }
+                                } else {
+                                    NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Pause"), symbol: "pause.fill") { downloads.pause(row) }
+                                }
+                                NewLookSmallButton(id: "dl-remove-\(row.id)", title: L("Remove"), symbol: nil) {
+                                    withAnimation(.easeOut(duration: 0.15)) { downloads.confirm = row }
+                                }
+                                Spacer(minLength: 0)
+                            }
                         }
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .bottom) {
                             if index < downloads.rows.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 16) }
                         }
-                        .accessibilityElement(children: .combine)
-                        .padItem("dl-\(row.id)", cornerRadius: 16) {}
                     }
                 }
                 .newLookCard()
             }
         }
+    }
+}
+
+/// A small capsule button in a row (Pause, Remove, Change icon).
+struct NewLookSmallButton: View {
+    let id: String
+    let title: String
+    var symbol: String?
+    var filled = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let symbol { Image(systemName: symbol) }
+                Text(title).fontWeight(.semibold)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 16).frame(minHeight: 44)
+            .foregroundStyle(filled ? Color.white : NewLookColor.link)
+            .background { Capsule().fill(filled ? NewLookColor.button : Color.primary.opacity(0.08)) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padItem(id, cornerRadius: 22, press: action)
+    }
+}
+
+/// Remove a download: asks first, and starts on Keep downloading (the safe choice).
+struct NewLookRemoveSheet: View {
+    let row: NewLookDownloads.Row
+    let close: () -> Void
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.45).ignoresSafeArea().onTapGesture(perform: close)
+                .accessibilityLabel(L("Keep downloading")).accessibilityAddTraits(.isButton)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(String(format: L("Remove %@ from Downloads?"), row.title)).font(.title2.bold()).lineLimit(3)
+                Text("A first install also deletes the files downloaded so far. An update or a repair only stops; the game stays.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                NewLookSheetButton(id: "rm-yes", title: L("Remove"), symbol: nil, destructive: true) {
+                    NewLookDownloads.shared.remove(row); close()
+                }
+                NewLookSheetButton(id: "rm-keep", title: L("Keep downloading"), symbol: nil, action: close)
+            }
+            .padding(20)
+            .frame(maxWidth: 520)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .padding(12)
+        }
+        .padLayer("remove", start: "rm-keep", back: close)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+// MARK: - Stores
+
+/// A store on the Stores tab, and the games you added (Other games).
+enum NewLookStore: String, CaseIterable, Identifiable {
+    case steam, epic, gog, itch, ea, other
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .steam: return "Steam"
+        case .epic: return "Epic Games"
+        case .gog: return "GOG"
+        case .itch: return "itch.io"
+        case .ea: return "EA app"
+        case .other: return L("Other games")
+        }
+    }
+    /// The letter on its icon until you pick your own picture.
+    var letter: String {
+        switch self {
+        case .steam: return "S"
+        case .epic: return "E"
+        case .gog: return "G"
+        case .itch: return "i"
+        case .ea: return "EA"
+        case .other: return "+"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .steam: return Color(red: 0x2f / 255, green: 0x6b / 255, blue: 0xff / 255)
+        case .epic: return Color(red: 0x4b / 255, green: 0x4f / 255, blue: 0x5c / 255)
+        case .gog: return Color(red: 0x8e / 255, green: 0x44 / 255, blue: 0xe8 / 255)
+        case .itch: return Color(red: 0xd9 / 255, green: 0x3a / 255, blue: 0x40 / 255)
+        case .ea: return Color(red: 0xd2 / 255, green: 0x4a / 255, blue: 0x22 / 255)
+        case .other: return Color(red: 0x5f / 255, green: 0x63 / 255, blue: 0x6e / 255)
+        }
+    }
+    /// The start of its games' ids in LibraryReadyGame.
+    var prefix: String { self == .other ? "entry:" : rawValue + ":" }
+    /// On in this build and madeira.cfg (each store's own switch).
+    @MainActor var enabled: Bool {
+        switch self {
+        case .steam: return MadeiraDock.enabled
+        case .epic: return EpicLibrary.enabled
+        case .gog: return GOGLibrary.enabled
+        case .itch: return ItchLibrary.enabled
+        case .ea: return EALibrary.enabled
+        case .other: return true
+        }
+    }
+    /// Signed in (nil for Other games, which has no account).
+    @MainActor var signedIn: Bool? {
+        switch self {
+        case .steam: return SteamOwnedLibrary.enabled && SteamOwnedLibrary.shared.signedIn
+        case .epic: return EpicLibrary.shared.signedIn
+        case .gog: return GOGLibrary.shared.signedIn
+        case .itch: return ItchLibrary.shared.signedIn
+        case .ea: return EALibrary.shared.signedIn
+        case .other: return nil
+        }
+    }
+    /// How many games the account has (its library as last loaded).
+    @MainActor var owned: Int {
+        switch self {
+        case .steam: return SteamOwnedLibrary.enabled ? SteamOwnedLibrary.shared.owned.count : 0
+        case .epic: return EpicLibrary.shared.owned.count
+        case .gog: return GOGLibrary.shared.owned.count
+        case .itch: return ItchLibrary.shared.owned.count
+        case .ea: return EALibrary.shared.owned.count
+        case .other: return 0
+        }
+    }
+    @MainActor static var shown: [NewLookStore] { allCases.filter { $0.enabled } }
+}
+
+/// The stores' own icons (the pencil on a store's page): a square picture in
+/// Documents/madeira-art/store-icon-<store>.png, or the letter on the store's colour.
+@MainActor final class NewLookStoreIcons: ObservableObject {
+    static let shared = NewLookStoreIcons()
+    /// The store whose icon is being changed (NewLookOverlays shows its choices).
+    @Published var editing: NewLookStore?
+    @Published var photos = false
+    @Published var files = false
+    @Published var error: String?
+    @Published private(set) var revision = 0
+    private var cache: [NewLookStore: UIImage?] = [:]
+
+    static func url(_ store: NewLookStore) -> URL {
+        LibraryModel.documents.appendingPathComponent("madeira-art", isDirectory: true)
+            .appendingPathComponent("store-icon-\(store.rawValue).png")
+    }
+
+    func image(_ store: NewLookStore) -> UIImage? {
+        if let kept = cache[store] { return kept }
+        let image = UIImage(contentsOfFile: Self.url(store).path)
+        cache[store] = image
+        return image
+    }
+
+    func has(_ store: NewLookStore) -> Bool { image(store) != nil }
+
+    /// Any picture: the middle square of it, 256 × 256.
+    func set(_ store: NewLookStore, data: Data) {
+        guard data.count <= 20_000_000 else { error = L("Choose an image smaller than 20 MB."); return }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                                            kCGImageSourceThumbnailMaxPixelSize: 1024,
+                                                                            kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary)
+        else { error = L("This image could not be opened."); return }
+        let side = min(picture.width, picture.height)
+        guard side > 0, let square = picture.cropping(to: CGRect(x: (picture.width - side) / 2, y: (picture.height - side) / 2, width: side, height: side))
+        else { error = L("This image could not be opened."); return }
+        let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
+        let icon = UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: format).image { _ in
+            UIImage(cgImage: square).draw(in: CGRect(x: 0, y: 0, width: 256, height: 256))
+        }
+        do {
+            guard let png = icon.pngData() else { throw LibraryError.message(L("This image could not be opened.")) }
+            let url = Self.url(store)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try png.write(to: url, options: .atomic)
+            cache[store] = nil
+            revision += 1
+            LogStore.shared.log("[new-look] store icon: \(store.rawValue) changed")
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func reset(_ store: NewLookStore) {
+        try? FileManager.default.removeItem(at: Self.url(store))
+        cache[store] = nil
+        revision += 1
+        LogStore.shared.log("[new-look] store icon: \(store.rawValue) reset")
+    }
+
+    /// A file from the Files app (security-scoped).
+    func set(_ store: NewLookStore, file url: URL) {
+        let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
+        do { set(store, data: try Data(contentsOf: url)) } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// A store's icon: your picture, or its letter on its colour.
+struct NewLookStoreIcon: View {
+    let store: NewLookStore
+    var size: CGFloat = 30
+    @ObservedObject private var icons = NewLookStoreIcons.shared
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        Group {
+            if let image = icons.image(store) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(store.letter).font(.system(size: size * (store.letter.count > 1 ? 0.4 : 0.5), weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(store.color)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+        .id(icons.revision)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The Stores tab: every store, whether you are signed in, and how many of its games are here.
+struct NewLookStoresPage: View {
+    let open: (NewLookStore) -> Void
+    @ObservedObject private var steam = SteamOwnedLibrary.shared
+    @ObservedObject private var epic = EpicLibrary.shared
+    @ObservedObject private var gog = GOGLibrary.shared
+    @ObservedObject private var itch = ItchLibrary.shared
+    @ObservedObject private var ea = EALibrary.shared
+    @ObservedObject private var library = LibraryModel.shared
+    var body: some View {
+        let stores = NewLookStore.shown
+        let accounts = stores.filter { $0.signedIn != nil }
+        let signed = accounts.filter { $0.signedIn == true }.count
+        let ready = LibraryReadyGame.all(search: "")
+        VStack(alignment: .leading, spacing: 16) {
+            NewLookTitle(title: L("Stores")) {
+                HStack(spacing: 8) {
+                    Circle().fill(signed > 0 ? NewLookColor.green : NewLookColor.orange).frame(width: 9, height: 9)
+                    Text(String(format: L("%@ of %@ signed in"), String(signed), String(accounts.count)))
+                        .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 14).frame(minHeight: 36)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                .accessibilityElement(children: .combine)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(stores.enumerated()), id: \.element) { index, store in
+                    let installed = ready.filter { $0.id.hasPrefix(store.prefix) }.count
+                    Button { open(store) } label: {
+                        HStack(spacing: 14) {
+                            NewLookStoreIcon(store: store, size: 40)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(store.name).font(.headline).foregroundStyle(.primary)
+                                Text(Self.line(store, installed: installed)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            Spacer(minLength: 8)
+                            if let signedIn = store.signedIn {
+                                Text(signedIn ? L("Signed in") : L("Not signed in")).font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(signedIn ? NewLookColor.green : Color.secondary).lineLimit(1)
+                            }
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .overlay(alignment: .bottom) {
+                        if index < stores.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 70) }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .padItem("st-" + store.rawValue, cornerRadius: 16) { open(store) }
+                }
+            }
+            .newLookCard()
+        }
+    }
+
+    /// "3 installed · 120 in your library", "Sign in to see your games", "2 added by you".
+    @MainActor static func line(_ store: NewLookStore, installed: Int) -> String {
+        guard let signedIn = store.signedIn else {
+            return installed > 0 ? String(format: L("%@ added by you"), String(installed)) : L("Add a Windows game you have")
+        }
+        if !signedIn { return installed > 0 ? String(format: L("%@ installed"), String(installed)) + " · " + L("Sign in to see your games")
+                                            : L("Sign in to see your games") }
+        let owned = store.owned
+        return owned > 0 ? String(format: L("%@ installed · %@ in your library"), String(installed), String(owned))
+                         : String(format: L("%@ installed"), String(installed))
+    }
+}
+
+/// A store's page: its icon (the pencil changes it), then the store's own section: sign-in,
+/// what is installed or downloading, and Not installed, each opening the store's own sheet.
+struct NewLookStorePage: View {
+    let store: NewLookStore
+    let width: CGFloat
+    let back: () -> Void
+    let open: (LibraryEntry) -> Void
+    let add: () -> Void
+    @ObservedObject private var steam = SteamOwnedLibrary.shared
+    @ObservedObject private var epic = EpicLibrary.shared
+    @ObservedObject private var gog = GOGLibrary.shared
+    @ObservedObject private var itch = ItchLibrary.shared
+    @ObservedObject private var ea = EALibrary.shared
+    @ObservedObject private var library = LibraryModel.shared
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Button(action: back) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                    Text("Stores")
+                }
+                .font(.body).foregroundStyle(NewLookColor.link)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(.regularMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L("Back to Stores"))
+            .padItem("sp-back", cornerRadius: 22, press: back)
+            HStack(alignment: .center, spacing: 14) {
+                Button { NewLookStoreIcons.shared.editing = store } label: {
+                    NewLookStoreIcon(store: store, size: 64)
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "pencil").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                                .frame(width: 24, height: 24)
+                                .background(NewLookColor.button, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.8), lineWidth: 1.5))
+                                .offset(x: 6, y: 6)
+                        }
+                        .padding(6)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("Change icon"))
+                .padItem("sp-icon", cornerRadius: 20) { NewLookStoreIcons.shared.editing = store }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.name).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                    if let signedIn = store.signedIn {
+                        Text(signedIn ? L("Signed in") : L("Not signed in")).font(.subheadline.weight(.semibold))
+                            .foregroundStyle(signedIn ? NewLookColor.green : Color.secondary)
+                    }
+                }
+            }
+            content
+        }
+        .padLayer("store", back: back)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch store {
+        case .steam: SteamGamesSection(search: "", layout: "cards", width: width, part: .all, open: open)
+        case .epic: EpicGamesSection(search: "", layout: "cards", width: width, open: open)
+        case .gog: GOGGamesSection(search: "", layout: "cards", width: width, open: open)
+        case .itch: ItchGamesSection(search: "", layout: "cards", width: width, open: open)
+        case .ea: EAGamesSection(search: "", layout: "cards", width: width, open: open)
+        case .other: otherGames
+        }
+    }
+
+    /// Other games: the games you added, and Add a game file.
+    private var otherGames: some View {
+        let games = LibraryReadyGame.all(search: "").filter { $0.id.hasPrefix(NewLookStore.other.prefix) }
+        let minimum: CGFloat = width < 600 ? 104 : 132
+        let spacing: CGFloat = 12
+        let columns = max(2, Int((width + spacing) / (minimum + spacing)))
+        let ids = games.map { "og-" + $0.id }
+        return VStack(alignment: .leading, spacing: 18) {
+            NewLookSheetButton(id: "og-add", title: L("Add a game file"), symbol: "plus", filled: true, action: add)
+                .frame(maxWidth: 360)
+            if games.isEmpty {
+                Text("Copy a game's folder into Madeira › wine › drive_c with the Files app, then tap Add a game file and choose its .exe.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columns),
+                          alignment: .leading, spacing: 18) {
+                    ForEach(games) { game in
+                        Button { open(game.entry) } label: { NewLookCover(game: game) }
+                            .buttonStyle(LibraryCardButtonStyle())
+                            .padItem("og-" + game.id, cornerRadius: 16, grid: "other") { open(game.entry) }
+                    }
+                }
+                .onAppear { PadHighlight.shared.setGrid("other", ids: ids, columns: columns) }
+                .onChange(of: ids) { _, new in PadHighlight.shared.setGrid("other", ids: new, columns: columns) }
+                .onChange(of: columns) { _, new in PadHighlight.shared.setGrid("other", ids: ids, columns: new) }
+                .onDisappear { PadHighlight.shared.removeGrid("other") }
+            }
+        }
+    }
+}
+
+/// Change a store's icon: Photos, Files, or back to its letter; Cancel first.
+struct NewLookIconSheet: View {
+    let store: NewLookStore
+    let close: () -> Void
+    @ObservedObject private var icons = NewLookStoreIcons.shared
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.45).ignoresSafeArea().onTapGesture(perform: close)
+                .accessibilityLabel(L("Cancel")).accessibilityAddTraits(.isButton)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    NewLookStoreIcon(store: store, size: 44)
+                    Text(String(format: L("%@ icon"), store.name)).font(.title2.bold()).lineLimit(2)
+                }
+                NewLookSheetButton(id: "ic-photos", title: L("Choose from Photos"), symbol: "photo") { close(); icons.photos = true }
+                NewLookSheetButton(id: "ic-files", title: L("Choose from Files"), symbol: "folder") { close(); icons.files = true }
+                if icons.has(store) {
+                    NewLookSheetButton(id: "ic-reset", title: L("Reset icon"), symbol: "arrow.uturn.backward") { icons.reset(store); close() }
+                }
+                NewLookSheetButton(id: "ic-cancel", title: L("Cancel"), symbol: nil, action: close)
+            }
+            .padding(20)
+            .frame(maxWidth: 520)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .padding(12)
+        }
+        .padLayer("icon", start: "ic-cancel", back: close)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+/// The new look's questions over every tab (Remove a download, Change a store's icon) and
+/// the Photos and Files pickers they open.
+struct NewLookOverlays: View {
+    @ObservedObject private var downloads = NewLookDownloads.shared
+    @ObservedObject private var icons = NewLookStoreIcons.shared
+    @State private var picked: PhotosPickerItem?
+    /// The store the picker was opened for (the sheet closes first).
+    @State private var target: NewLookStore?
+    var body: some View {
+        ZStack {
+            Color.clear.frame(width: 0, height: 0).allowsHitTesting(false)
+            if let row = downloads.confirm {
+                NewLookRemoveSheet(row: row) { withAnimation(.easeOut(duration: 0.15)) { downloads.confirm = nil } }
+                    .transition(.opacity)
+            }
+            if let store = icons.editing {
+                NewLookIconSheet(store: store) { target = store; withAnimation(.easeOut(duration: 0.15)) { icons.editing = nil } }
+                    .transition(.opacity)
+            }
+        }
+        .photosPicker(isPresented: $icons.photos, selection: $picked, matching: .images)
+        .onChange(of: picked) { _, item in
+            guard let item, let store = target else { return }
+            picked = nil
+            Task { @MainActor in
+                if let data = try? await item.loadTransferable(type: Data.self) { icons.set(store, data: data) }
+                else { icons.error = L("This image could not be opened.") }
+            }
+        }
+        .fileImporter(isPresented: $icons.files, allowedContentTypes: [.image]) { result in
+            guard let store = target else { return }
+            switch result {
+            case .success(let url): icons.set(store, file: url)
+            case .failure(let error): icons.error = error.localizedDescription
+            }
+        }
+        .alert(L("Store icon"), isPresented: Binding(get: { icons.error != nil }, set: { if !$0 { icons.error = nil } })) {
+            Button(L("OK"), role: .cancel) { icons.error = nil }
+        } message: { Text(icons.error ?? "") }
     }
 }
 

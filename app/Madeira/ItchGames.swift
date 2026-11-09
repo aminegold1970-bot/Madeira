@@ -106,6 +106,7 @@ struct ItchGamesSection: View {
                         }.padding(14)
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                     }.buttonStyle(.plain)
+                        .padItem("itch-find", cornerRadius: 16) { sheets.itchFind = true }
                 }
                 if itch.signedIn && !others.isEmpty {
                     Button {
@@ -120,6 +121,7 @@ struct ItchGamesSection: View {
                         }.contentShape(Rectangle()).frame(minHeight: 44)
                     }.buttonStyle(.plain)
                         .accessibilityValue(showUninstalled ? "Shown" : "Hidden")
+                        .padItem("itch-not-installed", cornerRadius: 12) { showUninstalled.toggle() }
                     if showUninstalled {
                         LibraryCells(items: others, layout: layout, width: width) { item, list, dense in cell(item, list: list, dense: dense) }
                     }

@@ -3021,6 +3021,7 @@ extension View {
     /// `pad`: the card's id for a controller (MenuPad.swift), on the store sidebar's pages.
     @ViewBuilder func libraryCardButtonStyle(grid: Bool, pad: String? = nil) -> some View {
         if let pad, MenuPad.enabled { buttonStyle(MenuPadCardStyle(id: pad, grid: grid)) }
+        else if let pad, PadHighlight.enabled { buttonStyle(PadCardStyle(id: pad, grid: grid)) }
         else if grid { buttonStyle(LibraryCardButtonStyle()) } else { buttonStyle(.plain) }
     }
 }
@@ -3582,6 +3583,8 @@ struct LibraryView: View {
     @State private var lookSearch = ""
     /// Menu on a cover: its options (NewLookOptionsSheet).
     @State private var lookOptions: LibraryEntry?
+    /// The store page open on the Stores tab (nil: the list of stores).
+    @State private var lookStore: NewLookStore?
     @AppStorage(LibraryGridSize.key) private var gridPosition: Double = -1
     @AppStorage("madeiraLibrarySort") private var sort = "played"
     @AppStorage("madeiraLibraryGroup") private var group = "platform"
@@ -7679,10 +7682,6 @@ extension LibraryView {
                 NewLookBackground()
                 Group {
                     switch lookTab {
-                    case .stores:
-                        // The store sections as before, until the Stores redesign (stage 2).
-                        library
-                            .safeAreaInset(edge: top ? .top : .bottom) { Color.clear.frame(height: top ? 74 : 88) }
                     case .settings:
                         VStack(alignment: .leading, spacing: 0) {
                             NewLookTitle(title: L("Settings")).padding(.horizontal, top ? 28 : 20).padding(.top, top ? 84 : 8)
@@ -7698,7 +7697,7 @@ extension LibraryView {
                 VStack(spacing: 10) {
                     if !top { NewLookPadHints(tab: lookTab) }
                     NewLookTabBar(tab: Binding(get: { lookTab }, set: { lookPick($0) }), top: top,
-                                  reselect: { if $0 == .search { lookSearch = "" } })
+                                  reselect: { if $0 == .search { lookSearch = "" }; if $0 == .stores { lookStore = nil } })
                         .frame(maxWidth: top ? 660 : .infinity)
                         .padding(.horizontal, 12)
                         .padding(.top, top ? 14 : 0)
@@ -7713,6 +7712,8 @@ extension LibraryView {
                                         close: { lookOptions = nil })
                         .transition(.opacity)
                 }
+                // Remove a download, and a store's icon (NewLook.swift).
+                NewLookOverlays()
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -7739,7 +7740,7 @@ extension LibraryView {
         selected = entry
     }
 
-    /// Library, Downloads and Search: one scrolling page under the tab bar.
+    /// Library, Stores, Downloads and Search: one scrolling page under the tab bar.
     private func lookScroll(_ geo: GeometryProxy, top: Bool) -> some View {
         let side: CGFloat = top ? 28 : 16
         let width = min(geo.size.width, 1100) - side * 2
@@ -7747,7 +7748,14 @@ extension LibraryView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     switch lookTab {
-                    case .downloads: NewLookDownloadsPage()
+                    case .downloads: NewLookDownloadsPage(stores: { lookPick(.stores) })
+                    case .stores:
+                        if let store = lookStore {
+                            NewLookStorePage(store: store, width: width, back: { lookStore = nil },
+                                             open: { selected = $0 }, add: { browser = true })
+                        } else {
+                            NewLookStoresPage(open: { lookStore = $0 })
+                        }
                     case .search: NewLookSearchPage(text: $lookSearch, open: { selected = $0 })
                     default:
                         NewLookLibraryPage(width: width, enableJIT: enableJIT,

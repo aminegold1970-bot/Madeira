@@ -6,6 +6,10 @@ switch. Stage 1: the tab bar, the Library (every installed game, last played fir
 page (Play is the only filled button, Uninstall at the bottom), the starting screen with the
 Madeira island and step tiles, and one controller highlight for all of it. Wave 8's store
 sidebar is gone; its blue ring (MenuPad) only runs with New look off.
+Stage 2: the Stores tab (every store, signed in or not, and its counts), a store's page (the
+store's own section, so sign-in, downloads and its game sheets work as before) with the pencil
+on its icon (Change icon from Photos or Files, Reset icon), and Pause, Resume, Try again and
+Remove (asks first) on the Downloads tab.
 
 Source checks only (no Swift compiler here); the PC's typecheck and the build compile it.
 """
@@ -117,15 +121,56 @@ check('.onChange(of: model.startingScreen) { _, starting in' in library
       'the starting screen takes the controller until the game shows')
 check("ownsInput: open || (NewLook.enabled && model.startingScreen)" in library, 'closing the Session menu on it keeps it')
 
+# 6b. Stage 2: Stores, a store's page, its icon, and the Downloads tab's buttons.
+steamgames = (app / 'SteamGames.swift').read_text(encoding='utf-8')
+check('case .stores:\n                        if let store = lookStore {' in library and 'NewLookStoresPage(open: { lookStore = $0 })' in library,
+      'the Stores tab: the list of stores, or the store page you opened')
+check('// The store sections as before, until the Stores redesign (stage 2).' not in library, 'the old store sections are gone from the Stores tab')
+check('if $0 == .stores { lookStore = nil }' in library, 'tapping Stores again goes back to the list')
+for store, section in [('steam', 'SteamGamesSection('), ('epic', 'EpicGamesSection('), ('gog', 'GOGGamesSection('),
+                       ('itch', 'ItchGamesSection('), ('ea', 'EAGamesSection(')]:
+    check(f'case .{store}: {section}' in look, f'the {store} page is the store\'s own section')
+check('.padLayer("store", back: back)' in look and '"sp-back"' in look, "B on a store's page goes back to the list")
+check('static var collapsible: Bool { !NewLook.enabled && ' in steamgames, "a store's page never hides its games under a folded title")
+check('else if let pad, PadHighlight.enabled { buttonStyle(PadCardStyle(id: pad, grid: grid)) }' in library
+      and '.padItem(id, cornerRadius: grid ? 16 : 12, press: configuration.trigger)' in menupad,
+      "the highlight reaches a store's game cards (A = a tap)")
+check('else if PadHighlight.enabled { padItem(id, cornerRadius: cornerRadius, press: action) }' in menupad,
+      'and the sign-in cards')
+for f, store in [('SteamGames', 'steam'), ('EpicGames', 'epic'), ('GOGGames', 'gog'), ('ItchGames', 'itch'), ('EAGames', 'ea')]:
+    check(f'.padItem("{store}-not-installed"' in (app / f'{f}.swift').read_text(encoding='utf-8'), f'and {store}\'s Not installed')
+check('store-icon-\\(store.rawValue).png' in look and 'kCGImageSourceThumbnailMaxPixelSize: 1024' in look
+      and 'width: 256, height: 256' in look, "a store's own icon: the middle square of any picture, 256 x 256, in madeira-art")
+check('"ic-photos"' in look and '"ic-files"' in look and '"ic-reset"' in look and '.padLayer("icon", start: "ic-cancel"' in look
+      and '.photosPicker(isPresented: $icons.photos' in look and '.fileImporter(isPresented: $icons.files' in look,
+      'the pencil: Photos, Files, Reset icon; Cancel first')
+check('if icons.has(store) {' in look, 'Reset icon only when the store has its own icon')
+dl = look[look.index('// MARK: - Downloads'):look.index('// MARK: - Stores')]
+for store, pause, resume, remove in [
+        ('steam', 'SteamOwnedLibrary.shared.pause(id)', 'SteamOwnedLibrary.shared.install(id)',
+         'SteamOwnedLibrary.shared.cancelInstall(id, installed: SteamGamesModel.shared.games.contains { $0.id == id })'),
+        ('epic', 'EpicLibrary.shared.pause(row.key)', 'EpicLibrary.shared.install(row.key)', 'EpicLibrary.shared.cancel(row.key)'),
+        ('gog', 'GOGLibrary.shared.pause(row.key)', 'GOGLibrary.shared.install(row.key)', 'GOGLibrary.shared.cancel(row.key)'),
+        ('itch', 'ItchLibrary.shared.pause(id)', 'ItchLibrary.shared.install(id)', 'ItchLibrary.shared.cancel(id)'),
+        ('ea', 'EALibrary.shared.pause(row.key)', 'EALibrary.shared.install(row.key)', 'EALibrary.shared.cancel(row.key)')]:
+    check(pause in dl and resume in dl and remove in dl, f'Downloads: Pause, Resume and Remove call {store}\'s own')
+check('L("Try again")' in dl and 'L("Resume")' in dl and 'L("Pause")' in dl, 'Downloads: Try again after a failure, Resume when paused, else Pause')
+check('.padLayer("remove", start: "rm-keep", back: close)' in dl and 'downloads.confirm = row' in dl,
+      'Remove asks first and starts on Keep downloading')
+check('NewLookOverlays()' in library, 'the questions sit over every tab')
+
 # 7. Words in all six languages.
 langs = ['de', 'es', 'ko', 'pt-BR', 'ru', 'zh-Hans']
 words = ['New look', 'Library', 'Stores', 'Downloads', 'Settings', 'Search', 'Stop', 'Get ready', 'First-time setup',
-         'Start Steam', 'Starting %@', 'Open %@', 'Waiting for its window…', 'While playing', 'Uninstall %@', 'Go to Stores']
+         'Start Steam', 'Starting %@', 'Open %@', 'Waiting for its window…', 'While playing', 'Uninstall %@', 'Go to Stores',
+         '%@ of %@ signed in', '%@ installed · %@ in your library', 'Sign in to see your games', 'Change icon', 'Reset icon',
+         'Choose from Photos', 'Choose from Files', 'Remove %@ from Downloads?', 'Keep downloading', 'Pause', 'Resume', 'Try again']
 missing = [w for w in words if not all(catalog.get(w, {}).get('localizations', {}).get(l, {}).get('stringUnit', {}).get('value') for l in langs)]
 check(not missing, 'the new look\'s words are translated' + (f' (missing: {missing})' if missing else ''))
 
 # 8. Markers.
 check('[pad-highlight] on' in pad and '[pad-highlight] layer \\(name) opened' in pad, 'log lines (markers)')
+check('[new-look] downloads: remove' in look and '[new-look] store icon: ' in look, 'log lines for Remove and a store icon (markers)')
 
 print('check-new-look: ' + ('FAIL' if failures else 'PASS'))
 sys.exit(1 if failures else 0)

@@ -275,7 +275,10 @@ struct MenuPadFocusable: ViewModifier {
 extension View {
     /// A controller-reachable item (MenuPad): `id` is unique on the page.
     @ViewBuilder func menuPad(_ id: String, cornerRadius: CGFloat = 14, action: @escaping () -> Void) -> some View {
-        if MenuPad.enabled { modifier(MenuPadFocusable(id: id, cornerRadius: cornerRadius, action: action)) } else { self }
+        if MenuPad.enabled { modifier(MenuPadFocusable(id: id, cornerRadius: cornerRadius, action: action)) }
+        // (new-look) The same item for the new highlight (a store's sign-in card).
+        else if PadHighlight.enabled { padItem(id, cornerRadius: cornerRadius, press: action) }
+        else { self }
     }
 
     /// A Form the system's focus must not walk while a controller is connected
@@ -309,6 +312,19 @@ struct MenuPadSheet: ViewModifier {
                 if command == "back" { dismiss() }
                 else if command == "accept", let accept { accept() }
             }
+    }
+}
+
+/// (new-look) A store's game card for the new highlight: A presses it, as a tap does.
+struct PadCardStyle: PrimitiveButtonStyle {
+    let id: String
+    let grid: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        Group {
+            if grid { Button(action: configuration.trigger) { configuration.label }.buttonStyle(LibraryCardButtonStyle()) }
+            else { Button(action: configuration.trigger) { configuration.label }.buttonStyle(.plain) }
+        }
+        .padItem(id, cornerRadius: grid ? 16 : 12, press: configuration.trigger)
     }
 }
 

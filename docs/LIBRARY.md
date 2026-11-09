@@ -48,9 +48,18 @@ Removing an entry never removes the game's files or saves.
   is off** to enable it). A cover opens the game's page; there **Play** is the only
   filled button, the quick switches (FPS limit, performance overlay, touch
   controls) and each group of pages follow, then **Get Help**, and **Uninstall**
-  is last. **Stores** is the store sections below, **Downloads** lists every
-  store's downloads (the tab shows the overall % while one runs, **!** when one
-  failed), and **Settings** is the list of pages. The starting screen shows the
+  is last. **Stores** lists every store with whether you are signed in and how
+  many of its games are installed; a store's page is that store's own section
+  below (sign-in, downloading and installed games, Not installed, and each game's
+  download sheet), and the pencil on its icon changes the icon (**Choose from
+  Photos**, **Choose from Files**: the middle square of the picture, kept in
+  Documents/madeira-art/store-icon-<store>.png; **Reset icon** brings the letter
+  back). **Other games** is the games you added and **Add a game file**.
+  **Downloads** lists every store's downloads with **Pause**, **Resume** (**Try
+  again** after a failure) and **Remove**, which asks first (a first install also
+  loses the files downloaded so far; an update or a repair only stops). The tab
+  shows the overall % while one runs and **!** when one failed. **Settings** is the
+  list of pages. The starting screen shows the
   island, **Starting <game>** with the elapsed time, a tile per step (Get ready,
   First-time setup when the game has one-time installs, Start Steam and Open
   <game> for a Madeira Dock start) and **Stop**; a start that stopped says why with
@@ -65,8 +74,13 @@ Removing an entry never removes the game's files or saves.
   opens a cover's options (Play, Game page, Cancel). A sheet keeps the highlight
   inside it and starts on its safe choice; closing it puts the highlight back.
   On the starting screen B moves the highlight to **Stop** and only A on Stop stops.
+  The highlight reaches a store's page too (its game cards, sign-in card and Not
+  installed); on a store game's sheet A is its Install, Resume, Pause or Open and B
+  closes it.
   `env.MADEIRA_NEW_LOOK_PAD = 0` turns the highlight off. The log notes
-  `[pad-highlight] on` and `[pad-highlight] layer <name> opened`.
+  `[pad-highlight] on` and `[pad-highlight] layer <name> opened`, and
+  `[new-look] downloads: pause|resume|remove <store>:<id>` and
+  `[new-look] store icon: <store> changed|reset`.
 - With New look off, the store pages and Game details keep the blue controller ring
   (`MenuPad.swift`): the D-pad moves it, **A** opens, **B** goes back, on a store
   game's sheet A is its Install, Resume, Pause or Open and B closes it.

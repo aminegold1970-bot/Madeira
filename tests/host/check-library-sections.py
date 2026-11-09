@@ -89,8 +89,8 @@ require('if steam.refreshing { ProgressView().accessibilityLabel("Refreshing Ste
 require('@AppStorage("madeiraLibraryHideInstalled") private var hideInstalled = false' in section and
         '@AppStorage("madeiraSteamShowUninstalled") private var showUninstalled = true' in section,
         'Steam: remembered states (installed shown, Not installed open by default)')
-require('static var collapsible: Bool { MadeiraConfig.flag("MADEIRA_LIBRARY_COLLAPSE") }' in section,
-        'MADEIRA_LIBRARY_COLLAPSE (on by default) makes the titles collapsible')
+require('static var collapsible: Bool { !NewLook.enabled && MadeiraConfig.flag("MADEIRA_LIBRARY_COLLAPSE") }' in section,
+        'MADEIRA_LIBRARY_COLLAPSE (on by default) makes the titles collapsible (New look off; a new-look store page always shows its games)')
 order = [body.index('LibrarySectionHeader(title: "Steam"'), body.index('SteamSignInCard { showSignIn = true }'),
          body.index('if hideInstalled && collapsible {'),
          body.index('LibraryCells(items: groups.downloading + installed, layout: layout, width: width)'),

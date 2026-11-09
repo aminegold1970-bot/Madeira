@@ -472,7 +472,8 @@ struct SteamGamesSection: View {
     @State private var showWorkshop = false
 
     /// MADEIRA_LIBRARY_COLLAPSE=0: the section titles do not collapse.
-    static var collapsible: Bool { MadeiraConfig.flag("MADEIRA_LIBRARY_COLLAPSE") }
+    /// (new-look) Never in the new look: a store's page always shows its games.
+    static var collapsible: Bool { !NewLook.enabled && MadeiraConfig.flag("MADEIRA_LIBRARY_COLLAPSE") }
     private var libraryEnabled: Bool { SteamOwnedLibrary.enabled }
 
     /// Whether the library shows this section, and with it the sectioned
@@ -552,6 +553,7 @@ struct SteamGamesSection: View {
                                 Label("Workshop", systemImage: "square.stack.3d.up").font(.subheadline)
                             }
                             .accessibilityLabel("Steam Workshop")
+                            .padItem("steam-workshop", cornerRadius: 12) { showWorkshop = true }
                         }
                     }
                     // Signed out: the account's games need a sign-in; say so here rather
@@ -597,6 +599,7 @@ struct SteamGamesSection: View {
                             }.contentShape(Rectangle()).frame(minHeight: 44)
                         }.buttonStyle(.plain)
                             .accessibilityValue(showUninstalled ? "Shown" : "Hidden")
+                            .padItem("steam-not-installed", cornerRadius: 12) { showUninstalled.toggle() }
                         if showUninstalled {
                             LibraryCells(items: groups.notInstalled, layout: layout, width: width) { item, list, dense in
                                 cell(item, list: list, dense: dense)
