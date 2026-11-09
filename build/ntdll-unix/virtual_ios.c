@@ -147,8 +147,14 @@ WINE_DECLARE_DEBUG_CHANNEL(virtual_ranges);
 /* 512: desktop mode holds the session's full aarch64 image set PLUS every
  * pseudo-process child's x64/EC set in one table. 64 overflowed at exactly
  * the 65th image (Thumper under desktop, 2026-07-06): concrt140 copied but
- * never registered → raw-VA DllMain call → unfixable exec-fault loop. */
-#define IOS_JIT_MAX_MAPPINGS 512
+ * never registered → raw-VA DllMain call → unfixable exec-fault loop.
+ * 2048: StarCraft via Battle.net peaked near 700 live images (device log
+ * 46ebf8e1, Wave 38: "mapping table FULL (512 slots)" 218 times over 191
+ * distinct images) -- COMCTL32/SETUPAPI/POWRPROF/uxtheme were copied into the
+ * pool but never registered, then exec-faulted at their PE VAs. Lookups scan
+ * only up to ios_jit_mapping_count (the highest slot ever used), so the larger
+ * table costs BSS, not lookup time. */
+#define IOS_JIT_MAX_MAPPINGS 2048
 #define IOS_JIT_MAX_CODE_RANGES 96
 struct ios_jit_mapping {
     void *pe_base;      /* Original PE image base address (unix mapping) */
@@ -188,7 +194,7 @@ struct ios_jit_mapping {
     unsigned char  is_fex;          /* copy of FEX's ARM64EC module (xtajit64.dll) */
 };
 static struct ios_jit_mapping ios_jit_mappings[IOS_JIT_MAX_MAPPINGS];
-static int ios_jit_mapping_count = 0;
+static int ios_jit_mapping_count = 0;   /* high-water slot index + 1: every scan stops here */
 
 /* JIT pool head bump allocator. Owned by mprotect_exec's PE-image copy path
  * (was a function-local static there); file-scope so the S1 per-child
@@ -4575,6 +4581,32 @@ static unsigned char ios_image_is_fex( const void *pe_base, size_t size )
     return !strcasecmp( name, "libarm64ecfex.dll" ) || !strcasecmp( name, "xtajit64.dll" );
 }
 
+/* [jit-map] 1 when ios_jit_add_mapping would find a slot for an image at
+ * [pe_base, pe_base+size): the table is not at its high-water limit, or a
+ * tombstone exists, or an overlapping (stale) entry would be purged to make
+ * one. Asked BEFORE the pool copy is made, so a full table fails the image load
+ * cleanly with no copy to throw away (before: the copy was made, the mapping
+ * was refused, and the module's PE VA exec-faulted; the loader's retries each
+ * copied the image into the pool again). Logs the same FULL line as the
+ * defensive check inside ios_jit_add_mapping. */
+static int ios_jit_mapping_has_room(void *pe_base, size_t size)
+{
+    int i;
+    uintptr_t nb = (uintptr_t)pe_base;
+
+    if (ios_jit_mapping_count < IOS_JIT_MAX_MAPPINGS) return 1;
+    for (i = 0; i < ios_jit_mapping_count; i++)
+    {
+        uintptr_t eb = (uintptr_t)ios_jit_mappings[i].pe_base;
+        if (!eb) return 1;                                  /* tombstone: reusable */
+        if (eb < nb + size && nb < eb + ios_jit_mappings[i].size) return 1;  /* purged on add */
+    }
+    dprintf(2, "[jit-pool] mapping table FULL (%d slots) — image pe_base=%p+0x%lx: no pool copy made, "
+            "the load fails with STATUS_NO_MEMORY — bump IOS_JIT_MAX_MAPPINGS!\n",
+            IOS_JIT_MAX_MAPPINGS, pe_base, (unsigned long)size);
+    return 0;
+}
+
 void ios_jit_add_mapping(void *pe_base, void *jit_base, size_t size)
 {
     ios_alias_cb_t own_cb;
@@ -4660,6 +4692,18 @@ void ios_jit_add_mapping(void *pe_base, void *jit_base, size_t size)
         __sync_synchronize();
         ios_jit_mappings[slot].pe_base = pe_base;
         if (slot == ios_jit_mapping_count) ios_jit_mapping_count++;
+        {
+            /* [jit-map] high-water: once per new 128-entry step of LIVE entries */
+            static int hw_step;
+            int live = 0, k;
+            for (k = 0; k < ios_jit_mapping_count; k++)
+                if (ios_jit_mappings[k].pe_base) live++;
+            if (live / 128 > hw_step)
+            {
+                hw_step = live / 128;
+                dprintf(2, "[jit-map] high-water %d/%d\n", live, IOS_JIT_MAX_MAPPINGS);
+            }
+        }
     }
 
     /* If xtajit64 has already registered its alias-mapping push callback
@@ -20718,6 +20762,17 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
             if (!ios_image_view_readable( image_base, image_size ))
             {
                 ios_stale_image_log( "mprotect_exec", image_base, image_size );
+                mprotect( base, size, PROT_READ );
+                errno = ENOMEM;
+                return -1;
+            }
+
+            /* [jit-map] a full mapping table fails the load BEFORE any pool range is taken: a copy
+             * the table cannot register is unusable (its PE VA exec-faults), and the retries each
+             * made another one. Same early-out shape as the stale-image probe above. */
+            if (!ios_jit_mapping_has_room( image_base, image_size ))
+            {
+                ios_jit_copy_refused = 1;   /* map_image_into_view fails the load */
                 mprotect( base, size, PROT_READ );
                 errno = ENOMEM;
                 return -1;
