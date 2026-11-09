@@ -7891,9 +7891,11 @@ extension LibraryDetail {
                         .padding(.top, top ? 84 : 64)
                         .padding(.bottom, top ? 48 : 150)
                         .frame(maxWidth: 1180).frame(maxWidth: .infinity)
+                        // The page's very top: the highlight on Play scrolls up to it, cover and all.
+                        .overlay(alignment: .top) { Color.clear.frame(height: 1).id("pad-top") }
                     }
                     .scrollIndicators(.hidden)
-                    .padScrollFollow(reader)
+                    .padScrollFollow(reader, toTop: ["gp-play"])
                 }
                 // Back, and the tab bar when the page came from the new library.
                 ZStack(alignment: .topLeading) {

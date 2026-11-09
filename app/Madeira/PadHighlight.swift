@@ -75,6 +75,9 @@ import Combine
     var rootBack: (() -> Void)?
     /// The highlight's last place on each root page (a tab), for coming back to it.
     private var remembered: [String: String] = [:]
+    /// The item a closed layer hands the highlight back to while that item is not laid out again
+    /// yet (a game page coming back from Display): it keeps the highlight when it is.
+    private var pending: String?
     var page = "library"
     private var started = false
     private var bag: AnyCancellable?
@@ -94,9 +97,10 @@ import Combine
 
     func register(_ id: String, _ item: Item) {
         items[id] = item
+        if id == pending { pending = nil; if focus == id, shown { scrollRequest.send(id) }; return }
         // A layer that just opened rings its start item as soon as it is laid out.
-        if shown, focus == nil || items[focus ?? ""]?.layer != top.name, item.layer == top.name,
-           top.start == nil || top.start == id {
+        if pending == nil, shown, focus == nil || items[focus ?? ""]?.layer != top.name, item.layer == top.name,
+           top.start == id || (top.start == nil && !settling) {
             move(to: id, scroll: false)
         }
     }
@@ -109,6 +113,9 @@ import Combine
         layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: focus, accept: accept))
         layerName = name
         if shown { move(to: start.flatMap { items[$0] != nil ? $0 : nil } ?? first(in: name), scroll: false) }
+        // No start item: once the layer is laid out, its top-left row (items register in no set
+        // order: a game's Controls page started on its last row, Control size).
+        if start == nil { settleSoon(layer: name, page: nil) }
         LogStore.shared.log("[pad-highlight] layer \(name) opened")
     }
     func update(_ name: String, back: (() -> Void)?, play: (() -> Void)?) {
@@ -125,17 +132,46 @@ import Combine
         layerName = top.name
         LogStore.shared.log("[pad-highlight] layer \(name) closed")
         guard wasTop else { return }
+        // The page under it may not be laid out again yet (Cameron, Nov 9: back from Display the
+        // controller did nothing until a touch): its item takes the highlight when it is.
+        if let back, items[back] == nil { move(to: back, scroll: false); pending = back; return }
         move(to: back.flatMap { items[$0]?.layer == top.name ? $0 : nil } ?? first(in: top.name), scroll: true)
     }
 
     /// A tab became the root page: the highlight goes to its remembered item, else its first.
     func enterPage(_ name: String) {
-        if let focus, items[focus]?.layer == PadLayer.root { remembered[page] = focus }
+        // A tab-bar button is never remembered: coming back to a page starts on the page
+        // (Cameron, Nov 9: back from Search the highlight sat on the Search button, down did nothing).
+        if let focus, items[focus]?.layer == PadLayer.root, !focus.hasPrefix("tab-") { remembered[page] = focus }
         page = name
         guard layers.count == 1 else { return }
         let kept = remembered[name].flatMap { items[$0] != nil ? $0 : nil }
         move(to: kept, scroll: true)
-        // The new page's items lay out after this; the first one takes the highlight then.
+        guard kept == nil else { return }
+        // The new page's items lay out after this: once they have, its remembered item, else its
+        // top-left item on screen, takes the highlight.
+        settleSoon(layer: PadLayer.root, page: name)
+    }
+    private var settling = false
+    /// Controller presses so far: a press while a page settles keeps where it put the highlight.
+    private var presses = 0
+    private func settleSoon(layer: String, page: String?) {
+        settling = true
+        let at = presses
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.settle(layer: layer, page: page, at: at) }
+    }
+    private func settle(layer: String, page: String?, at: Int) {
+        settling = false
+        guard top.name == layer, page == nil || self.page == page, presses == at else { return }
+        let height = UIScreen.main.bounds.height
+        let id = page.flatMap { remembered[$0] }.flatMap { items[$0] != nil ? $0 : nil }
+            ?? items.filter { $0.value.layer == layer && !$0.key.hasPrefix("tab-") && $0.value.frame.width > 0
+                              && $0.value.frame.minY >= 0 && $0.value.frame.minY < height }
+                .min { a, b in
+                    abs(a.value.frame.minY - b.value.frame.minY) > 8 ? a.value.frame.minY < b.value.frame.minY : a.value.frame.minX < b.value.frame.minX
+                }?.key
+            ?? first(in: layer)
+        if let id { move(to: id, scroll: true) }
     }
 
     // MARK: Showing and moving
@@ -152,6 +188,7 @@ import Combine
         withAnimation(Self.animation) { shown = false }
     }
     func move(to id: String?, scroll: Bool = true) {
+        pending = nil
         guard id != focus else { return }
         var instant = Transaction(); instant.disablesAnimations = true
         withTransaction(instant) { focus = id }
@@ -249,6 +286,7 @@ import Combine
     // MARK: Commands
 
     func handle(_ command: String) {
+        presses += 1
         // In a session only the starting screen is Madeira's, and never under the Session menu
         // (its own A and B; an A there must not press Stop behind it).
         let model = LibraryModel.shared
@@ -340,6 +378,9 @@ final class PadTouchWatch: UIGestureRecognizer {
     }
 }
 
+/// A PadItem's last frame on screen.
+final class PadLastFrame { var frame: CGRect = .zero }
+
 /// An item the highlight can reach: its ring, its place on screen, and what A, X and Menu do.
 struct PadItem: ViewModifier {
     let id: String
@@ -351,6 +392,9 @@ struct PadItem: ViewModifier {
     var capsule = false
     let press: () -> Void
     @Environment(\.padLayer) private var layer
+    /// Its last place: a page that comes back (a pushed page closed) is not measured again
+    /// when nothing moved, so it registers again from here. (A box: keeping it redraws nothing while scrolling.)
+    @State private var last = PadLastFrame()
     @ObservedObject private var pad = PadHighlight.shared
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
@@ -371,7 +415,13 @@ struct PadItem: ViewModifier {
             }
             .zIndex(on ? 1 : 0)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                last.frame = frame
                 PadHighlight.shared.register(id, .init(frame: frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid))
+            }
+            .onAppear {
+                if last.frame != .zero {
+                    PadHighlight.shared.register(id, .init(frame: last.frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid))
+                }
             }
             .onDisappear { PadHighlight.shared.unregister(id) }
             .id(id)
@@ -404,9 +454,15 @@ struct PadLayerModifier: ViewModifier {
 /// Keeps the highlighted item on screen in a scroll view.
 struct PadScrollFollow: ViewModifier {
     let reader: ScrollViewProxy
+    /// Items that scroll the page all the way up, to the view with this id (a game page's Play:
+    /// its cover above it shows too).
+    var toTop: Set<String> = []
+    var topID = "pad-top"
     func body(content: Content) -> some View {
         content.onReceive(PadHighlight.shared.scrollRequest) { id in
-            withAnimation(PadHighlight.animation) { reader.scrollTo(id, anchor: .center) }
+            withAnimation(PadHighlight.animation) {
+                if toTop.contains(id) { reader.scrollTo(topID, anchor: .top) } else { reader.scrollTo(id, anchor: .center) }
+            }
         }
     }
 }
@@ -427,7 +483,7 @@ extension View {
         if PadHighlight.enabled { modifier(PadLayerModifier(name: name, start: start, back: back, play: play, accept: accept)) } else { self }
     }
     /// Scrolls to the highlighted item (inside a ScrollViewReader).
-    @ViewBuilder func padScrollFollow(_ reader: ScrollViewProxy) -> some View {
-        if PadHighlight.enabled { modifier(PadScrollFollow(reader: reader)) } else { self }
+    @ViewBuilder func padScrollFollow(_ reader: ScrollViewProxy, toTop: Set<String> = []) -> some View {
+        if PadHighlight.enabled { modifier(PadScrollFollow(reader: reader, toTop: toTop)) } else { self }
     }
 }

@@ -23,15 +23,18 @@ enum NewLook {
     static var enabled: Bool { allowed && (UserDefaults.standard.object(forKey: key) as? Bool ?? true) }
     /// A game whose page opens to start it at once (X on a cover): LibraryDetail reads and clears it.
     @MainActor static var autoPlay: UUID?
-    /// The Library's cover size: 0 small, 1 medium (the first), 2 large.
-    static let coverSizeKey = "madeiraNewLookCoverSize"
-    /// The narrowest a cover may be at that size; the grid fits as many as it can.
-    static func coverWidth(_ size: Int, wide: Bool) -> CGFloat {
-        switch size {
-        case 0: return wide ? 104 : 84
-        case 2: return wide ? 190 : 150
-        default: return wide ? 132 : 104
-        }
+    /// The Library's cover width in points on a phone (a pinch sets any width between; Settings
+    /// › Appearance › Cover size picks Small, Medium or Large). Wide screens use it × 1.27.
+    static let coverWidthKey = "madeiraNewLookCoverWidth"
+    static let coverWidths: [Double] = [84, 104, 150]
+    static let coverRange: ClosedRange<Double> = 64...230
+    /// The narrowest a cover may be; the grid fits as many as it can.
+    static func coverWidth(_ stored: Double, wide: Bool) -> CGFloat {
+        CGFloat(min(coverRange.upperBound, max(coverRange.lowerBound, stored)) * (wide ? 1.27 : 1))
+    }
+    /// The Small / Medium / Large nearest a width (Settings).
+    static func coverStep(_ stored: Double) -> Int {
+        coverWidths.indices.min { abs(coverWidths[$0] - stored) < abs(coverWidths[$1] - stored) } ?? 1
     }
 }
 
@@ -1042,8 +1045,13 @@ struct NewLookLibraryPage: View {
     @ObservedObject private var itch = ItchLibrary.shared
     @ObservedObject private var ea = EALibrary.shared
     @AppStorage("madeiraNewLookStore") private var store = ""
-    /// Cover size: 0 small, 1 medium, 2 large (a pinch on the covers, or Settings › Appearance).
-    @AppStorage(NewLook.coverSizeKey) private var coverSize = 1
+    /// Cover width (a pinch on the covers, or Settings › Appearance › Cover size).
+    @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
+    @AppStorage(GridZoomHapticPlayer.key) private var zoomHaptics = true
+    /// The pinch in progress: the grid follows the fingers live.
+    @State private var pinch: CGFloat?
+    /// When a pinch ended: lifting the fingers must not open the cover under them.
+    @State private var pinchEnded = Date.distantPast
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -1136,7 +1144,8 @@ struct NewLookLibraryPage: View {
     }
 
     private func grid(_ games: [LibraryReadyGame]) -> some View {
-        let minimum = NewLook.coverWidth(coverSize, wide: width >= 600)
+        let wide = width >= 600
+        let minimum = NewLook.coverWidth(coverWidth * Double(pinch ?? 1), wide: wide)
         let spacing: CGFloat = 12
         let columns = max(2, Int((width + spacing) / (minimum + spacing)))
         let ids = games.map(\.padID)
@@ -1144,7 +1153,7 @@ struct NewLookLibraryPage: View {
                          alignment: .leading, spacing: 18) {
             // Identified by the highlight's own ids, so scrolling to a cover not drawn yet works.
             ForEach(games, id: \.padID) { game in
-                Button { open(game.entry) } label: { NewLookCover(game: game) }
+                Button { if pinch == nil, Date().timeIntervalSince(pinchEnded) > 0.4 { open(game.entry) } } label: { NewLookCover(game: game) }
                     .buttonStyle(LibraryCardButtonStyle())
                     .contextMenu {
                         Button { play(game.entry) } label: { Label("Play", systemImage: "play.fill") }
@@ -1158,14 +1167,19 @@ struct NewLookLibraryPage: View {
         .onChange(of: ids) { _, new in PadHighlight.shared.setGrid("library", ids: new, columns: columns) }
         .onChange(of: columns) { _, new in PadHighlight.shared.setGrid("library", ids: ids, columns: new) }
         .onDisappear { PadHighlight.shared.removeGrid("library") }
-        // Pinch: bigger or smaller covers (Cameron, Nov 9).
-        .simultaneousGesture(MagnifyGesture().onEnded { value in
-            let next = value.magnification > 1.15 ? min(2, coverSize + 1) : value.magnification < 0.87 ? max(0, coverSize - 1) : coverSize
-            if next != coverSize {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { coverSize = next }
-                LogStore.shared.log("[new-look] cover size \(next)")
-            }
-        })
+        // Pinch: the covers grow or shrink with the fingers, a column at a time, with a click as
+        // each one goes (Cameron, Nov 9: steps, too far to pinch, and a cover opened every time).
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: columns)
+        .sensoryFeedback(.selection, trigger: columns) { _, _ in pinch != nil && zoomHaptics }
+        .simultaneousGesture(MagnifyGesture(minimumScaleDelta: 0.02)
+            .onChanged { value in pinch = value.magnification }
+            .onEnded { value in
+                let stored = min(NewLook.coverRange.upperBound, max(NewLook.coverRange.lowerBound, coverWidth * Double(value.magnification)))
+                pinch = nil
+                pinchEnded = Date()
+                coverWidth = stored
+                LogStore.shared.log("[new-look] cover size \(Int(stored)) (\(columns) across)")
+            })
     }
 }
 

@@ -206,13 +206,21 @@ check('if NewLook.enabled { path.append(page); return }' in library and 'else { 
 check('let loading = all.isEmpty && MadeiraDock.enabled && !steamGames.scanned' in look and '.onAppear { Self.load() }' in look
       and 'SteamGamesModel.shared.refresh()' in look and 'if !self.scanned { self.scanned = true }' in steamgames,
       'first open: Loading your games, never "Nothing installed yet" before the stores are read')
-check('NewLook.coverWidth(coverSize, wide: width >= 600)' in look and 'MagnifyGesture()' in look
-      and '[new-look] cover size' in look and 'Picker("Cover size", selection: $coverSize)' in pages,
-      'cover size: pinch, or Settings › Appearance › Cover size')
+check('NewLook.coverWidth(coverWidth * Double(pinch ?? 1), wide: wide)' in look and '.onChanged { value in pinch = value.magnification }' in look
+      and '[new-look] cover size' in look and 'Picker("Cover size", selection: Binding(get: { NewLook.coverStep(coverWidth) }' in pages,
+      'cover size: a live pinch, or Settings › Appearance › Cover size')
+check('if pinch == nil, Date().timeIntervalSince(pinchEnded) > 0.4 { open(game.entry) }' in look, 'a pinch never opens the cover under it')
 check('func detail(_ row: Row) -> String?' in look and 'L("about %@ left")' in look and 'downloads.detail(row)' in look,
       'Downloads: "1.2 GB of 13 GB · about 5 min left"')
 check('Capsule().strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)' in pad and look.count('capsule: true') == 2,
       'the tab bar highlight is the tab\'s own capsule')
+check('if let back, items[back] == nil { move(to: back, scroll: false); pending = back; return }' in pad
+      and 'if id == pending { pending = nil;' in pad and 'register(id, .init(frame: last.frame,' in pad,
+      'back from a game\'s page: the highlight returns to its row at once (no touch needed)')
+check('.padScrollFollow(reader, toTop: ["gp-play"])' in library and '.id("pad-top")' in library,
+      'the highlight on Play scrolls the game page all the way up')
+check('!focus.hasPrefix("tab-") { remembered[page] = focus }' in pad and 'private func settle(layer: String, page: String?, at: Int)' in pad,
+      'back from Search (or any tab change): the highlight starts on the page, never stuck on a tab button')
 
 # 7. Words in all six languages.
 langs = ['de', 'es', 'ko', 'pt-BR', 'ru', 'zh-Hans']

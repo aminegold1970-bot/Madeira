@@ -47,8 +47,9 @@ Removing an entry never removes the game's files or saves.
   per store, and the JIT pill (**Ready** and the free space when JIT is on, **JIT
   is off** to enable it). Until Steam's install records are read the first time,
   an empty Library shows **Loading your games…**, not "Nothing installed yet".
-  A pinch on the covers, or Settings › Appearance › **Cover size** (Small, Medium,
-  Large), changes how big they are. A cover opens the game's page; there **Play** is the only
+  A pinch on the covers changes how big they are as the fingers move (a click as
+  each column goes; lifting the fingers never opens a game), and Settings ›
+  Appearance › **Cover size** picks Small, Medium or Large. A cover opens the game's page; there **Play** is the only
   filled button, the quick switches (FPS limit, performance overlay, touch
   controls) and each group of pages follow, then **Get Help**, and **Uninstall**
   is last. Its pages slide in and out (with New look off they open at once). **Stores** lists every store with whether you are signed in and how
@@ -92,7 +93,7 @@ Removing an entry never removes the game's files or saves.
   slider to its next value, or opens the row. **Ready** in the JIT pill is not an
   item (only **JIT is off** is). In the Library the page scrolls with the highlight
   down the covers. The highlight on a tab is that tab's own capsule.
-  The log notes `[new-look] cover size <0-2>` after a pinch.
+  The log notes `[new-look] cover size <width> (<n> across)` after a pinch.
   `env.MADEIRA_NEW_LOOK_PAD = 0` turns the highlight off. The log notes
   `[pad-highlight] on` and `[pad-highlight] layer <name> opened`, and
   `[new-look] downloads: pause|resume|remove <store>:<id>` and
