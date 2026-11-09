@@ -23,6 +23,16 @@ enum NewLook {
     static var enabled: Bool { allowed && (UserDefaults.standard.object(forKey: key) as? Bool ?? true) }
     /// A game whose page opens to start it at once (X on a cover): LibraryDetail reads and clears it.
     @MainActor static var autoPlay: UUID?
+    /// The Library's cover size: 0 small, 1 medium (the first), 2 large.
+    static let coverSizeKey = "madeiraNewLookCoverSize"
+    /// The narrowest a cover may be at that size; the grid fits as many as it can.
+    static func coverWidth(_ size: Int, wide: Bool) -> CGFloat {
+        switch size {
+        case 0: return wide ? 104 : 84
+        case 2: return wide ? 190 : 150
+        default: return wide ? 132 : 104
+        }
+    }
 }
 
 // MARK: - Colors
@@ -185,7 +195,7 @@ struct NewLookTabBar: View {
             .newLookGlass(top ? 28 : 33)
             .accessibilityLabel(NewLookTab.search.title)
             .accessibilityAddTraits(tab == .search ? .isSelected : [])
-            .padItem("tab-search", cornerRadius: 28) { pick(.search) }
+            .padItem("tab-search", cornerRadius: 28, capsule: true) { pick(.search) }
         }
     }
     private func pick(_ item: NewLookTab) {
@@ -234,7 +244,7 @@ struct NewLookTabBar: View {
         .accessibilityLabel(item.title)
         .accessibilityValue(item == .downloads ? (downloads.badge ?? "") : "")
         .accessibilityAddTraits(on ? .isSelected : [])
-        .padItem("tab-\(item.rawValue)", cornerRadius: 28) { pick(item) }
+        .padItem("tab-\(item.rawValue)", cornerRadius: 28, capsule: true) { pick(item) }
     }
 }
 
@@ -288,6 +298,9 @@ struct NewLookHints: View {
     /// The download whose Remove asks first (NewLookOverlays).
     @Published var confirm: Row?
     private var timer: Timer?
+    /// Bytes a second for each running download, smoothed (for "about 5 min left").
+    @Published private(set) var rates: [String: Double] = [:]
+    private var samples: [String: (at: Date, done: UInt64)] = [:]
 
     private init() {
         refresh()
@@ -351,6 +364,38 @@ struct NewLookHints: View {
         let ids = list.map(\.id) + list.map(\.state)
         if ids != rows.map(\.id) + rows.map(\.state) || list.map(\.done) != rows.map(\.done) { rows = list }
         if badge != self.badge { self.badge = badge }
+        // Speed: how far each running download got since the last look.
+        let now = Date()
+        var rates: [String: Double] = [:]
+        for row in list where row.active {
+            if let last = samples[row.id], row.done >= last.done, now.timeIntervalSince(last.at) >= 0.9 {
+                let speed = Double(row.done - last.done) / now.timeIntervalSince(last.at)
+                rates[row.id] = self.rates[row.id].map { $0 * 0.7 + speed * 0.3 } ?? speed
+                samples[row.id] = (now, row.done)
+            } else {
+                if samples[row.id] == nil || row.done < samples[row.id]!.done { samples[row.id] = (now, row.done) }
+                if let kept = self.rates[row.id] { rates[row.id] = kept }
+            }
+        }
+        samples = samples.filter { id, _ in list.contains { $0.id == id && $0.active } }
+        if rates != self.rates { self.rates = rates }
+    }
+
+    /// "1.2 GB of 13 GB · about 5 min left" (the time once the speed is known).
+    func detail(_ row: Row) -> String? {
+        guard row.total > 0, !row.failed else { return nil }
+        let done = ByteCountFormatter.string(fromByteCount: Int64(min(row.done, row.total)), countStyle: .file)
+        let total = ByteCountFormatter.string(fromByteCount: Int64(row.total), countStyle: .file)
+        var text = String(format: L("%@ of %@"), done, total)
+        if row.active, let rate = rates[row.id], rate > 1024 {
+            let seconds = Double(row.total - min(row.done, row.total)) / rate
+            let formatter = DateComponentsFormatter()
+            formatter.unitsStyle = .abbreviated
+            formatter.allowedUnits = seconds >= 3600 ? [.hour, .minute] : (seconds >= 60 ? [.minute] : [.second])
+            formatter.maximumUnitCount = 2
+            if let left = formatter.string(from: max(1, seconds)) { text += " · " + String(format: L("about %@ left"), left) }
+        }
+        return text
     }
 
     // MARK: Actions (the same calls as each store's own game sheet)
@@ -429,6 +474,9 @@ struct NewLookDownloadsPage: View {
                                     Spacer(minLength: 8)
                                     Text(row.total > 0 && !row.failed ? "\(Int(row.fraction * 100))%" : "")
                                         .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+                                }
+                                if let detail = downloads.detail(row) {
+                                    Text(detail).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Text(row.store.name + " · " + row.state).font(.subheadline)
                                     .foregroundStyle(row.failed ? NewLookColor.red : Color.secondary).lineLimit(3)
@@ -967,7 +1015,8 @@ struct NewLookStatusPill: View {
         .buttonStyle(.plain)
         .disabled(on)
         .accessibilityHint(on ? "" : L("Enable JIT"))
-        .padItem("status", cornerRadius: 18) { if !on { enableJIT() } }
+        // Only while JIT is off: Ready only says how things are (Cameron, Nov 9: it should not be selectable).
+        .padItem("status", cornerRadius: 18, when: !on) { enableJIT() }
         .task {
             free = (try? LibraryModel.documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
                 .volumeAvailableCapacityForImportantUsage
@@ -993,9 +1042,15 @@ struct NewLookLibraryPage: View {
     @ObservedObject private var itch = ItchLibrary.shared
     @ObservedObject private var ea = EALibrary.shared
     @AppStorage("madeiraNewLookStore") private var store = ""
+    /// Cover size: 0 small, 1 medium, 2 large (a pinch on the covers, or Settings › Appearance).
+    @AppStorage(NewLook.coverSizeKey) private var coverSize = 1
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let all = LibraryReadyGame.all(search: "")
+        // Madeira just opened: Steam's install records are still being read (Cameron, Nov 9: the
+        // first screen said "Nothing installed yet" over a library of 23 games).
+        let loading = all.isEmpty && MadeiraDock.enabled && !steamGames.scanned
         let storeNames = all.reduce(into: [String]()) { if !$0.contains($1.store) { $0.append($1.store) } }
             .sorted { a, b in a == L("Other games") ? false : b == L("Other games") ? true : a < b }
         let picked = storeNames.contains(store) ? store : ""
@@ -1004,7 +1059,13 @@ struct NewLookLibraryPage: View {
             NewLookTitle(title: L("Library"), note: all.isEmpty ? "" : (games.count == 1 ? L("1 game · last played first") : String(format: L("%@ games · last played first"), String(games.count)))) {
                 NewLookStatusPill(enableJIT: enableJIT)
             }
-            if all.isEmpty {
+            if loading {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Loading your games…").foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 40)
+            } else if all.isEmpty {
                 VStack(spacing: 14) {
                     Text("Nothing installed yet").font(.title2.bold())
                     Text("Sign in to a store and install a game, or add a game you copied in.")
@@ -1032,6 +1093,19 @@ struct NewLookLibraryPage: View {
                 addButton.padding(.top, 8)
             }
         }
+        // The Library reads every store's installed games when it opens, and again after a game
+        // or coming back to Madeira (the old store sections did this; nothing else does in the new look).
+        .onAppear { Self.load() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Self.load() } }
+    }
+
+    @MainActor static func load() {
+        SteamGamesModel.shared.refresh()
+        if SteamOwnedLibrary.enabled { SteamOwnedLibrary.shared.start(); SteamOwnedLibrary.shared.reconcileSession() }
+        if EpicLibrary.enabled { EpicLibrary.shared.start(); EpicLibrary.shared.reconcileSession() }
+        if GOGLibrary.enabled { GOGLibrary.shared.start(); GOGLibrary.shared.reconcileSession() }
+        if ItchLibrary.enabled { ItchLibrary.shared.start(); ItchLibrary.shared.reconcileSession() }
+        if EALibrary.enabled { EALibrary.shared.start(); EALibrary.shared.reconcileSession() }
     }
 
     private func chip(_ value: String, _ title: String, on: Bool) -> some View {
@@ -1062,13 +1136,14 @@ struct NewLookLibraryPage: View {
     }
 
     private func grid(_ games: [LibraryReadyGame]) -> some View {
-        let minimum: CGFloat = width < 600 ? 104 : 132
+        let minimum = NewLook.coverWidth(coverSize, wide: width >= 600)
         let spacing: CGFloat = 12
         let columns = max(2, Int((width + spacing) / (minimum + spacing)))
-        let ids = games.map { "g-" + $0.id }
+        let ids = games.map(\.padID)
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columns),
                          alignment: .leading, spacing: 18) {
-            ForEach(games) { game in
+            // Identified by the highlight's own ids, so scrolling to a cover not drawn yet works.
+            ForEach(games, id: \.padID) { game in
                 Button { open(game.entry) } label: { NewLookCover(game: game) }
                     .buttonStyle(LibraryCardButtonStyle())
                     .contextMenu {
@@ -1083,6 +1158,14 @@ struct NewLookLibraryPage: View {
         .onChange(of: ids) { _, new in PadHighlight.shared.setGrid("library", ids: new, columns: columns) }
         .onChange(of: columns) { _, new in PadHighlight.shared.setGrid("library", ids: ids, columns: new) }
         .onDisappear { PadHighlight.shared.removeGrid("library") }
+        // Pinch: bigger or smaller covers (Cameron, Nov 9).
+        .simultaneousGesture(MagnifyGesture().onEnded { value in
+            let next = value.magnification > 1.15 ? min(2, coverSize + 1) : value.magnification < 0.87 ? max(0, coverSize - 1) : coverSize
+            if next != coverSize {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { coverSize = next }
+                LogStore.shared.log("[new-look] cover size \(next)")
+            }
+        })
     }
 }
 
@@ -1318,7 +1401,12 @@ struct NewLookSearchPage: View {
                 }
             }
         }
+        // A tap anywhere but the field or a result puts the keyboard away (Cameron, Nov 9).
+        // (Behind everything, so the field and the results keep their own taps.)
+        .frame(maxWidth: .infinity, minHeight: 500, alignment: .topLeading)
+        .background(Color.clear.contentShape(Rectangle()).onTapGesture { field = false })
         .onAppear { if text.isEmpty, !PadHighlight.shared.shown { field = true } }
+        .onDisappear { field = false }
     }
 }
 
@@ -1454,6 +1542,8 @@ struct LibraryReadyGame: Identifiable {
     let id: String
     let entry: LibraryEntry
     let store: String
+    /// Its id in the Library grid's highlight (and the grid's ForEach, for scrolling to it).
+    var padID: String { "g-" + id }
 
     /// "Steam · Played yesterday", "Epic Games · Not played yet".
     var note: String {

@@ -55,7 +55,7 @@ check('struct SettingsSplit' not in pages and 'SettingsSplit(' not in library, "
 # 2. The switch.
 check('static var allowed: Bool { MadeiraConfig.flag("MADEIRA_NEW_LOOK") }' in look, 'env.MADEIRA_NEW_LOOK = 0 takes it away')
 check('UserDefaults.standard.object(forKey: key) as? Bool ?? true' in look, 'on by default')
-toggle = re.compile(r'if NewLook\.allowed \{\s*Toggle\("New look", isOn: \$newLookOn\)\s*\}')
+toggle = re.compile(r'if NewLook\.allowed \{\s*Toggle\("New look", isOn: \$newLookOn\)\s*[\}\n]')
 check(len(toggle.findall(library)) == 1 and len(toggle.findall(pages)) == 1,
       'Settings › Appearance › New look, on the long page and the Appearance page')
 check('if newLook {\n            newLookBody\n        } else {' in library, 'off, the library is the earlier page with store tabs')
@@ -69,7 +69,7 @@ controller = library[library.index('final class LibraryController'):library.inde
 check('(0x4000, "play")' in controller, 'X is sent as play')
 handle = pad[pad.index('    func handle(_ command: String) {'):pad.index('    // MARK: Touch')]
 check('case "accept":' in handle and 'action.send((focus, .press))' in handle, 'A selects')
-check('case "back":\n            top.back?()' in handle, 'B: back, cancel or stop, whatever the layer says')
+check('case "back":\n            if let back = top.back { back() } else if layers.count == 1 { rootBack?() }' in handle, 'B: back, cancel or stop, whatever the layer says')
 check('case "play":' in handle and 'item.play { action.send((focus, .play)) }' in handle and 'else { top.play?() }' in handle,
       'X: play or install the highlighted game, or the page\'s game')
 check('case "add", "search":\n            if layers.count == 1 { search?() }' in handle, 'Y: search (from a tab)')
@@ -186,13 +186,42 @@ check('sheets.epicGame = .init(id: game.key)' in srch and 'sheets.steamGame = .i
       "Search: a store game opens its store's page and its own sheet")
 check('setting: { page in lookPick(.settings); lookSettingsPage = page }' in library, 'Search: a Settings page opens it')
 
+# 6d. Cameron's Test 2 findings (Nov 9).
+check('if let back = top.back { back() } else if layers.count == 1 { rootBack?() }' in pad
+      and 'if lookTab == .search { lookPick(lookBefore) }' in library and 'if item == .search { lookBefore = lookTab }' in library,
+      'B on Search goes back to the tab it came from')
+check('.background(Color.clear.contentShape(Rectangle()).onTapGesture { field = false })' in look
+      and '.scrollDismissesKeyboard(.immediately)' in library, 'Search: a tap or a drag puts the keyboard away')
+check('ForEach(games, id: \\.padID)' in look and 'var padID: String { "g-" + id }' in look
+      and 'grids.first(where: { $0.value.ids.contains(focus) })?.key' in pad,
+      'Library: the page scrolls with the highlight down the covers')
+check('.padItem("status", cornerRadius: 18, when: !on) { enableJIT() }' in look, 'Ready is not selectable; Enable JIT is')
+check('.padLayer("game-\\(page)", back: { lookBack() })' in library and '.padScrollFollow(reader)\n        .padLayer("game-' in library,
+      'game pages: their own layer, following the highlight')
+for item in ['gd-resolution', 'gd-aspect', 'gd-metalfx', 'gd-framegen', 'gc-mode', 'gc-opacity', 'gc-size', 'gl-start', 'gl-services',
+             'gx-x87', 'gx-large', 'gx-avx', 'gx-cpus', 'gx-gpu', 'gx-vcrt', 'gx-japanese', 'gx-suspend', 'gb-find', 'ga-live', 'ga-reset']:
+    check(f'.padItem("{item}"' in library, f'game pages: {item} on the controller')
+check('if NewLook.enabled { path.append(page); return }' in library and 'else { path.removeLast() }   // slides back' in library,
+      'game pages slide in and out again in the new look')
+check('let loading = all.isEmpty && MadeiraDock.enabled && !steamGames.scanned' in look and '.onAppear { Self.load() }' in look
+      and 'SteamGamesModel.shared.refresh()' in look and 'if !self.scanned { self.scanned = true }' in steamgames,
+      'first open: Loading your games, never "Nothing installed yet" before the stores are read')
+check('NewLook.coverWidth(coverSize, wide: width >= 600)' in look and 'MagnifyGesture()' in look
+      and '[new-look] cover size' in look and 'Picker("Cover size", selection: $coverSize)' in pages,
+      'cover size: pinch, or Settings › Appearance › Cover size')
+check('func detail(_ row: Row) -> String?' in look and 'L("about %@ left")' in look and 'downloads.detail(row)' in look,
+      'Downloads: "1.2 GB of 13 GB · about 5 min left"')
+check('Capsule().strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)' in pad and look.count('capsule: true') == 2,
+      'the tab bar highlight is the tab\'s own capsule')
+
 # 7. Words in all six languages.
 langs = ['de', 'es', 'ko', 'pt-BR', 'ru', 'zh-Hans']
 words = ['New look', 'Library', 'Stores', 'Downloads', 'Settings', 'Search', 'Stop', 'Get ready', 'First-time setup',
          'Start Steam', 'Starting %@', 'Open %@', 'Waiting for its window…', 'While playing', 'Uninstall %@', 'Go to Stores',
          '%@ of %@ signed in', '%@ installed · %@ in your library', 'Sign in to see your games', 'Change icon', 'Reset icon',
          'Choose from Photos', 'Choose from Files', 'Remove %@ from Downloads?', 'Keep downloading', 'Pause', 'Resume', 'Try again',
-         'Games, stores and settings', 'In your stores', 'Nothing matches. Try another name.', 'Getting games', 'Steam and Dock']
+         'Games, stores and settings', 'In your stores', 'Nothing matches. Try another name.', 'Getting games', 'Steam and Dock',
+         'Cover size', 'Small', 'Medium', 'Large', 'Loading your games…', '%@ of %@', 'about %@ left']
 missing = [w for w in words if not all(catalog.get(w, {}).get('localizations', {}).get(l, {}).get('stringUnit', {}).get('value') for l in langs)]
 check(not missing, 'the new look\'s words are translated' + (f' (missing: {missing})' if missing else ''))
 

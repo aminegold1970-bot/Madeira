@@ -368,6 +368,9 @@ enum SteamDirectStart {
     /// The beta branch each of those install records names (`BetaKey`); none for public.
     @Published private(set) var branches: [Int: String] = [:]
     private var scanning = false
+    /// (new-look) The install records were read at least once since Madeira started: until then an
+    /// empty list means "not read yet", not "nothing installed".
+    @Published private(set) var scanned = false
     /// A refresh was asked for while a scan ran (an install record was just
     /// written): scan again once it ends.
     private var rescan = false
@@ -409,6 +412,7 @@ enum SteamDirectStart {
             let recordedBranches = branches
             await MainActor.run {
                 self.scanning = false
+                if !self.scanned { self.scanned = true }
                 let again = self.rescan
                 self.rescan = false
                 if self.games != found { self.games = found }

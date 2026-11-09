@@ -45,10 +45,13 @@ Removing an entry never removes the game's files or saves.
   sideways and on iPad it sits at the top. **Library** lists every installed game
   of every store and the games you added, most recently played first, with a chip
   per store, and the JIT pill (**Ready** and the free space when JIT is on, **JIT
-  is off** to enable it). A cover opens the game's page; there **Play** is the only
+  is off** to enable it). Until Steam's install records are read the first time,
+  an empty Library shows **Loading your games…**, not "Nothing installed yet".
+  A pinch on the covers, or Settings › Appearance › **Cover size** (Small, Medium,
+  Large), changes how big they are. A cover opens the game's page; there **Play** is the only
   filled button, the quick switches (FPS limit, performance overlay, touch
   controls) and each group of pages follow, then **Get Help**, and **Uninstall**
-  is last. **Stores** lists every store with whether you are signed in and how
+  is last. Its pages slide in and out (with New look off they open at once). **Stores** lists every store with whether you are signed in and how
   many of its games are installed; a store's page is that store's own section
   below (sign-in, downloading and installed games, Not installed, and each game's
   download sheet), and the pencil on its icon changes the icon (**Choose from
@@ -57,12 +60,14 @@ Removing an entry never removes the game's files or saves.
   back). **Other games** is the games you added and **Add a game file**.
   **Downloads** lists every store's downloads with **Pause**, **Resume** (**Try
   again** after a failure) and **Remove**, which asks first (a first install also
-  loses the files downloaded so far; an update or a repair only stops). The tab
+  loses the files downloaded so far; an update or a repair only stops). Each row
+  shows how much is done, e.g. "1.2 GB of 13 GB · about 5 min left". The tab
   shows the overall % while one runs and **!** when one failed. **Settings** lists
   the pages in their groups, each with its coloured icon, under the JIT pill; a page
   opens as before, with the island behind it. **Search** finds your installed games,
   the games in your stores that are not installed (opening that store's page and the
-  game's own sheet), the stores, and the Settings pages. The starting screen shows the
+  game's own sheet), the stores, and the Settings pages; a tap outside the field or
+  a drag puts the keyboard away. The starting screen shows the
   island, **Starting <game>** with the elapsed time, a tile per step (Get ready,
   First-time setup when the game has one-time installs, Start Steam and Open
   <game> for a Madeira Dock start) and **Stop**; a start that stopped says why with
@@ -73,14 +78,21 @@ Removing an entry never removes the game's files or saves.
   it. The D-pad or left stick moves it to the nearest item that way (a held
   direction repeats), **A** presses it, **B** goes back, cancels or closes, **X**
   plays the highlighted game (or the page's game), **Y** opens Search, **LB**/**RB**
-  pick the previous or next tab, **LT**/**RT** move a page up or down and **Menu**
+  pick the previous or next tab (B on Search goes back to the tab you came from),
+  **LT**/**RT** move a page up or down and **Menu**
   opens a cover's options (Play, Game page, Cancel). A sheet keeps the highlight
   inside it and starts on its safe choice; closing it puts the highlight back.
   On the starting screen B moves the highlight to **Stop** and only A on Stop stops.
   The highlight reaches a store's page too (its game cards, sign-in card and Not
   installed); on a store game's sheet A is its Install, Resume, Pause or Open and B
   closes it. The Settings list and Search's results are highlight items, and B on a
-  Settings page goes back (the switches inside a page are touch only for now).
+  Settings page goes back (the switches inside a page are touch only). On a game's
+  pages (Display, Controls, Launch, Compatibility, Library, Advanced) every row is a
+  highlight item and the page scrolls with it: A flips a switch, steps a choice or a
+  slider to its next value, or opens the row. **Ready** in the JIT pill is not an
+  item (only **JIT is off** is). In the Library the page scrolls with the highlight
+  down the covers. The highlight on a tab is that tab's own capsule.
+  The log notes `[new-look] cover size <0-2>` after a pinch.
   `env.MADEIRA_NEW_LOOK_PAD = 0` turns the highlight off. The log notes
   `[pad-highlight] on` and `[pad-highlight] layer <name> opened`, and
   `[new-look] downloads: pause|resume|remove <store>:<id>` and

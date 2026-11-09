@@ -189,6 +189,7 @@ struct SettingsPageView: View {
     @AppStorage(LibraryGridArm.key) private var zoomableGrid = false
     @AppStorage(GridZoomHapticPlayer.key) private var zoomHaptics = true
     @AppStorage(NewLook.key) private var newLookOn = true
+    @AppStorage(NewLook.coverSizeKey) private var coverSize = 1
     @AppStorage(TouchControlStyle.key) private var controlStyle = "glass"
     @State private var developerUI = !FrontendChoice.preferNew
     @State private var restartNotice = false
@@ -283,6 +284,15 @@ struct SettingsPageView: View {
             // The new look (NewLook.swift), on unless env.MADEIRA_NEW_LOOK = 0.
             if NewLook.allowed {
                 Toggle("New look", isOn: $newLookOn)
+                if newLookOn {
+                    // (new-look) The Library's covers; a pinch on them changes it too. A on it steps to the next size.
+                    Picker("Cover size", selection: $coverSize) {
+                        Text("Small").tag(0)
+                        Text("Medium").tag(1)
+                        Text("Large").tag(2)
+                    }
+                    .padItem("ap-cover-size", cornerRadius: 12) { coverSize = (coverSize + 1) % 3 }
+                }
             }
             Toggle("New library grid", isOn: $zoomableGrid)
             if zoomableGrid {

@@ -70,6 +70,9 @@ import Combine
     /// What the tab bar does: LB/RB, Y, and the tab's own first item.
     var tabs: ((Int) -> Void)?
     var search: (() -> Void)?
+    /// B on a tab with no layer over it: Search goes back to the tab you came from, a store's
+    /// page to the list of stores (LibraryView.newLookBody).
+    var rootBack: (() -> Void)?
     /// The highlight's last place on each root page (a tab), for coming back to it.
     private var remembered: [String: String] = [:]
     var page = "library"
@@ -173,8 +176,10 @@ import Combine
     /// The next item from the highlighted one in `direction`: inside a grid by its order
     /// (covers further down may not be drawn yet), else the nearest drawn item that way.
     func next(_ direction: String) -> String? {
-        guard let focus, let current = items[focus] else { return first(in: top.name) }
-        if let gridID = current.grid, let grid = grids[gridID], let index = grid.ids.firstIndex(of: focus) {
+        guard let focus else { return first(in: top.name) }
+        // A cover scrolled out of a lazy grid is no longer drawn (its item is gone): its grid still knows where it is.
+        let gridID = items[focus]?.grid ?? grids.first(where: { $0.value.ids.contains(focus) })?.key
+        if let gridID, let grid = grids[gridID], let index = grid.ids.firstIndex(of: focus) {
             let columns = grid.columns
             var target: Int?
             switch direction {
@@ -189,8 +194,10 @@ import Combine
             }
             if let target { return grid.ids[target] }
             // Out of the grid: the nearest item that is not one of its covers.
+            guard let current = items[focus] else { return nil }
             return nearest(from: current.frame, direction: direction, skip: Set(grid.ids))
         }
+        guard let current = items[focus] else { return first(in: top.name) }
         return nearest(from: current.frame, direction: direction, skip: [])
     }
 
@@ -224,13 +231,15 @@ import Combine
 
     /// LT/RT: about a screen up or down.
     func jump(down: Bool) -> String? {
-        guard let focus, let current = items[focus] else { return first(in: top.name) }
-        if let gridID = current.grid, let grid = grids[gridID], let index = grid.ids.firstIndex(of: focus) {
-            let rows = max(2, Int((UIScreen.main.bounds.height * 0.7) / max(current.frame.height, 120)))
+        guard let focus else { return first(in: top.name) }
+        let gridID = items[focus]?.grid ?? grids.first(where: { $0.value.ids.contains(focus) })?.key
+        if let gridID, let grid = grids[gridID], let index = grid.ids.firstIndex(of: focus) {
+            let rows = max(2, Int((UIScreen.main.bounds.height * 0.7) / max(items[focus]?.frame.height ?? 200, 120)))
             let step = grid.columns * rows
             let target = down ? min(grid.ids.count - 1, index + step) : max(0, index - step)
             return grid.ids[target]
         }
+        guard let current = items[focus] else { return first(in: top.name) }
         let height = UIScreen.main.bounds.height * 0.8
         let point = CGPoint(x: current.frame.midX, y: current.frame.midY + (down ? height : -height))
         return items.filter { $0.value.layer == top.name && $0.value.frame.width > 0 && (down ? $0.value.frame.midY > current.frame.midY : $0.value.frame.midY < current.frame.midY) }
@@ -257,7 +266,10 @@ import Combine
         case "pageUp", "pageDown":
             if let id = jump(down: command == "pageDown") { move(to: id) }
         case "accept":
-            if let focus, items[focus]?.layer == top.name { action.send((focus, .press)) }
+            // A cover just scrolled into view may not be drawn yet: it takes the press when it is.
+            if let focus, items[focus]?.layer == top.name || grids.values.contains(where: { $0.ids.contains(focus) }) {
+                action.send((focus, .press))
+            }
         case "play":
             show()
             if let focus, let item = items[focus], item.layer == top.name, item.play { action.send((focus, .play)) }
@@ -265,7 +277,7 @@ import Combine
         case "menu":
             if let focus, let item = items[focus], item.layer == top.name, item.menu { show(); action.send((focus, .menu)) }
         case "back":
-            top.back?()
+            if let back = top.back { back() } else if layers.count == 1 { rootBack?() }
         case "previous", "next":
             if layers.count == 1 { tabs?(command == "next" ? 1 : -1) }
         case "add", "search":
@@ -304,6 +316,14 @@ extension EnvironmentValues {
     }
 }
 
+/// The value after `current` in `values` (the first again after the last): A on a choice row
+/// steps to its next option, as the controller cannot open the system's menu.
+func padNext<T: Equatable>(_ values: [T], after current: T) -> T {
+    guard let first = values.first else { return current }
+    guard let index = values.firstIndex(of: current) else { return first }
+    return values[(index + 1) % values.count]
+}
+
 /// Sees every touch on the window and fails at once, so taps, scrolls and buttons are untouched.
 final class PadTouchWatch: UIGestureRecognizer {
     private let touched: @MainActor () -> Void
@@ -327,6 +347,8 @@ struct PadItem: ViewModifier {
     var grid: String? = nil
     var play: (() -> Void)? = nil
     var menu: (() -> Void)? = nil
+    /// The outline sits on the item's own capsule instead of around it (the tab bar: it must stay inside the bar).
+    var capsule = false
     let press: () -> Void
     @Environment(\.padLayer) private var layer
     @ObservedObject private var pad = PadHighlight.shared
@@ -335,11 +357,17 @@ struct PadItem: ViewModifier {
         let on = pad.shown && pad.focus == id
         content
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius + 4, style: .continuous)
-                    .strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)
-                    .padding(-5)
-                    .opacity(on ? 1 : 0)
-                    .allowsHitTesting(false)
+                Group {
+                    if capsule {
+                        Capsule().strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)
+                    } else {
+                        RoundedRectangle(cornerRadius: cornerRadius + 4, style: .continuous)
+                            .strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)
+                            .padding(-5)
+                    }
+                }
+                .opacity(on ? 1 : 0)
+                .allowsHitTesting(false)
             }
             .zIndex(on ? 1 : 0)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -385,11 +413,12 @@ struct PadScrollFollow: ViewModifier {
 
 extension View {
     /// A controller-reachable item (PadHighlight): `id` is unique on the screen.
+    /// `when`: false leaves the view out of the highlight (a pill that only shows a state).
     @ViewBuilder func padItem(_ id: String, cornerRadius: CGFloat = 14, grid: String? = nil,
-                              play: (() -> Void)? = nil, menu: (() -> Void)? = nil,
+                              play: (() -> Void)? = nil, menu: (() -> Void)? = nil, when: Bool = true, capsule: Bool = false,
                               press: @escaping () -> Void) -> some View {
-        if PadHighlight.enabled {
-            modifier(PadItem(id: id, cornerRadius: cornerRadius, grid: grid, play: play, menu: menu, press: press))
+        if PadHighlight.enabled && when {
+            modifier(PadItem(id: id, cornerRadius: cornerRadius, grid: grid, play: play, menu: menu, capsule: capsule, press: press))
         } else { self }
     }
     /// A layer over the screens below (PadHighlight): `start` is its safe first item, `back` B.
