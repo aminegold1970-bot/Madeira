@@ -12326,10 +12326,32 @@ static NTSTATUS ios_wow_window_reserve_once(void)
     ios_wow_reclaim_dead_windows();
 
     pthread_mutex_lock( &ios_wow_mutex );
-    if (ios_wow_slot_current())
+    if ((slot = ios_wow_slot_current()))
     {
-        pthread_mutex_unlock( &ios_wow_mutex );
-        return STATUS_SUCCESS;   /* already have one */
+        /* wow-child-window: the owner fallback of ios_wow_slot_current() matches on the pthread_t that
+         * reserved the window. A slot that is already BOUND to a process has its owner thread long
+         * gone, and pthread_t values are recycled, so a new 32-bit child booting on a recycled thread
+         * used to be handed its (live) parent's window here ("already have one"): the child ran in
+         * the parent's window and its KUSER_SHARED_DATA / ntdll maps failed (Battle.net helpers).
+         * Only an unbound slot, or the window of the PEB this thread already runs as, is "ours".
+         * MADEIRA_WOW_CHILD_WINDOW=0 turns this off. */
+        int ours = !slot->peb || ios_wow_slot_for_peb( ios_jit_current_peb() ) == slot;
+        const char *cw = getenv( "MADEIRA_WOW_CHILD_WINDOW" );
+
+        if (ours || (cw && cw[0] == '0'))
+        {
+            pthread_mutex_unlock( &ios_wow_mutex );
+            return STATUS_SUCCESS;   /* already have one */
+        }
+        {
+            static int own_logged;
+            if (own_logged++ < 16)
+                dprintf( 2, "[wow-window] child-own-slot: this thread matched B=%p (slot %d, bound to live peb=%p) "
+                            "by a recycled owner thread; reserving its own window\n",
+                         (void *)slot->base, (int)(slot - ios_wow_windows), slot->peb );
+            memset( &slot->owner, 0, sizeof(slot->owner) );   /* so slot_current never resolves to it by thread again */
+            slot = NULL;
+        }
     }
     for (i = 0; i < IOS_WOW_MAX_WINDOWS; i++)
     {
