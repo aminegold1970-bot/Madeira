@@ -1541,6 +1541,8 @@ extension GameRecommendations {
                    programs: [], steamPrograms: ["sora_1st.exe"], list: trailsInTheSky1stChapter),
         SteamTitle(appIDs: [1962700], folders: ["subnautica2"],
                    programs: [], steamPrograms: ["subnautica2-win64-shipping.exe"], list: subnautica2),
+        SteamTitle(appIDs: [962130], folders: ["grounded"],
+                   programs: [], steamPrograms: ["maine-win64-shipping.exe"], list: grounded),
         SteamTitle(appIDs: [2668510], folders: ["red dead redemption"],
                    programs: [], steamPrograms: ["playrdr.exe"], list: rdr1Steam),
         SteamTitle(appIDs: [3764200], folders: ["resident evil requiem biohazard requiem"],
@@ -2226,6 +2228,36 @@ extension GameRecommendations {
         env.MADEIRA_WAIT_CHILDREN = 1
         env.MADEIRA_JIT_DUMP = 0
         """)
+
+    /// Grounded (Steam App ID 962130, Unreal Engine 4; Maine-Win64-Shipping.exe). From the owner's device-tested
+    /// game config of the old build line (it got Grounded in game with the controller working, 2026-10-31/11-01):
+    /// the JIT pool and uncopied images make room for the 95 MB 64-bit libcef.dll; the swap file backs the game's
+    /// memory down to Unreal's 64 KB reservations, so iOS's 8 GB limit does not kill it while a world loads; the
+    /// game is told it has 1 GB of video memory so Unreal's texture pool starts smaller; and the game sees an
+    /// NVIDIA card. Not device-tested on this build line: the old line's Grounded fixes that are not in this tree
+    /// (narration through sapi.dll, a split-pool crash, the FEX free/code-lock freeze) may still stop it.
+    static let grounded = GameRecommendation(
+        id: "grounded", title: "Grounded", version: 1,
+        config: """
+        # Madeira's recommended settings for Grounded.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        pool = 896
+        pool-split = 1
+        swap-mb = 8192
+        swap-mode = 2
+        swap-images = 1
+        vram-mb = 1024
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.MADEIRA_SWAP_COVERAGE = broad
+        env.MADEIRA_SWAP_MIN_KB = 64
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        nvidia: true)
 
     /// Red Dead Redemption (Steam) (Steam App ID 2668510). Ported on 2026-10-26 from thebcd69's (BCD) tested list for
     /// it (its version 1); not device-tested here.
