@@ -30432,6 +30432,41 @@ void ios_wow_map_user_shared_data(void)
 #endif
 
 
+/***********************************************************************
+ *           ios_kuser_version
+ *
+ * kuser-version: KUSER_SHARED_DATA's Windows version fields. Nothing in the unix
+ * side filled NtBuildNumber (0x260), NtProductType (0x264), ProductTypeIsValid
+ * (0x268), NtMajorVersion (0x26c) or NtMinorVersion (0x270), so an x64 guest that
+ * reads them straight from 0x7ffe0000 (as ClientSdk.dll does, 60k+ reads of
+ * 0x7ffe0260/026c/0270 before it calls rip=0) saw Windows 0.0 build 0. Fill them
+ * like a real Windows 10 workstation, with the same numbers init_peb() gives the
+ * PEB (OSMajorVersion 10, OSMinorVersion 0, OSBuildNumber 19045). Real Windows keeps
+ * the plain build number here; the 0xF0000000 "checked/free" flags exist only in the
+ * NtBuildNumber export, so none are added. MADEIRA_KUSER_VERSION=0 leaves the
+ * fields zero as before. The page is the wineserver's shared section, so every
+ * process (64-bit through the sub-floor window, 32-bit through the guest-window
+ * view) reads what is written here once.
+ */
+#define IOS_KUSER_MAJOR 10
+#define IOS_KUSER_MINOR 0
+#define IOS_KUSER_BUILD 19045
+static void ios_kuser_version( KUSER_SHARED_DATA *data )
+{
+    static int logged;
+    const char *e = getenv( "MADEIRA_KUSER_VERSION" );
+
+    if (e && e[0] == '0' && !e[1]) return;
+    data->NtMajorVersion    = IOS_KUSER_MAJOR;
+    data->NtMinorVersion    = IOS_KUSER_MINOR;
+    data->NtBuildNumber     = IOS_KUSER_BUILD;
+    data->NtProductType     = NtProductWinNt;   /* VER_NT_WORKSTATION (1) */
+    data->ProductTypeIsValid = TRUE;
+    if (logged++ < 4)
+        dprintf( 2, "[kuser-version] %u.%u build %u\n", IOS_KUSER_MAJOR, IOS_KUSER_MINOR, IOS_KUSER_BUILD );
+}
+
+
 /******************************************************************
  *		virtual_init_user_shared_data
  *
@@ -30480,6 +30515,7 @@ void virtual_init_user_shared_data(void)
     }
 
     init_shared_data_cpuinfo( data );
+    ios_kuser_version( data );
 #ifdef WINE_IOS
     {
         /* ml1310: with MADEIRA_FEX_AVX=1 FEX runs AVX/AVX2 and its CPUID says so, but
