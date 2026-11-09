@@ -46,8 +46,9 @@ Removing an entry never removes the game's files or saves.
   page's back button and the button hints are Apple's Liquid Glass and **Play** is
   Apple's prominent glass button (before iOS 26, and with Reduce Transparency, a
   blurred or solid capsule); cards and rows stay plain. **Library** lists every installed game
-  of every store and the games you added, most recently played first, with a chip
-  per store, and the JIT pill (**Ready** and the free space when JIT is on, **JIT
+  of every store and the games you added, most recently played first, under a
+  banner of the game played last (its wide art, **Play** and **Game page**; only
+  under All), with a chip per store, and the JIT pill (**Ready** and the free space when JIT is on, **JIT
   is off** to enable it). Until Steam's install records are read the first time,
   an empty Library shows **Loading your games…**, not "Nothing installed yet".
   A pinch on the covers changes how big they are as the fingers move (a click as

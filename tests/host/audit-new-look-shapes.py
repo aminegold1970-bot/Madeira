@@ -22,7 +22,7 @@ RADII = {8: 'settings icon badges', 16: 'covers, step tiles, small cards', 22: '
 # The same values by name (NewLook.swift), and shapes worked out from another one (concentric
 # rings, an icon's rounding as a share of its size): all fine.
 NAMED = {'NewLook.badgeRadius': 8, 'NewLook.coverRadius': 16, 'NewLook.cardRadius': 22, 'NewLook.sheetRadius': 28}
-DERIVED = ('cornerRadius - inset', 'size * ')
+DERIVED = ('Radius - inset', 'size * ')
 SPACING = {2, 4, 6, 8, 12, 16, 20, 24, 28, 32, 40, 48}
 
 # Where the new look lives: all of NewLook.swift and PadHighlight.swift, and the new-look parts of Library.swift.

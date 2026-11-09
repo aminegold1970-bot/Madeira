@@ -238,6 +238,9 @@ check('struct NewLookStatusTiles' in look and 'NewLookStatusTiles()' in look and
 check('NewLookSection(title: L("Now")) { nowCard(now) }' in look and 'static func steps(_ row: NewLookDownloads.Row) -> [NewLookStep]' in look
       and look.count('phase: d.progress.phase.rawValue') == 5, 'Downloads: the running one big under Now, with its store\'s real steps')
 check('var blurb: String' in library and 'lookLabel(L(item.title), item.blurb)' in library, 'game page: a line under each row saying what it does')
+check('struct NewLookBanner' in look and 'if picked.isEmpty, let last = all.first, last.entry.lastPlayed != nil' in look
+      and '"banner-play"' in look and '"banner-open"' in look and 'LibraryArtwork(entry: game.entry, backdrop: true)' in look,
+      'Library: the last-played game in a banner on top (Play, Game page), then the grid')
 check('button.sfSymbolsName' in look and '.GCControllerDidBecomeCurrent' in look, 'button hints use the controller in hand\'s own symbols')
 check('.system(size:' not in look[look.index('struct NewLookTabBar'):look.index('// MARK: - Downloads')],
       'tab bar and hints: text styles, not fixed sizes')

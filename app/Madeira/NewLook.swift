@@ -1213,6 +1213,11 @@ struct NewLookLibraryPage: View {
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 28)
             } else {
+                // The game you played last, big, with Play (Apple Arcade's look; Cameron, Nov 9: banner on
+                // top, then the grid). Only under All: a store's chip shows just its grid.
+                if picked.isEmpty, let last = all.first, last.entry.lastPlayed != nil {
+                    NewLookBanner(game: last, wide: width >= 600, play: { play(last.entry) }, open: { open(last.entry) })
+                }
                 if storeNames.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -1309,6 +1314,74 @@ struct NewLookLibraryPage: View {
 }
 
 /// A cover, the game's name, and its store and when it was played.
+/// The Library's banner: the last-played game's wide art edge to edge in a card, its name and when
+/// it was played over a dark fade at the bottom, and Play and Game page on Apple's glass. A game
+/// without wide art (not from Steam) shows its cover blurred behind and sharp on the left.
+struct NewLookBanner: View {
+    let game: LibraryReadyGame
+    let wide: Bool
+    let play: () -> Void
+    let open: () -> Void
+    var body: some View {
+        let hasHero = game.entry.coverFile == nil && (game.entry.steamID ?? game.entry.steamAppID) != nil
+        // Everything sits 16 pt in from the card's edge, so the cover's corners are the card's less 16 (concentric).
+        let inset: CGFloat = 16
+        ZStack(alignment: .bottomLeading) {
+            LibraryArtwork(entry: game.entry, backdrop: true)
+                .blur(radius: hasHero ? 0 : 24)
+                .overlay {
+                    LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
+                }
+            HStack(alignment: .bottom, spacing: 16) {
+                if !hasHero {
+                    LibraryArtwork(entry: game.entry).aspectRatio(2.0 / 3.0, contentMode: .fit)
+                        .frame(height: wide ? 168 : 120)
+                        .clipShape(RoundedRectangle(cornerRadius: NewLook.cardRadius - inset, style: .continuous))
+                        .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(game.entry.title).font(wide ? .largeTitle.bold() : .title2.bold()).lineLimit(2).minimumScaleFactor(0.7)
+                        Text(game.note).font(.subheadline).opacity(0.85).lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .accessibilityElement(children: .combine)
+                    HStack(spacing: 12) {
+                        Button(action: play) {
+                            Label("Play", systemImage: "play.fill").font(.body.weight(.semibold))
+                                .padding(.horizontal, 24).frame(minHeight: 44)
+                                .foregroundStyle(.white)
+                                .contentShape(Capsule())
+                        }
+                        .modifier(LookPlayStyle(leaving: false))
+                        .padItem("banner-play", capsule: true, press: play)
+                        Button(action: open) {
+                            Text("Game page").font(.body.weight(.semibold))
+                                .padding(.horizontal, 20).frame(minHeight: 44)
+                                .foregroundStyle(.white)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .newLookGlass()
+                        .environment(\.colorScheme, .dark)
+                        .padItem("banner-open", capsule: true, press: open)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(inset)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: wide ? 320 : 240)
+        .clipShape(RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
+        .contentShape(RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous))
+        .onTapGesture(perform: open)
+        .accessibilityElement(children: .contain)
+    }
+}
+
 struct NewLookCover: View {
     let game: LibraryReadyGame
     @Environment(\.libraryCardPressed) private var pressed
