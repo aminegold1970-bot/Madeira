@@ -3585,6 +3585,8 @@ struct LibraryView: View {
     @State private var lookOptions: LibraryEntry?
     /// The store page open on the Stores tab (nil: the list of stores).
     @State private var lookStore: NewLookStore?
+    /// The Settings page open over the new look (pushed, as before).
+    @State private var lookSettingsPage: SettingsPages.Page?
     @AppStorage(LibraryGridSize.key) private var gridPosition: Double = -1
     @AppStorage("madeiraLibrarySort") private var sort = "played"
     @AppStorage("madeiraLibraryGroup") private var group = "platform"
@@ -7680,20 +7682,9 @@ extension LibraryView {
             let top = geo.size.width > geo.size.height || geo.size.width >= 700
             ZStack(alignment: top ? .top : .bottom) {
                 NewLookBackground()
-                Group {
-                    switch lookTab {
-                    case .settings:
-                        VStack(alignment: .leading, spacing: 0) {
-                            NewLookTitle(title: L("Settings")).padding(.horizontal, top ? 28 : 20).padding(.top, top ? 84 : 8)
-                            SettingsPagesList(startDock: startDock).scrollContentBackground(.hidden)
-                        }
-                        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: top ? 0 : 88) }
-                    default:
-                        lookScroll(geo, top: top)
-                            .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit,
-                                                    tab: { lookPick($0) }))
-                    }
-                }
+                lookScroll(geo, top: top)
+                    .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit,
+                                            tab: { lookPick($0) }))
                 VStack(spacing: 10) {
                     if !top { NewLookPadHints(tab: lookTab) }
                     NewLookTabBar(tab: Binding(get: { lookTab }, set: { lookPick($0) }), top: top,
@@ -7717,6 +7708,8 @@ extension LibraryView {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // A Settings page: the same page as before, with the island behind it (NewLookSettingsChrome).
+        .navigationDestination(item: $lookSettingsPage) { page in SettingsPageView(page: page, startDock: startDock) }
         .onAppear {
             let pad = PadHighlight.shared
             pad.start()
@@ -7740,7 +7733,7 @@ extension LibraryView {
         selected = entry
     }
 
-    /// Library, Stores, Downloads and Search: one scrolling page under the tab bar.
+    /// Every tab: one scrolling page under the tab bar.
     private func lookScroll(_ geo: GeometryProxy, top: Bool) -> some View {
         let side: CGFloat = top ? 28 : 16
         let width = min(geo.size.width, 1100) - side * 2
@@ -7756,7 +7749,12 @@ extension LibraryView {
                         } else {
                             NewLookStoresPage(open: { lookStore = $0 })
                         }
-                    case .search: NewLookSearchPage(text: $lookSearch, open: { selected = $0 })
+                    case .settings: NewLookSettingsList(enableJIT: enableJIT, open: { lookSettingsPage = $0 })
+                    case .search:
+                        NewLookSearchPage(text: $lookSearch, open: { selected = $0 },
+                                          store: { store in lookStore = store; lookPick(.stores) },
+                                          storeGame: { game in lookStore = game.store; lookPick(.stores); NewLookSearch.openSheet(game) },
+                                          setting: { page in lookPick(.settings); lookSettingsPage = page })
                     default:
                         NewLookLibraryPage(width: width, enableJIT: enableJIT,
                                            open: { selected = $0 }, play: { lookPlay($0) },

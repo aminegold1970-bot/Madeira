@@ -1164,21 +1164,102 @@ struct NewLookSheetButton: View {
 
 // MARK: - Search
 
-/// The Search tab: your installed games by name. (Searching the stores and Settings comes
-/// with their redesign.)
+/// What Search finds besides your installed games: a store's games that are not installed,
+/// the stores, and the Settings pages.
+@MainActor enum NewLookSearch {
+    struct StoreGame: Identifiable {
+        let store: NewLookStore
+        let key: String
+        let title: String
+        var id: String { store.rawValue + ":" + key }
+    }
+
+    /// Not installed games of every signed-in store whose name matches (at most `limit`).
+    static func storeGames(_ query: String, limit: Int = 40) -> [StoreGame] {
+        guard !query.isEmpty else { return [] }
+        var found: [StoreGame] = []
+        if NewLookStore.steam.enabled, SteamOwnedLibrary.enabled, SteamOwnedLibrary.shared.signedIn {
+            for item in SteamGamesRules.items(installed: SteamGamesModel.shared.games, owned: SteamOwnedLibrary.shared.owned, search: query)
+            where item.installed == nil && item.owned != nil && SteamOwnedLibrary.shared.downloads[item.id] == nil {
+                found.append(.init(store: .steam, key: String(item.id), title: item.name))
+            }
+        }
+        if EpicLibrary.enabled, EpicLibrary.shared.signedIn {
+            for item in EpicGamesRules.items(EpicLibrary.shared, search: query) where item.installed == nil && item.owned != nil {
+                found.append(.init(store: .epic, key: item.id, title: item.title))
+            }
+        }
+        if GOGLibrary.enabled, GOGLibrary.shared.signedIn {
+            for item in GOGGamesRules.items(GOGLibrary.shared, search: query) where item.installed == nil && item.owned != nil {
+                found.append(.init(store: .gog, key: item.id, title: item.title))
+            }
+        }
+        if ItchLibrary.enabled, ItchLibrary.shared.signedIn {
+            for item in ItchGamesRules.items(ItchLibrary.shared, search: query) where item.installed == nil && item.owned != nil {
+                found.append(.init(store: .itch, key: String(item.id), title: item.title))
+            }
+        }
+        if EALibrary.enabled, EALibrary.shared.signedIn {
+            for item in EAGamesRules.items(EALibrary.shared, search: query) where item.installed == nil && item.owned != nil {
+                found.append(.init(store: .ea, key: item.id, title: item.title))
+            }
+        }
+        let sorted = found.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return Array(sorted.prefix(limit))
+    }
+
+    static func stores(_ query: String) -> [NewLookStore] {
+        guard !query.isEmpty else { return [] }
+        return NewLookStore.shown.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// Settings pages by their name or what they are for.
+    static func settings(_ query: String) -> [SettingsPages.Page] {
+        guard !query.isEmpty else { return [] }
+        return SettingsPages.groups.flatMap { $0.1 }.filter { page in
+            page.shown && (L(page.title).localizedCaseInsensitiveContains(query) || page.title.localizedCaseInsensitiveContains(query)
+                           || page.blurb.localizedCaseInsensitiveContains(query))
+        }
+    }
+
+    /// Opens a store game's own sheet once its store's page is on screen (the section owns the sheet).
+    static func openSheet(_ game: StoreGame) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let sheets = LibraryStoreSheets.shared
+            switch game.store {
+            case .steam: if let id = Int(game.key) { sheets.steamGame = .init(id: id) }
+            case .epic: sheets.epicGame = .init(id: game.key)
+            case .gog: sheets.gogGame = .init(id: game.key)
+            case .itch: if let id = Int(game.key) { sheets.itchGame = .init(id: id) }
+            case .ea: sheets.eaGame = .init(id: game.key)
+            case .other: break
+            }
+            LogStore.shared.log("[new-look] search: opened \(game.id)")
+        }
+    }
+}
+
+/// The Search tab: your installed games, the stores' games you have not installed, the
+/// stores, and the Settings pages.
 struct NewLookSearchPage: View {
     @Binding var text: String
     let open: (LibraryEntry) -> Void
+    let store: (NewLookStore) -> Void
+    let storeGame: (NewLookSearch.StoreGame) -> Void
+    let setting: (SettingsPages.Page) -> Void
     @FocusState private var field: Bool
     @ObservedObject private var library = LibraryModel.shared
     var body: some View {
         let query = text.trimmingCharacters(in: .whitespaces)
         let games = query.isEmpty ? [] : LibraryReadyGame.all(search: query)
+        let others = NewLookSearch.storeGames(query)
+        let stores = NewLookSearch.stores(query)
+        let pages = NewLookSearch.settings(query)
         VStack(alignment: .leading, spacing: 16) {
             NewLookTitle(title: L("Search"))
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(L("Search your games"), text: $text)
+                TextField(L("Games, stores and settings"), text: $text)
                     .focused($field).submitLabel(.search)
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
                 if !text.isEmpty {
@@ -1190,37 +1271,153 @@ struct NewLookSearchPage: View {
             .newLookCard(25)
             .padItem("search-field", cornerRadius: 25) { field = true }
             if !query.isEmpty {
-                if games.isEmpty {
-                    Text("No installed games match.").foregroundStyle(.secondary)
-                } else {
-                    VStack(spacing: 0) {
+                if games.isEmpty && others.isEmpty && stores.isEmpty && pages.isEmpty {
+                    Text("Nothing matches. Try another name.").foregroundStyle(.secondary)
+                }
+                if !games.isEmpty {
+                    NewLookSection(title: L("Installed")) {
                         ForEach(Array(games.enumerated()), id: \.element.id) { index, game in
-                            Button { open(game.entry) } label: {
-                                HStack(spacing: 12) {
-                                    LibraryArtwork(entry: game.entry).frame(width: 46, height: 69)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(game.entry.title).font(.headline).lineLimit(2).foregroundStyle(.primary)
-                                        Text(game.note).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                    Spacer(minLength: 8)
-                                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                                }
-                                .padding(.horizontal, 16).padding(.vertical, 10)
-                                .contentShape(Rectangle())
+                            NewLookSearchRow(id: "sr-" + game.id, last: index == games.count - 1, title: game.entry.title, note: game.note,
+                                             action: { open(game.entry) }) {
+                                LibraryArtwork(entry: game.entry).frame(width: 46, height: 69)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
-                            .buttonStyle(.plain)
-                            .overlay(alignment: .bottom) {
-                                if index < games.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 74) }
-                            }
-                            .padItem("sr-" + game.id, cornerRadius: 16) { open(game.entry) }
                         }
                     }
-                    .newLookCard()
+                }
+                if !others.isEmpty {
+                    NewLookSection(title: L("In your stores")) {
+                        ForEach(Array(others.enumerated()), id: \.element.id) { index, game in
+                            NewLookSearchRow(id: "so-" + game.id, last: index == others.count - 1, title: game.title,
+                                             note: game.store.name + " · " + L("Not installed"), action: { storeGame(game) }) {
+                                NewLookStoreIcon(store: game.store, size: 40)
+                            }
+                        }
+                    }
+                }
+                if !stores.isEmpty {
+                    NewLookSection(title: L("Stores")) {
+                        ForEach(Array(stores.enumerated()), id: \.element) { index, item in
+                            NewLookSearchRow(id: "ss-" + item.rawValue, last: index == stores.count - 1, title: item.name,
+                                             note: item.signedIn.map { $0 ? L("Signed in") : L("Not signed in") } ?? "",
+                                             action: { store(item) }) {
+                                NewLookStoreIcon(store: item, size: 40)
+                            }
+                        }
+                    }
+                }
+                if !pages.isEmpty {
+                    NewLookSection(title: L("Settings")) {
+                        ForEach(Array(pages.enumerated()), id: \.element) { index, page in
+                            NewLookSearchRow(id: "sp-" + page.key, last: index == pages.count - 1, title: L(page.title), note: page.blurb,
+                                             action: { setting(page) }) {
+                                NewLookBadge(symbol: page.symbol, color: page.color)
+                            }
+                        }
+                    }
                 }
             }
         }
         .onAppear { if text.isEmpty, !PadHighlight.shared.shown { field = true } }
+    }
+}
+
+/// A Search result: its picture, name, a line under it, and a chevron.
+struct NewLookSearchRow<Leading: View>: View {
+    let id: String
+    let last: Bool
+    let title: String
+    let note: String
+    let action: () -> Void
+    @ViewBuilder var leading: () -> Leading
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                leading()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).lineLimit(2).foregroundStyle(.primary)
+                    if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) {
+            if !last { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 74) }
+        }
+        .padItem(id, cornerRadius: 16, press: action)
+    }
+}
+
+// MARK: - Settings
+
+/// The Settings tab: the JIT pill, then the Settings pages in their groups, each a row with
+/// its coloured icon (the pages themselves are the same as before).
+struct NewLookSettingsList: View {
+    let enableJIT: () -> Void
+    let open: (SettingsPages.Page) -> Void
+    @ObservedObject private var jitState = LibraryJITState.shared
+    @ObservedObject private var liquidMetal = LiquidMetalSetting.shared
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            NewLookTitle(title: L("Settings")) { NewLookStatusPill(enableJIT: enableJIT) }
+            ForEach(Array(SettingsPages.groups.enumerated()), id: \.offset) { _, group in
+                let pages = group.1.filter(\.shown)
+                if !pages.isEmpty {
+                    NewLookSection(title: group.0.map { L($0) }) {
+                        ForEach(Array(pages.enumerated()), id: \.element) { index, page in
+                            Button { open(page) } label: {
+                                HStack(spacing: 14) {
+                                    NewLookBadge(symbol: page.symbol, color: page.color)
+                                    Text(L(page.title)).font(.body).foregroundStyle(.primary).lineLimit(2)
+                                    Spacer(minLength: 8)
+                                    if let value = summary(page) {
+                                        Text(value).font(.body).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .overlay(alignment: .bottom) {
+                                if index < pages.count - 1 { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 60) }
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isButton)
+                            .padItem("set-" + page.key, cornerRadius: 16) { open(page) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func summary(_ page: SettingsPages.Page) -> String? {
+        switch page {
+        case .jit: return jitState.enabled ? L("On") : L("Off")
+        case .appearance: return NewLook.enabled ? L("New look") : (liquidMetal.on ? L("Liquid metal") : L("Liquid Glass"))
+        default: return nil
+        }
+    }
+}
+
+/// A Settings page in the new look: the island behind it, and B goes back.
+struct NewLookSettingsChrome: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    @ViewBuilder func body(content: Content) -> some View {
+        if NewLook.enabled {
+            content
+                .scrollContentBackground(.hidden)
+                .background { NewLookBackground().ignoresSafeArea() }
+                .padLayer("settings-page", back: { dismiss() })
+        } else {
+            content
+        }
     }
 }
 

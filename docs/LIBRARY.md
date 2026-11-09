@@ -58,8 +58,11 @@ Removing an entry never removes the game's files or saves.
   **Downloads** lists every store's downloads with **Pause**, **Resume** (**Try
   again** after a failure) and **Remove**, which asks first (a first install also
   loses the files downloaded so far; an update or a repair only stops). The tab
-  shows the overall % while one runs and **!** when one failed. **Settings** is the
-  list of pages. The starting screen shows the
+  shows the overall % while one runs and **!** when one failed. **Settings** lists
+  the pages in their groups, each with its coloured icon, under the JIT pill; a page
+  opens as before, with the island behind it. **Search** finds your installed games,
+  the games in your stores that are not installed (opening that store's page and the
+  game's own sheet), the stores, and the Settings pages. The starting screen shows the
   island, **Starting <game>** with the elapsed time, a tile per step (Get ready,
   First-time setup when the game has one-time installs, Start Steam and Open
   <game> for a Madeira Dock start) and **Stop**; a start that stopped says why with
@@ -76,7 +79,8 @@ Removing an entry never removes the game's files or saves.
   On the starting screen B moves the highlight to **Stop** and only A on Stop stops.
   The highlight reaches a store's page too (its game cards, sign-in card and Not
   installed); on a store game's sheet A is its Install, Resume, Pause or Open and B
-  closes it.
+  closes it. The Settings list and Search's results are highlight items, and B on a
+  Settings page goes back (the switches inside a page are touch only for now).
   `env.MADEIRA_NEW_LOOK_PAD = 0` turns the highlight off. The log notes
   `[pad-highlight] on` and `[pad-highlight] layer <name> opened`, and
   `[new-look] downloads: pause|resume|remove <store>:<id>` and

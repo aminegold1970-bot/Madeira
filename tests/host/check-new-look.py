@@ -10,6 +10,9 @@ Stage 2: the Stores tab (every store, signed in or not, and its counts), a store
 store's own section, so sign-in, downloads and its game sheets work as before) with the pencil
 on its icon (Change icon from Photos or Files, Reset icon), and Pause, Resume, Try again and
 Remove (asks first) on the Downloads tab.
+Stage 3: Settings (the pages in their groups with coloured icons and the JIT pill; a page is the
+same page as before, pushed, with the island behind it and B back) and Search over installed
+games, the stores' games you have not installed (opens its store's own sheet), stores and Settings.
 
 Source checks only (no Swift compiler here); the PC's typecheck and the build compile it.
 """
@@ -159,12 +162,37 @@ check('.padLayer("remove", start: "rm-keep", back: close)' in dl and 'downloads.
       'Remove asks first and starts on Keep downloading')
 check('NewLookOverlays()' in library, 'the questions sit over every tab')
 
+# 6c. Stage 3: Settings and Search.
+pages_src = pages
+grid = (app / 'LibraryGridPage.swift').read_text(encoding='utf-8')
+check('case .settings: NewLookSettingsList(enableJIT: enableJIT, open: { lookSettingsPage = $0 })' in library,
+      'the Settings tab is the new-look list of pages')
+check('SettingsPagesList(startDock: startDock).scrollContentBackground(.hidden)' not in library, 'the old Settings list is gone from the new look')
+check('.navigationDestination(item: $lookSettingsPage) { page in SettingsPageView(page: page, startDock: startDock) }' in library,
+      'a Settings page is the same page as before')
+check('.modifier(NewLookSettingsChrome())' in pages_src and '.padLayer("settings-page", back: { dismiss() })' in look,
+      'a Settings page: the island behind it, B goes back')
+check('NewLookBadge(symbol: page.symbol, color: page.color)' in look and '.padItem("set-" + page.key' in look,
+      "Settings rows: the page's coloured icon, and the highlight")
+check('NewLookStatusPill(enableJIT: enableJIT)' in look[look.index('struct NewLookSettingsList'):], 'Settings: the JIT pill')
+srch = look[look.index('@MainActor enum NewLookSearch'):look.index('// MARK: - Settings')]
+for rules in ['SteamGamesRules.items(', 'EpicGamesRules.items(', 'GOGGamesRules.items(', 'ItchGamesRules.items(', 'EAGamesRules.items(']:
+    check(rules in srch, f'Search: {rules[:-7]} games you have not installed')
+check('where item.installed == nil && item.owned != nil' in srch, 'Search: only owned games that are not installed')
+check('L("Installed")' in srch and 'L("In your stores")' in srch and 'L("Stores")' in srch and 'L("Settings")' in srch,
+      'Search: Installed, In your stores, Stores, Settings')
+check('sheets.epicGame = .init(id: game.key)' in srch and 'sheets.steamGame = .init(id: id)' in srch
+      and '@Published var steamGame: Game<Int>?' in grid and '.onReceive(LibraryStoreSheets.shared.$steamGame)' in steamgames,
+      "Search: a store game opens its store's page and its own sheet")
+check('setting: { page in lookPick(.settings); lookSettingsPage = page }' in library, 'Search: a Settings page opens it')
+
 # 7. Words in all six languages.
 langs = ['de', 'es', 'ko', 'pt-BR', 'ru', 'zh-Hans']
 words = ['New look', 'Library', 'Stores', 'Downloads', 'Settings', 'Search', 'Stop', 'Get ready', 'First-time setup',
          'Start Steam', 'Starting %@', 'Open %@', 'Waiting for its window…', 'While playing', 'Uninstall %@', 'Go to Stores',
          '%@ of %@ signed in', '%@ installed · %@ in your library', 'Sign in to see your games', 'Change icon', 'Reset icon',
-         'Choose from Photos', 'Choose from Files', 'Remove %@ from Downloads?', 'Keep downloading', 'Pause', 'Resume', 'Try again']
+         'Choose from Photos', 'Choose from Files', 'Remove %@ from Downloads?', 'Keep downloading', 'Pause', 'Resume', 'Try again',
+         'Games, stores and settings', 'In your stores', 'Nothing matches. Try another name.', 'Getting games', 'Steam and Dock']
 missing = [w for w in words if not all(catalog.get(w, {}).get('localizations', {}).get(l, {}).get('stringUnit', {}).get('value') for l in langs)]
 check(not missing, 'the new look\'s words are translated' + (f' (missing: {missing})' if missing else ''))
 

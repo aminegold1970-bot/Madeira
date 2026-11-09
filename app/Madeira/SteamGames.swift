@@ -631,6 +631,12 @@ struct SteamGamesSection: View {
         }
         .sheet(isPresented: $showSignIn) { SteamSignInView() }
         .sheet(isPresented: $showWorkshop) { SteamWorkshopHub() }
+        // (new-look) Search's "In your stores": this game's sheet, once the Steam page shows.
+        .onReceive(LibraryStoreSheets.shared.$steamGame) { game in
+            guard let game else { return }
+            LibraryStoreSheets.shared.steamGame = nil
+            selected = SteamGameSelection(id: game.id)
+        }
         .alert("Steam", isPresented: Binding(get: { steam.error != nil }, set: { if !$0 { steam.error = nil } })) {
             Button("OK", role: .cancel) { steam.error = nil }
         } message: { Text(steam.error ?? "") }
