@@ -15881,12 +15881,84 @@ static NTSTATUS get_vprot_flags( DWORD protect, unsigned int *vprot, BOOL image 
  * "?" on any malformed/absent header. `image_base` must be the READABLE
  * mapped PE (RVA==offset). Not thread-safe on the returned pointer's contents,
  * but names live in the image's read-only .rdata so they're stable. */
+/* [stale-image] -- reads of a PE view that another thread (or this one) has just unmapped.
+ *
+ * Wave 21, StarCraft from Battle.net, 19:07 log: tid 047c, inside mprotect_exec's image copy path, read the export
+ * directory of the view its own NtUnmapViewOfSection had just removed (ClientSdk.dll self-remap) with plain loads. The
+ * load faulted; the Mach exception thread then waited for virtual_mutex in ios_vm_fault_lock and the freeze followed.
+ * A read of a view that may be gone goes through mach_vm_read_overwrite (it returns an error, it never faults), and the
+ * copy paths probe the first and last page of the source before they take a pool range.
+ * env.MADEIRA_SAFE_IMAGE_READ = 0 turns all of this off (default on). */
+static int ios_safe_image_read_enabled( void )
+{
+    static int cached = -1;
+    if (cached < 0)
+    {
+        const char *e = getenv( "MADEIRA_SAFE_IMAGE_READ" );
+        cached = !(e && e[0] == '0');
+    }
+    return cached;
+}
+
+/* Can the first and the last byte of [base, base+size) be read? Always TRUE when the switch is off. */
+static int ios_image_view_readable( const void *base, size_t size )
+{
+    unsigned char c;
+
+    if (!ios_safe_image_read_enabled()) return 1;
+    if (!base || !size) return 0;
+    return ios_safe_read( (uintptr_t)base, &c, 1 ) && ios_safe_read( (uintptr_t)base + size - 1, &c, 1 );
+}
+
+/* First 8 lines only. dprintf, never a Wine log macro: the caller may run in a section that holds locks. */
+static void ios_stale_image_log( const char *fn, const void *base, size_t size )
+{
+    static int logged;
+    TEB *teb;
+
+    if (__atomic_fetch_add( &logged, 1, __ATOMIC_RELAXED ) >= 8) return;
+    teb = NtCurrentTeb();
+    dprintf( 2, "[stale-image] #%d %s: the view %p+0x%lx can no longer be read (unmapped while it was being copied); "
+                "the copy is skipped, tid=%04x\n", logged, fn, base, (unsigned long)size,
+             teb ? (unsigned)(ULONG_PTR)teb->ClientId.UniqueThread : 0u );
+}
+
 const char *ios_pe_module_name( const void *image_base, size_t image_size )
 {
     const unsigned char *b = image_base;
     uint32_t lfanew, exp_rva, name_rva;
     const unsigned char *pe;
 
+    if (!b || image_size < 0x100) return "?";
+    if (ios_safe_image_read_enabled())
+    {
+        /* Same checks as below, every load through mach_vm_read_overwrite. The name is copied out of the view
+         * (a ring of 8 buffers) so a caller that prints it later does not read the view again. */
+        static char names[8][65];
+        static unsigned next;
+        unsigned char sig[2], nm[64];
+        uint16_t magic;
+        size_t i, cap;
+        char *out;
+
+        if (!ios_safe_read( (uintptr_t)b, sig, 2 ) || sig[0] != 'M' || sig[1] != 'Z') return "?";
+        if (!ios_safe_read( (uintptr_t)b + 0x3c, &lfanew, 4 )) return "?";
+        if ((size_t)lfanew + 0x90 > image_size) return "?";
+        if (!ios_safe_read( (uintptr_t)b + lfanew, sig, 2 ) || sig[0] != 'P' || sig[1] != 'E') return "?";
+        if (!ios_safe_read( (uintptr_t)b + lfanew + 0x18, &magic, 2 ) || magic != 0x20b) return "?";   /* PE32+ only */
+        if (!ios_safe_read( (uintptr_t)b + lfanew + 0x88, &exp_rva, 4 )) return "?";                  /* DataDir[0] Export VA */
+        if (!exp_rva || (size_t)exp_rva + 0x10 > image_size) return "?";
+        if (!ios_safe_read( (uintptr_t)b + exp_rva + 0x0c, &name_rva, 4 )) return "?";                /* Export Name */
+        if (!name_rva || (size_t)name_rva + 1 > image_size) return "?";
+        cap = image_size - name_rva;
+        if (cap > 64) cap = 64;
+        if (!ios_safe_read( (uintptr_t)b + name_rva, nm, cap )) return "?";
+        for (i = 0; i < cap; i++) if (!nm[i]) break;
+        if (i == cap) return "?";
+        out = names[__atomic_fetch_add( &next, 1, __ATOMIC_RELAXED ) & 7];
+        memcpy( out, nm, i + 1 );
+        return out;
+    }
     if (!b || image_size < 0x100) return "?";
     if (b[0] != 'M' || b[1] != 'Z') return "?";
     lfanew = *(const uint32_t *)(b + 0x3c);
@@ -20345,6 +20417,17 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                 return -1;
             }
 
+            /* [stale-image] the view this copy would read may be gone already (its own unmap, another
+             * thread's). Probe it before the pool range and the x18 / data-alignment scans below, which read it
+             * too. Same early-out as the refused loads above: the protect fails, nothing is allocated. */
+            if (!ios_image_view_readable( image_base, image_size ))
+            {
+                ios_stale_image_log( "mprotect_exec", image_base, image_size );
+                mprotect( base, size, PROT_READ );
+                errno = ENOMEM;
+                return -1;
+            }
+
             /* ml457 REVERTED (ml458) — DO NOT RE-ATTEMPT skipping pool copies
              * for pure-x64 images.  The premise ("x64 runs only through FEX, so
              * its pool copy is never entered") is FALSE: x64 guest RIPs ARE
@@ -20434,6 +20517,16 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
 
             /* Copy ENTIRE PE image to JIT pool (code + data + headers).
              * This preserves ADRP-based PC-relative references between sections. */
+            /* [stale-image] second probe, right before the copy: the allocation above is the longest wait in
+             * this function. The range just taken stays allocated (there is no release for a range that is not
+             * registered yet); the load fails like an exhausted pool instead of the thread faulting. */
+            if (!ios_image_view_readable( image_base, image_size ))
+            {
+                ios_stale_image_log( "mprotect_exec (before the copy)", image_base, image_size );
+                mprotect( base, size, PROT_READ );
+                errno = ENOMEM;
+                return -1;
+            }
             ios_jit_scan_nonexec( "pre-memcpy", ios_pe_module_name( image_base, image_size ),
                                   (char *)jit_rx_base + offset, image_size );
             memcpy((char *)jit_rw_base + offset, image_base, image_size);
@@ -21181,6 +21274,14 @@ int ios_jit_copy_module_for_child(void *module_addr, void *child_peb)
             dprintf(2, "[child-ntdll] mapping table FULL — cannot register child copy\n");
             return -1;
         }
+    }
+
+    /* [stale-image] the parent view may be gone (unmapped since it was registered): probe it before a pool
+     * range is taken and the scans below read it. */
+    if (!ios_image_view_readable( m->pe_base, m->size ))
+    {
+        ios_stale_image_log( "ios_jit_copy_module_for_child", m->pe_base, m->size );
+        return -1;
     }
 
     alloc_size = (m->size + pg - 1) & ~(pg - 1);
