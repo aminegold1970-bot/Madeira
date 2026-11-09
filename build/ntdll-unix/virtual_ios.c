@@ -4050,6 +4050,240 @@ static int ios_pool_recycle_code_range( size_t want )
     return transferred;
 }
 
+/* pool-tail-for-head: a free FEX code-buffer carve goes to the head when the head would otherwise fail.
+ *
+ * Wave 33, Battle.net + StarCraft: five "tail BIG" 128 MB grants (one per launcher/helper process)
+ * plus the 16 MB ones took the tail to 0x294b4000 of the 0x374a8000 pool (74.7 %, the tail's 3/4
+ * ceiling), the head had 0x94000 left, and every later image copy (POWRPROF.dll: "Required library
+ * 'POWRPROF.dll' does not exist") and anon RWX page (ClientSdk's 1.5 MB) failed EXHAUSTED -- while
+ * the exits of the dead helpers had left their code buffers FREE (retired) in ios_tail_carves. The
+ * head allocators only read the head freelist; a free carve was only ever offered to another FEX
+ * code buffer, so the space was idle. This is the reverse of ios_pool_take_freed_for_tail (ml1039):
+ * before an image copy or an anon RWX page fails, hand the smallest free carve that fits to the
+ * head freelist and let the normal allocator split it (remainder stays on the freelist).
+ *
+ * Eligibility is exactly what a later FEX reuse of the carve needs: free, retired ones only after the
+ * image reuse grace, mapped readable+executable throughout (ios_pool_recycle_range_ready), and a strict
+ * scan finds no thread's PC inside (ios_tail_carve_scan). Region C carves (below the pool span) are
+ * not taken. Lock order carve -> pool, as ios_pool_recycle_code_range.
+ *
+ * tail_resv: it is NOT lowered when the carve goes to the freelist. The counter is a plain byte count
+ * from the pool top; a carve in the middle cannot lower it without leaving a hole, and with pool-split a
+ * carve's grant can include spans it skipped over the holes (they became free carves of their own), so a
+ * decrease by the carve size would hand those out twice. The head gets the carve through the freelist,
+ * which does not look at tail_resv. Only in the one safe case -- an unsplit pool and the carve is the
+ * lowest one (its offset == pool - tail_resv), the counter is lowered by compare-and-swap and the bump
+ * cursor simply regains the space; no freelist entry then, or the bump would hand it out a second time.
+ *
+ * MADEIRA_POOL_TAIL_FOR_HEAD=0 turns it off. Logs [pool-tail-for-head] #n (cap 32). */
+static int ios_tail_for_head_enabled(void)
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_POOL_TAIL_FOR_HEAD" );
+        on = !(e && e[0] == '0' && !e[1]);
+    }
+    return on;
+}
+
+/* The smallest free carve in carves[0..n) that is ready for reuse, inside the pool span (not region C),
+ * page aligned and at least `want` bytes, that is not one of skip[0..nskip) (offsets already tried and
+ * refused this call). Returns its index or ~0u. Pure: no locks, no globals. */
+static unsigned ios_pool_pick_carve_for_head( const struct ios_tail_carve *carves, unsigned n, time_t now,
+                                              size_t want, size_t pool_size, const size_t *skip, unsigned nskip )
+{
+    unsigned i, k, best = ~0u;
+
+    for (i = 0; i < n; i++)
+    {
+        const struct ios_tail_carve *c = &carves[i];
+
+        if (!want || !ios_tail_carve_ready( c, now ) || c->size < want || (c->size & 0x3fff) || (c->off & 0x3fff)) continue;
+        if (c->off >= pool_size || c->size > pool_size - c->off) continue;   /* region C wraps; never taken */
+        for (k = 0; k < nskip; k++) if (skip[k] == c->off) break;
+        if (k < nskip) continue;
+        if (best == ~0u || c->size < carves[best].size) best = i;
+    }
+    return best;
+}
+
+/* The carve table once, at the first failure of a head allocation: where the tail's bytes are. */
+static void ios_tail_carve_census_once( const char *who, size_t want )
+{
+    static int done;
+    unsigned i, live = 0, freen = 0, retired = 0, in_grace = 0, low = 0, big_live = 0, total;
+    size_t live_b = 0, free_b = 0, retired_b = 0, largest_free = 0, grace_b = 0;
+    time_t now = time( NULL );
+
+    if (__sync_lock_test_and_set( &done, 1 )) return;
+    pthread_mutex_lock( &ios_tail_carve_lock );
+    total = ios_tail_carve_n;
+    for (i = 0; i < ios_tail_carve_n; i++)
+    {
+        const struct ios_tail_carve *c = &ios_tail_carves[i];
+
+        if (ios_tail_carve_in_low( c->off )) low++;
+        if (!c->free)
+        {
+            live++;
+            live_b += c->size;
+            if (c->size > 0x1000000) big_live++;
+            continue;
+        }
+        freen++;
+        free_b += c->size;
+        if (c->size > largest_free) largest_free = c->size;
+        if (c->retired)
+        {
+            retired++;
+            retired_b += c->size;
+            if (now - c->freed_at < IOS_POOL_REUSE_GRACE_SEC) { in_grace++; grace_b += c->size; }
+        }
+    }
+    pthread_mutex_unlock( &ios_tail_carve_lock );
+    dprintf( 2, "[pool-tail-for-head] census at the first head failure (%s, want=0x%lx): carves=%u/%d live=%u 0x%lx "
+                "(%u over 16MB) free=%u 0x%lx (retired by an exited process %u 0x%lx, of those still in grace %u 0x%lx) "
+                "largest_free=0x%lx region-C=%u tail_resv=0x%lx head=0x%lx/0x%lx freelist=%d\n",
+             who, (unsigned long)want, total, IOS_TAIL_CARVE_MAX, live, (unsigned long)live_b, big_live, freen,
+             (unsigned long)free_b, retired, (unsigned long)retired_b, in_grace, (unsigned long)grace_b,
+             (unsigned long)largest_free, low, (unsigned long)ios_jit_tail_reserved, (unsigned long)jit_pool_offset,
+             (unsigned long)ios_jit_pool_size_global, ios_pool_free_count );
+}
+
+/* Returns 1 when a carve of at least `want` bytes now belongs to the head (freelist, or the bump cursor's
+ * own space after a tail_resv decrease), 0 when none could be taken. The caller retries its allocation. */
+static int ios_pool_tail_for_head( size_t want, const char *who )
+{
+    static int taken_n;
+    size_t skip[8];
+    unsigned nskip = 0, attempt;
+    time_t now = time( NULL );
+    int done = 0;
+
+    if (!ios_tail_for_head_enabled() || !ios_jit_rx_base_global || !ios_jit_rw_base_global ||
+        !ios_jit_pool_size_global || !want || (want & 0x3fff) || ios_wow_base()) return 0;
+
+    for (attempt = 0; attempt < 8 && !done; attempt++)
+    {
+        unsigned best;
+        size_t off = 0, size = 0, tail_now;
+        time_t freed_at = 0;
+        int retired = 0, lowered = 0;
+
+        pthread_mutex_lock( &ios_tail_carve_lock );
+        best = ios_pool_pick_carve_for_head( ios_tail_carves, ios_tail_carve_n, now, want,
+                                             ios_jit_pool_size_global, skip, nskip );
+        if (best == ~0u)
+        {
+            pthread_mutex_unlock( &ios_tail_carve_lock );
+            break;
+        }
+        off = ios_tail_carves[best].off;
+        size = ios_tail_carves[best].size;
+        freed_at = ios_tail_carves[best].freed_at;
+        retired = ios_tail_carves[best].retired;
+        if (!ios_pool_recycle_range_ready( off, size ) ||
+            ios_tail_carve_scan( (char *)ios_jit_rx_base_global + off, size, 1 ))
+        {
+            skip[nskip++] = off;       /* not executable throughout, or a thread runs in it: try the next one */
+            pthread_mutex_unlock( &ios_tail_carve_lock );
+            continue;
+        }
+        tail_now = ios_jit_tail_reserved;
+        if (ios_jit_hole_end <= ios_jit_hole_off && tail_now <= ios_jit_pool_size_global &&
+            off == ios_jit_pool_size_global - tail_now && size <= tail_now &&
+            __sync_bool_compare_and_swap( &ios_jit_tail_reserved, tail_now, tail_now - size ))
+        {
+            ios_tail_carves[best] = ios_tail_carves[--ios_tail_carve_n];   /* lowest carve of an unsplit pool */
+            lowered = 1;
+            done = 1;
+        }
+        else
+        {
+            size_t live_off;
+            void *live_peb;
+
+            pthread_mutex_lock( &ios_pool_lock );
+            if (ios_pool_free_count < IOS_POOL_FREE_MAX &&
+                !ios_pool_live_overlap( (uintptr_t)ios_jit_rw_base_global + off, size, &live_off, &live_peb ) &&
+                ios_pool_free_put( ios_pool_freelist, &ios_pool_free_count, IOS_POOL_FREE_MAX,
+                                   off, size, freed_at, ios_pool_range_clean ))
+            {
+                ios_tail_carves[best] = ios_tail_carves[--ios_tail_carve_n];
+                done = 1;
+            }
+            else skip[nskip++] = off;
+            pthread_mutex_unlock( &ios_pool_lock );
+        }
+        pthread_mutex_unlock( &ios_tail_carve_lock );
+        if (done && __sync_add_and_fetch( &taken_n, 1 ) <= 32)
+            dprintf( 2, "[pool-tail-for-head] #%d took carve off=0x%lx size=0x%lx for want=0x%lx (%s; %s; "
+                        "tail_resv now 0x%lx)\n", taken_n, (unsigned long)off, (unsigned long)size,
+                     (unsigned long)want, who, lowered ? "tail_resv lowered, the bump cursor regains it"
+                     : retired ? "freed by an exited process, to the head freelist" : "FEX-released, to the head freelist",
+                     (unsigned long)ios_jit_tail_reserved );
+    }
+    if (!done)
+    {
+        static int none_n;
+        if (__sync_add_and_fetch( &none_n, 1 ) <= 16)
+            dprintf( 2, "[pool-tail-for-head] none for want=0x%lx (%s): no free carve of that size that is past its "
+                        "grace, executable throughout and not run in (tried %u)\n", (unsigned long)want, who, nskip );
+    }
+    return done;
+}
+
+/* Optional bound on FEX code buffers over 16 MB that are live at once (MADEIRA_POOL_BIG_MAX=<1..16>, unset or 0: no
+ * bound, the old behaviour). ios_pool_code_cap() grants a 128 MB buffer to ANY process while 128 MB of room remain,
+ * so Battle.net's launcher, helpers and agent each held one: five of them are 640 MB of the 886 MB pool. With the
+ * bound, a fresh grant over 16 MB is refused while that many are live (FEX's own ladder then halves to 16 MB);
+ * free carves are reused first as before and are not counted. */
+static int ios_pool_big_max(void)
+{
+    static int max = -1;
+    if (max < 0)
+    {
+        const char *e = getenv( "MADEIRA_POOL_BIG_MAX" );
+
+        max = 0;
+        if (e && *e >= '0' && *e <= '9')
+        {
+            char *end;
+            unsigned long v = strtoul( e, &end, 10 );
+            if (!*end && v >= 1 && v <= 16) max = (int)v;
+        }
+    }
+    return max;
+}
+
+static int ios_pool_big_live_at_limit(void)
+{
+    unsigned i, live = 0;
+    int max = ios_pool_big_max();
+
+    if (max <= 0) return 0;
+    pthread_mutex_lock( &ios_tail_carve_lock );
+    for (i = 0; i < ios_tail_carve_n; i++)
+        if (!ios_tail_carves[i].free && ios_tail_carves[i].size > 0x1000000 &&
+            !ios_tail_carve_in_low( ios_tail_carves[i].off )) live++;
+    pthread_mutex_unlock( &ios_tail_carve_lock );
+    return live >= (unsigned)max;
+}
+
+/* 1: a fresh buffer of this size is refused by the bound (the caller returns STATUS_NO_MEMORY; FEX halves down). */
+static int ios_pool_big_refuse( size_t alloc_size )
+{
+    static int refused_n;
+
+    if (alloc_size <= 0x1000000 || !ios_pool_big_live_at_limit()) return 0;
+    if (__sync_add_and_fetch( &refused_n, 1 ) <= 16)
+        dprintf(2, "[pool-tail-for-head] BIG bound: refusing a fresh 0x%lx buffer, MADEIRA_POOL_BIG_MAX=%d are live "
+                "(tail_resv=0x%lx) so FEX halves down\n", (unsigned long)alloc_size, ios_pool_big_max(),
+                (unsigned long)ios_jit_tail_reserved);
+    return 1;
+}
+
 /* iOS-Madeira ml613: WHICH TAIL CARVE DOES THIS HOST PC LIVE IN, AND IS IT FREE?
  *
  * ml612's crash faulted at host pc 0x15361d6d0, which is +0x496d0 into the 16MB
@@ -20265,6 +20499,13 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                 size_t offset = ios_pool_alloc_range(alloc_size, jit_pool_size - ios_jit_tail_reserved);
                 if (offset == (size_t)-1)
                 {
+                    /* pool-tail-for-head: a free FEX code buffer may hold the space the head lacks */
+                    ios_tail_carve_census_once( "anon RWX", alloc_size );
+                    if (ios_pool_tail_for_head( alloc_size, "anon RWX" ))
+                        offset = ios_pool_alloc_range(alloc_size, jit_pool_size - ios_jit_tail_reserved);
+                }
+                if (offset == (size_t)-1)
+                {
                     ERR("iOS JIT: pool exhausted for anon RWX %p+0x%lx\n",
                         base, (unsigned long)size);
                     dprintf(2, "[jit-pool] EXHAUSTED (anon RWX): want=0x%lx bump=0x%lx/0x%lx tail_resv=0x%lx freelist=%d — FAILING allocation\n",
@@ -20542,6 +20783,13 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                 if (offset == (size_t)-1) offset = ios_pool_low_image_range( alloc_size );
                 if (offset == (size_t)-1 && ios_pool_recycle_code_range( alloc_size ))
                     offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);
+                if (offset == (size_t)-1)
+                {
+                    /* pool-tail-for-head: a free FEX code buffer may hold the space the head lacks */
+                    ios_tail_carve_census_once( "image", alloc_size );
+                    if (ios_pool_tail_for_head( alloc_size, "image" ))
+                        offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);
+                }
             }
             if (!reload_jit && offset != (size_t)-1 && data_delta)
             {
@@ -35330,6 +35578,7 @@ retry_code_carve_reuse:
         size_t reserve_offset, tail_added, tail_skipped = 0;
         size_t skip_off[3], skip_size[3];
         int skip_n = 0;
+        if (ios_pool_big_refuse( alloc_size )) return STATUS_NO_MEMORY;   /* pool-tail-for-head: MADEIRA_POOL_BIG_MAX */
         if (ios_jit_hole_end > ios_jit_hole_off)
         {
             /* madeira-bcd split pool: a carve that would overlap a hole goes
