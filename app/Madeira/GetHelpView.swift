@@ -562,6 +562,8 @@ extension View {
         sheet(isPresented: open, onDismiss: closed) {
             GetHelpSheet(target: GetHelpTarget(title: entry.title, windowsPath: entry.windowsPath, reason: "player"))
                 .modifier(ClaimGamepadEvents())
+                // The new look: the sheet takes the controller itself (B closes, A its main button).
+                .padLayer("get-help", back: nil)
                 .logScreen("get help: \(entry.title)")
         }
     }

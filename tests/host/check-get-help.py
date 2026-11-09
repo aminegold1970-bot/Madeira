@@ -58,10 +58,12 @@ check(not re.search(r'x-madeira-key[^\n]*"[A-Za-z0-9]{20,}"', core + view), 'no 
 # 3. Game details.
 check('+ (GetHelp.enabled ? ["help"] : [])' in lib, 'the ring reaches Get Help')
 check('case "help": getHelp = true' in lib, 'A on the ring opens Get Help')
-check('detailRow("help", last: true) { GetHelpRow { getHelp = true }' in lib, 'the Get Help row on Game details')
+check('detailRow("help", last: true) { GetHelpRow { getHelp = true }' in lib and 'lookRow("gp-help", last: true, press: { getHelp = true })' in lib,
+      'the Get Help row on Game details (details-rebuild row; the new look\'s page too)')
 check('.getHelpSheet($getHelp, entry: entry) { reloadBCD() }' in lib, 'the page reads the config again after the sheet')
 check('GetHelpUndoSection(windowsPath: entry.windowsPath' in lib, 'Undo Get Help on the Advanced page')
-check('guard path.isEmpty, !getHelp, !leaving' in lib and 'guard !getHelp, !leaving, !findCover' in lib, 'the page leaves the controller to the sheet while it is open')
+check('guard !NewLook.enabled, path.isEmpty, !getHelp, !leaving' in lib and 'guard !NewLook.enabled, !getHelp, !leaving, !findCover' in lib
+      and 'guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmSteamUninstall' in lib, 'the page leaves the controller to the sheet while it is open')
 check('.modifier(GetHelpOffer(play: play))' in lib, 'the library shows the offer (and starts Play Again)')
 # 3b. (get-help-auto) Get Help opens by itself after a launch error, and walks through the answer.
 check('.modifier(GetHelpStartScreen())' in lib, 'the starting screen hosts its own Get Help sheet')

@@ -268,13 +268,18 @@ enum LogTrail {
 
     /// The ring's place now, for a press's before and after.
     @MainActor static var ring: String {
+        if PadHighlight.enabled {
+            let pad = PadHighlight.shared
+            guard let focus = pad.focus else { return pad.shown ? "on nothing" : "hidden" }
+            return (pad.shown ? focus : "hidden (was \(focus))") + (pad.layerName == PadLayer.root ? "" : " in \(pad.layerName)")
+        }
         let pad = MenuPad.shared
         guard let focus = pad.focus else { return pad.ring ? "on nothing" : "hidden" }
         return pad.ring ? focus : "hidden (was \(focus))"
     }
 
     static let buttonNames: [String: String] = [
-        "up": "up", "down": "down", "left": "left", "right": "right", "accept": "A", "back": "B", "add": "Y",
+        "up": "up", "down": "down", "left": "left", "right": "right", "accept": "A", "back": "B", "add": "Y", "play": "X",
         "menu": "Menu", "search": "View", "previous": "L1", "next": "R1", "pageUp": "L2", "pageDown": "R2",
     ]
 

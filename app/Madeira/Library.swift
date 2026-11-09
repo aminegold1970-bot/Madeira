@@ -140,8 +140,8 @@ enum BuildStamp {
 /// 1's physical pad) so there is no second timer. While the library owns input
 /// (no session, or the in-game menu is open) GamepadInput publishes a neutral
 /// pad to Windows. D-pad or left stick moves the focus, A opens, B goes back,
-/// Y adds a game, a shoulder switches tabs (with the store sidebar: stores,
-/// MenuPad.swift); in a session Back+Start opens the menu. A held direction
+/// Y adds a game, a shoulder switches tabs, X plays (the new look's highlight,
+/// PadHighlight.swift); in a session Back+Start opens the menu. A held direction
 /// repeats (0.35 s, then every 0.1 s); the triggers page up and down and View
 /// is search. MADEIRA_FRONTEND_CONTROLLER=0 turns navigation off.
 final class LibraryController: ObservableObject, @unchecked Sendable {
@@ -197,7 +197,7 @@ final class LibraryController: ObservableObject, @unchecked Sendable {
         if !own, buttons & 0x30 == 0x30, pressed & 0x30 != 0 { command = "menu" }
         if own {
             let names: [(UInt32, String)] = [(1, "up"), (2, "down"), (4, "left"), (8, "right"), (0x1000, "accept"), (0x2000, "back"),
-                                             (0x8000, "add"), (0x10, "menu"), (0x20, "search"), (0x100, "previous"), (0x200, "next"),
+                                             (0x8000, "add"), (0x4000, "play"), (0x10, "menu"), (0x20, "search"), (0x100, "previous"), (0x200, "next"),
                                              (0x10000, "pageUp"), (0x20000, "pageDown")]
             for (mask, name) in names where pressed & mask != 0 { command = name; break }
             if command == nil, pressed != 0 { LogTrail.pressedUnused(pressed) }
@@ -3563,8 +3563,6 @@ struct LibraryView: View {
     /// The Settings tab's own search text, kept apart from the library's.
     @State private var settingsSearch = ""
     @State private var focused: UUID?
-    /// A controller changed the store while on the page: ring its first cover once it is laid out (MenuPad).
-    @State private var padEnter = false
     @ObservedObject private var controller = LibraryController.shared
     @ObservedObject private var input = InputSettings.shared
     @State private var tab = 0
@@ -3577,9 +3575,13 @@ struct LibraryView: View {
     /// The new grid (LibraryGridPage.swift): off by default, and its stored size (a position on the levels).
     @AppStorage(LibraryGridArm.key) private var zoomableGrid = false
     @AppStorage(GridZoomHapticPlayer.key) private var zoomHaptics = true
-    /// Settings › Appearance › Store sidebar (LibrarySidebar.swift).
-    @AppStorage(LibrarySidebar.settingKey) private var sidebarOn = true
-    private var sidebarShown: Bool { LibrarySidebar.enabled && sidebarOn }
+    /// Settings › Appearance › New look (NewLook.swift): the tab bar, the new Library and game page.
+    @AppStorage(NewLook.key) private var newLookOn = true
+    private var newLook: Bool { NewLook.allowed && newLookOn }
+    @State private var lookTab: NewLookTab = .library
+    @State private var lookSearch = ""
+    /// Menu on a cover: its options (NewLookOptionsSheet).
+    @State private var lookOptions: LibraryEntry?
     @AppStorage(LibraryGridSize.key) private var gridPosition: Double = -1
     @AppStorage("madeiraLibrarySort") private var sort = "played"
     @AppStorage("madeiraLibraryGroup") private var group = "platform"
@@ -3588,8 +3590,6 @@ struct LibraryView: View {
     @AppStorage("madeiraLibraryHideOthers") private var hideOthers = false
     // The store tab shown with Group by Platform (LibraryStoreTab).
     @AppStorage(LibraryStoreTab.key) private var storeTab = LibraryStoreTab.all.rawValue
-    // The shelf the store sidebar shows (LibrarySidebar.swift).
-    @AppStorage(LibrarySidebar.key) private var shelf = LibraryShelf.ready.rawValue
     private var storeTabs: [LibraryStoreTab] {
         group == "platform" ? LibraryStoreTab.available(steam: MadeiraDock.enabled && (SteamGamesSection.shown || SteamGamesSection.hasInstalled)) : []
     }
@@ -3628,44 +3628,41 @@ struct LibraryView: View {
         // The system tab bar: on iOS 26 it is the floating Liquid Glass bar whose
         // glass selection slides between the tabs and follows a drag. Icons only; the
         // names stay for VoiceOver.
-        TabView(selection: Binding(get: { tab }, set: { switchTab(to: $0) })) {
-            // The card layouts: the zoomable page or the original one (LibraryGridArm).
-            // The store sidebar (LibrarySidebar.swift) unless env.MADEIRA_LIBRARY_SIDEBAR = 0.
-            Group {
-                if sidebarShown { sidebarLibrary }
-                else if LibraryGridArm.zoomable(setting: zoomableGrid, layout: layout) { zoomableLibrary } else { library }
+        Group {
+        if newLook {
+            newLookBody
+        } else {
+            TabView(selection: Binding(get: { tab }, set: { switchTab(to: $0) })) {
+                // The card layouts: the zoomable page or the original one (LibraryGridArm).
+                // (Wave 8's store sidebar is gone: the new look replaced it, Cameron Nov 9.)
+                Group {
+                    if LibraryGridArm.zoomable(setting: zoomableGrid, layout: layout) { zoomableLibrary } else { library }
+                }
+                    .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+                    .tabItem { Image(systemName: "square.grid.2x2.fill").accessibilityLabel("Library") }
+                    .tag(0)
+                settingsTab
+                    .tabItem { Image(systemName: "gearshape.fill").accessibilityLabel("Settings") }
+                    .tag(1)
             }
-                .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-                .tabItem { Image(systemName: "square.grid.2x2.fill").accessibilityLabel("Library") }
-                // With the sidebar the Library and Settings switch goes: Settings is the gear at the
-                // bottom of the sidebar, and Settings has its own way back to the library.
-                .toolbar(sidebarShown ? .hidden : .automatic, for: .tabBar)
-                .tag(0)
-            settingsTab
-                .tabItem { Image(systemName: "gearshape.fill").accessibilityLabel("Settings") }
-                .toolbar(sidebarShown ? .hidden : .automatic, for: .tabBar)
-                .tag(1)
+            // The system search field (Liquid Glass on iOS 26) in the title's place, left
+            // of the library's buttons, on both tabs; each tab keeps its own text.
+            .background(LibraryNavSearch(text: tab == 0 ? $search : $settingsSearch,
+                                         placeholder: tab == 0 ? L("Search your library") : L("Search settings"))
+                .frame(width: 0, height: 0))
+            // Each tab is hosted by the tab bar controller, so a toolbar set inside a tab
+            // would not reach the navigation bar: the library's lives here.
+            // The title is a large leading toolbar item, level with the library's
+            // buttons like an App Store tab title; the bar's centred one is cleared.
+            // The trailing glass group changes with the tab (switchTab animates it),
+            // which iOS 26 draws as a Liquid Glass morph between the two.
+            .navigationTitle("")
+            .toolbar {
+                LibraryLargeTitle()
+                if tab == 0 { libraryToolbar } else { settingsToolbar }
+            }
         }
-        // The system search field (Liquid Glass on iOS 26) in the title's place, left
-        // of the library's buttons, on both tabs; each tab keeps its own text.
-        .background(LibraryNavSearch(text: tab == 0 ? $search : $settingsSearch,
-                                     placeholder: tab == 0 ? L("Search your library") : L("Search settings"))
-            .frame(width: 0, height: 0))
-        // Each tab is hosted by the tab bar controller, so a toolbar set inside a tab
-        // would not reach the navigation bar: the library's lives here.
-        // The title is a large leading toolbar item, level with the library's
-        // buttons like an App Store tab title; the bar's centred one is cleared.
-        // The trailing glass group changes with the tab (switchTab animates it),
-        // which iOS 26 draws as a Liquid Glass morph between the two.
-        .navigationTitle("")
-        .toolbar {
-            LibraryLargeTitle()
-            if tab == 0 { libraryToolbar } else { settingsToolbar }
         }
-        // The store sidebar runs the full height of the screen, so on its page the title,
-        // search and buttons move beside it (LibrarySidebarHeader) and the bar is hidden.
-        // iPad Settings with the sidebar (SettingsSplit) draws its own title, search and status too.
-        .toolbar(sidebarShown && (tab == 0 || (LibrarySidebar.padSettings && SettingsPages.enabled)) ? .hidden : .automatic, for: .navigationBar)
         // On the tab view, not inside one tab's page: an alert attached to the Library
         // page cannot present while Settings is showing, so an error raised there (its
         // Enable JIT, for one) waited until the Library tab came back.
@@ -3697,22 +3694,16 @@ struct LibraryView: View {
         .onAppear { GlassSkin.shared.start() }
         .onDisappear { GlassSkin.shared.stop() }
         .onReceive(controller.commands) { command in
-            guard selected == nil, !browser, !onboarding.presented, GetHelpCenter.shared.open == nil else { return }
-            // The shoulders switch tabs; with the store sidebar they switch stores (MenuPad.swift),
-            // and in Settings Menu (and B on iPad, where Settings has no pushed pages) goes back to
-            // the library, as the tab switch is hidden.
-            if !sidebarShown, command == "previous" || command == "next" { switchTab(to: 1 - tab) }
-            if sidebarShown, MenuPad.enabled, tab == 1, MenuPad.shared.sheets == 0, Date() >= MenuPad.shared.quietUntil,
-               command == "menu" || (command == "back" && LibrarySidebar.padSettings && SettingsPages.enabled) {
-                MenuPad.shared.show(); switchTab(to: 0)
-            }
+            guard !newLook, selected == nil, !browser, !onboarding.presented, GetHelpCenter.shared.open == nil else { return }
+            // The shoulders switch tabs.
+            if command == "previous" || command == "next" { switchTab(to: 1 - tab) }
         }
     }
     @ToolbarContentBuilder private var libraryToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) { libraryOptions }
         ToolbarItem(placement: .topBarTrailing) { Button { browser = true } label: { Label("Add executable", systemImage: "plus") } }
     }
-    /// The library's layout, Group by and Sort by menu: in the bar, or beside the store sidebar.
+    /// The library's layout, Group by and Sort by menu, in the bar.
     private var libraryOptions: some View {
             Menu {
                 if zoomableGrid {
@@ -3737,15 +3728,12 @@ struct LibraryView: View {
                         Label("Compact list", systemImage: "list.dash").tag("compactList")
                     }
                 }
-                // The sidebar groups by store itself.
-                if !sidebarShown {
                 Picker("Group by", selection: $group) {
                     Label("Last played", systemImage: "clock.arrow.circlepath").tag("played")
                     Label("Installed", systemImage: "arrow.down.circle").tag("installed")
                     Label("Platform", systemImage: "square.stack").tag("platform")
                     Label("None", systemImage: "square.grid.2x2").tag("none")
                 }.pickerStyle(.menu)
-                }
                 Picker("Sort by", selection: $sort) {
                     Label("Last played", systemImage: "clock").tag("played")
                     Label("Name", systemImage: "textformat.abc").tag("name")
@@ -3755,12 +3743,6 @@ struct LibraryView: View {
             } label: { Label("Library options", systemImage: "line.3.horizontal.decrease") }
     }
     @ToolbarContentBuilder private var settingsToolbar: some ToolbarContent {
-        // The tab switch is hidden with the sidebar: the way back to the library (iPhone).
-        if sidebarShown {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { switchTab(to: 0) } label: { Label(L("Library"), systemImage: "square.grid.2x2") }
-            }
-        }
         ToolbarItem(placement: .topBarTrailing) {
             Button(action: enableJIT) {
                 HStack(spacing: 6) {
@@ -3785,11 +3767,7 @@ struct LibraryView: View {
     /// The Settings tab: its pages (SettingsPages.swift), or, while the search field holds
     /// text or with env.MADEIRA_SETTINGS_PAGES = 0, the one long page below.
     @ViewBuilder private var settingsTab: some View {
-        if sidebarShown, SettingsPages.enabled, LibrarySidebar.padSettings {
-            // iPad: laid out like the iPad's Settings app, the list always on the left (SettingsPages.swift).
-            SettingsSplit(search: $settingsSearch, startDock: startDock,
-                          enableJIT: enableJIT, library: { switchTab(to: 0) }, active: tab == 1) { settings }
-        } else if SettingsPages.enabled, settingsSearch.trimmingCharacters(in: .whitespaces).isEmpty {
+        if SettingsPages.enabled, settingsSearch.trimmingCharacters(in: .whitespaces).isEmpty {
             SettingsPagesList(startDock: startDock)
         } else {
             settings
@@ -3856,18 +3834,18 @@ struct LibraryView: View {
                     Text("Flowing chrome on the bars and the Desktop button. Off, they use the system's Liquid Glass.")
                 }
             }
-            if settingsShow("appearance", "grid", "library", "new", "zoom", "pinch", "haptics", "cards", "sidebar", "store") {
+            if settingsShow("appearance", "grid", "library", "new", "zoom", "pinch", "haptics", "cards", "new look", "look", "store") {
                 Section {
-                    if LibrarySidebar.enabled {
-                        Toggle("Store sidebar", isOn: $sidebarOn)
+                    if NewLook.allowed {
+                        Toggle("New look", isOn: $newLookOn)
                     }
                     Toggle("New library grid", isOn: $zoomableGrid)
                     if zoomableGrid {
                         Toggle("Zoom haptics", isOn: $zoomHaptics)
                     }
                 } footer: {
-                    Text(LibrarySidebar.enabled
-                         ? L("Store sidebar lists your stores down the left of the library. Off, the library is one page with store tabs, as before. New library grid applies only with the sidebar off: pinch the cards to change how many fit across. Zoom haptics click as the pinch crosses a size.")
+                    Text(NewLook.allowed
+                         ? L("New look: a tab bar, every installed game on one page, the Madeira island behind it and one controller highlight. Off, the library is one page with store tabs, as before. New library grid applies only with New look off: pinch the cards to change how many fit across. Zoom haptics click as the pinch crosses a size.")
                          : L("Pinch the library's cards to change how many fit across. Off, the cards use the original grid. Zoom haptics click as the pinch crosses a size."))
                 }
             }
@@ -3996,7 +3974,7 @@ struct LibraryView: View {
         }
         .refreshable { await SteamGamesSection.refresh() }
         .onReceive(controller.commands) { command in
-            guard tab == 0, selected == nil, !browser, !onboarding.presented else { return }
+            guard !newLook, tab == 0, selected == nil, !browser, !onboarding.presented else { return }
             let items = focusOrder
             let ids = [LibraryEntry.desktopID] + items.map(\.id)
             let index = ids.firstIndex(where: { $0 == focused }) ?? 0
@@ -4022,166 +4000,6 @@ struct LibraryView: View {
         }
         }
     }
-    /// The store sidebar's page (LibrarySidebar.swift): a list of shelves on the left and the
-    /// chosen one on the right. A store's page is its own section, as on the page above, so
-    /// sign-in, installs and game pages work the same; Ready to play lists every installed
-    /// game; Other games the games you added.
-    private var sidebarLibrary: some View {
-        LibrarySidebarFrame(selection: $shelf,
-                            readyCount: LibraryReadyGame.all(search: "").count,
-                            otherCount: LibraryReadyGame.added().count,
-                            search: $search,
-                            desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry },
-                            settings: { switchTab(to: 1) }) { shelf, width, rail in
-            ScrollViewReader { reader in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    // The bar's buttons beside the full-height sidebar (its title and search are in the list),
-                    // and JIT and Memory+ when the list is folded to icons.
-                    LibrarySidebarHeader(search: $search, rail: rail, options: { libraryOptions }, add: { browser = true })
-                    switch shelf {
-                    case .ready:
-                        LibraryReadyGames(search: search, width: width, open: { selected = $0 })
-                    case .steam:
-                        SteamGamesSection(search: search, layout: layout, sort: sort, width: width, part: .all, open: { selected = $0 })
-                    case .epic:
-                        EpicGamesSection(search: search, layout: layout, width: width, open: { selected = $0 })
-                    case .gog:
-                        GOGGamesSection(search: search, layout: layout, width: width, open: { selected = $0 })
-                    case .itch:
-                        ItchGamesSection(search: search, layout: layout, width: width, open: { selected = $0 })
-                    case .ea:
-                        EAGamesSection(search: search, layout: layout, width: width, open: { selected = $0 })
-                    case .other:
-                        LibraryShelfTitle(title: L("Other games"), note: L("Games that aren't from a store."))
-                        if entries.isEmpty {
-                            Text(search.isEmpty
-                                 ? L("Copy a game's folder into Madeira › wine › drive_c with the Files app, then tap + and choose its .exe.")
-                                 : L("No other games match your search."))
-                                .foregroundStyle(.secondary)
-                        } else {
-                            cells(entries, width: width)
-                        }
-                        Button { browser = true } label: {
-                            Label("Add a game", systemImage: "plus").font(.headline).frame(minHeight: 44).padding(.horizontal, 18)
-                                .foregroundStyle(.white).background(LibrarySidebar.blue, in: Capsule())
-                        }.buttonStyle(.plain)
-                            .menuPad("other:add", cornerRadius: 22) { browser = true }
-                    }
-                }
-                // Ambient light behind the store sections' cards, as on the page above.
-                .backgroundPreferenceValue(AmbientGlowKey.self) { AmbientGlowLayer(items: $0) }
-                .padding(16).frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
-                // Where the controller-reachable covers and buttons are (MenuPad.swift).
-                .coordinateSpace(name: MenuPadSpace.name)
-                .onPreferenceChange(MenuPadFrames.self) { frames in
-                    MenuPad.shared.frames = frames
-                    if padEnter, let first = MenuPad.shared.entry(for: LibraryShelf.current(self.shelf)) {
-                        padEnter = false; MenuPad.shared.move(to: first)
-                    }
-                }
-            }
-            .refreshable { await SteamGamesSection.refresh() }
-            .id(shelf)
-            // A new store's page replaces the old one at once: no cross-fade, which looked like
-            // ghosting and felt slow (Cameron, Wave 9).
-            .transition(.identity)
-            // The ringed cover stays on screen.
-            .onReceive(MenuPad.shared.$focus) { id in
-                guard let id, !id.hasPrefix("side:") else { return }
-                withAnimation(MenuPad.animation) { reader.scrollTo(id, anchor: .center) }
-            }
-            }
-        }
-        // A controller: the ring over the sidebar and the page (MenuPad.swift); without it
-        // (env.MADEIRA_MENU_CONTROLLER = 0) up and down change the shelf and + adds a game.
-        .onReceive(controller.commands) { command in
-            guard tab == 0, selected == nil, !browser, !onboarding.presented, MenuPad.shared.sheets == 0,
-                  Date() >= MenuPad.shared.quietUntil else { return }
-            if MenuPad.enabled { padCommand(command); return }
-            if command == "add" { browser = true }
-            else if command == "up" || command == "down" {
-                let shelves = LibraryShelf.available
-                let index = shelves.firstIndex(of: LibraryShelf.current(shelf)) ?? 0
-                let next = shelves[(index + (command == "up" ? -1 : 1) + shelves.count) % shelves.count]
-                next.unfold(); shelf = next.rawValue
-            }
-        }
-        .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit))
-        .onChange(of: scenePhase) { _, phase in if phase == .active { model.refreshFlag() } }
-        .onAppear {
-            GlassSkin.shared.start()
-            if MenuPad.enabled { MenuPad.shared.claimControllerEvents() }
-        }
-        // A game page closed (B on a controller closes it): that press is not the library's too.
-        .onChange(of: selected == nil) { _, closed in if closed { MenuPad.shared.quietUntil = Date().addingTimeInterval(0.3) } }
-    }
-    /// One controller press on the store sidebar's library (MenuPad.swift).
-    private func padCommand(_ command: String) {
-        let pad = MenuPad.shared
-        let current = LibraryShelf.current(shelf)
-        // A ringed cover that is no longer on the page (another store was picked by touch):
-        // the ring goes to the store's row.
-        if !pad.onSidebar, let ringed = pad.focus, pad.frames[ringed] == nil { pad.move(to: MenuPad.side(current)) }
-        // The first press (or the first after a touch) only shows the ring, where it was;
-        // at the very first, on the page's first cover.
-        if pad.show() {
-            if pad.focus == nil { pad.move(to: pad.entry(for: current) ?? MenuPad.side(current)) }
-            if ["up", "down", "left", "right", "accept"].contains(command) { return }
-        }
-        let rows = LibraryShelf.available.map(MenuPad.side) + [MenuPad.desktopRow, MenuPad.settingsRow]
-        let focus = pad.focus ?? MenuPad.side(current)
-        func pick(_ next: LibraryShelf, enter: Bool) {
-            next.unfold()
-            if next != current {
-                var instant = Transaction(); instant.disablesAnimations = true
-                withTransaction(instant) { shelf = next.rawValue }
-                pad.frames = [:]
-            }
-            LogStore.shared.log("[menu-pad] store=\(next.rawValue)")
-            // The ring goes to the store's row, and into its page once the page is laid out
-            // (it stays on the row when the page has nothing to ring).
-            if enter, next == current, let first = pad.entry(for: next) { pad.move(to: first) }
-            else { pad.move(to: MenuPad.side(next)); padEnter = enter }
-        }
-        switch command {
-        case "up", "down":
-            if pad.onSidebar {
-                let index = rows.firstIndex(of: focus) ?? 0
-                pad.move(to: rows[max(0, min(rows.count - 1, index + (command == "up" ? -1 : 1)))])
-            } else if let from = pad.frames[focus], let next = MenuPad.nearest(from: from, direction: command, in: pad.frames) {
-                pad.move(to: next)
-            }
-        case "pageUp", "pageDown":
-            guard !pad.onSidebar, let from = pad.frames[focus] else { return }
-            let jump = max(300, (UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.height }.first ?? 800) * 0.75)
-            if let next = MenuPad.nearest(from: from, direction: command == "pageUp" ? "up" : "down", in: pad.frames, jump: jump) { pad.move(to: next) }
-        case "left":
-            guard !pad.onSidebar else { return }
-            if let from = pad.frames[focus], let next = MenuPad.nearest(from: from, direction: "left", in: pad.frames) { pad.move(to: next) }
-            else { pad.move(to: MenuPad.side(current)) }
-        case "right":
-            if pad.onSidebar { pick(current, enter: true) }
-            else if let from = pad.frames[focus], let next = MenuPad.nearest(from: from, direction: "right", in: pad.frames) { pad.move(to: next) }
-        case "accept":
-            if focus == MenuPad.desktopRow { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry }
-            else if focus == MenuPad.settingsRow { switchTab(to: 1) }
-            else if pad.onSidebar, let next = LibraryShelf(rawValue: String(focus.dropFirst(5))) { pick(next, enter: true) }
-            else { LogStore.shared.log("[menu-pad] open \(focus)"); pad.press.send(focus) }
-        case "back":
-            if !pad.onSidebar { pad.move(to: MenuPad.side(current)) }
-        case "previous", "next":
-            let shelves = LibraryShelf.available
-            let index = shelves.firstIndex(of: current) ?? 0
-            pick(shelves[(index + (command == "previous" ? -1 : 1) + shelves.count) % shelves.count], enter: !pad.onSidebar)
-        case "add": browser = true
-        case "menu": switchTab(to: 1)
-        case "search": pad.search.send()
-        default: break
-        }
-        if !pad.onSidebar, let ringed = pad.focus { pad.remembered[LibraryShelf.current(shelf).rawValue] = ringed }
-    }
-
     /// The Desktop button at the top of the page (both grids).
     private var desktopButton: some View {
         HStack {
@@ -4240,7 +4058,7 @@ struct LibraryView: View {
                         open: { selected = $0 },
                         desktop: { AnyView(desktopButton) })
         .onReceive(controller.commands) { command in
-            guard tab == 0, selected == nil, !browser, !onboarding.presented else { return }
+            guard !newLook, tab == 0, selected == nil, !browser, !onboarding.presented else { return }
             let items = focusOrder
             let ids = [LibraryEntry.desktopID] + items.map(\.id)
             let index = ids.firstIndex(where: { $0 == focused }) ?? 0
@@ -4313,6 +4131,24 @@ private struct LibrarySheets: ViewModifier {
     @Binding var selected: LibraryEntry?
     var play: (LibraryEntry) -> Void
     @ObservedObject var jit: JITCoordinator
+    /// The new look's tab bar on the game page: picks a tab after the page closes.
+    var tab: ((NewLookTab) -> Void)? = nil
+    private func detail(_ entry: LibraryEntry) -> some View {
+        // The details page stays up until the session's starting screen takes over (or an error needs the library's alert).
+        LibraryDetail(entry: entry, play: { profile in
+            play(profile)
+            // Not while Play is still enabling JIT: the session's start, an error, or
+            // JIT setup closes the page then.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+                if selected?.id == entry.id, model.startingJIT != entry.id { selected = nil }
+            }
+        }, pickTab: tab.map { pick -> (NewLookTab) -> Void in { item in selected = nil; pick(item) } })
+        // The game page: A is Play and B is back (LibraryDetail); the system's own focus must
+        // not also walk its rows and press them (Cameron, Wave 9: A on a game card "clicks
+        // through the options"). MenuPad also claims the window.
+        .modifier(ClaimGamepadEvents())
+        .logScreen("game page: \(entry.title)")
+    }
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $browser) {
@@ -4325,22 +4161,9 @@ private struct LibrarySheets: ViewModifier {
                 .modifier(ClaimGamepadEvents())
                 .logScreen("add a game")
             }
-            .sheet(item: $selected) { entry in
-                // The details page stays up until the session's starting screen takes over (or an error needs the library's alert).
-                LibraryDetail(entry: entry, play: { profile in
-                    play(profile)
-                    // Not while Play is still enabling JIT: the session's start, an error, or
-                    // JIT setup closes the page then.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
-                        if selected?.id == entry.id, model.startingJIT != entry.id { selected = nil }
-                    }
-                })
-                // The game page: A is Play and B is back (LibraryDetail); the system's own focus must
-                // not also walk its rows and press them (Cameron, Wave 9: A on a game card "clicks
-                // through the options"). MenuPad also claims the window.
-                .modifier(ClaimGamepadEvents())
-                .logScreen("game page: \(entry.title)")
-            }
+            // The new look's game page covers the screen, with the tab bar on it (NewLook.swift).
+            .sheet(item: NewLook.enabled ? .constant(nil) : $selected) { entry in detail(entry) }
+            .fullScreenCover(item: NewLook.enabled ? $selected : .constant(nil)) { entry in detail(entry) }
             .onChange(of: model.current) { _, current in if current != nil { selected = nil } }
             .onChange(of: model.error) { _, error in if error != nil { selected = nil } }
             .onChange(of: model.restartNotice) { _, notice in if notice != nil { selected = nil } }
@@ -4407,6 +4230,8 @@ private struct LibraryPlayStyle: ButtonStyle {
 struct LibraryDetail: View {
     @State internal var entry: LibraryEntry
     var play: (LibraryEntry) -> Void
+    /// The new look's tab bar on this page (LibrarySheets): closes the page, then opens the tab.
+    var pickTab: ((NewLookTab) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var model = LibraryModel.shared
     @State private var importCover = false
@@ -4657,8 +4482,8 @@ struct LibraryDetail: View {
         .background {
             if on {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LibrarySidebar.picked)
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(LibrarySidebar.blue, lineWidth: 3)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(MenuPadColor.picked)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(MenuPadColor.blue, lineWidth: 3)
                 }.padding(4)
             }
         }
@@ -5127,6 +4952,10 @@ struct LibraryDetail: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+          Group {
+          if NewLook.enabled {
+            newLookPage
+          } else {
           ScrollViewReader { reader in
             // Game details is Madeira's own page, built like the library (Cameron, Wave 12: the
             // system list's own focus walked under the ring and cut it off at its corners). The
@@ -5164,7 +4993,7 @@ struct LibraryDetail: View {
                                 .overlay {
                                     // Play's own shape (LibraryPlayStyle: 14), grown by the gap: the ring follows it.
                                     RoundedRectangle(cornerRadius: 18)
-                                        .strokeBorder(LibrarySidebar.blue, lineWidth: 3).padding(-4)
+                                        .strokeBorder(MenuPadColor.blue, lineWidth: 3).padding(-4)
                                         .opacity(pad.ring && padItem == "play" && path.isEmpty ? 1 : 0)
                                         .allowsHitTesting(false)
                                 }
@@ -5239,11 +5068,13 @@ struct LibraryDetail: View {
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             // Up and down move the ring (B and A are handled below, with the rest of the page).
             .onReceive(LibraryController.shared.commands) { command in
-                guard path.isEmpty, !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset,
+                guard !NewLook.enabled, path.isEmpty, !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset,
                       command == "up" || command == "down" else { return }
                 if pad.show() { return }
                 padMove(command == "up" ? -1 : 1, reader: reader)
             }
+          }
+          }
           }
             .navigationTitle("Game details").navigationBarTitleDisplayMode(.inline)
             .menuPadNoSystemFocus()
@@ -5251,6 +5082,8 @@ struct LibraryDetail: View {
             .toolbarBackground(.regularMaterial, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.save(entry); dismiss() } } }
+            // The new look draws its own back button over the page.
+            .toolbar(NewLook.enabled ? .hidden : .automatic, for: .navigationBar)
             .task {
                 if entry.graphicsAPI == nil, entry.desktop != true, let url = try? LibraryModel.executable(entry.relativePath) { entry.graphicsAPI = LibraryModel.graphicsImports(url) }
             }
@@ -5264,6 +5097,9 @@ struct LibraryDetail: View {
                 reloadBCD()
             }
         }
+        // The new look's controller: the page is a layer over the library; B goes back a page or
+        // closes it, X is Play (PadHighlight.swift).
+        .padLayer("game", start: "gp-play", back: { lookBack() }, play: { if path.isEmpty { start() } })
         .sheet(isPresented: $shareSetup) { GameSetupShareSheet(entry: entry) }
         // (get-help) Apply writes the game's config: the page reads it again when the sheet goes.
         .getHelpSheet($getHelp, entry: entry) { reloadBCD() }
@@ -5313,7 +5149,7 @@ struct LibraryDetail: View {
             withTransaction(instant) { path = old }
         }
         .onReceive(LibraryController.shared.commands) { command in
-            guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset else { return }
+            guard !NewLook.enabled, !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset else { return }
             if command == "back" {
                 if path.isEmpty { model.save(entry); dismiss() }
                 else { var instant = Transaction(); instant.disablesAnimations = true; withTransaction(instant) { path.removeLast() } }
@@ -6326,14 +6162,22 @@ struct LibraryHUD: View {
                     Color.black.ignoresSafeArea().opacity(curtained || launchVisible ? 1 : 0)
                         .animation(.easeOut(duration: 0.12), value: launchVisible)
                         .opacity(curtain.hidesStartingScreen ? 0 : 1)
-                    launchBackdrop(entry).scaleEffect(launchVisible || reduceMotion ? 1 : 1.12)
-                        .overlay(.black.opacity(0.65)).ignoresSafeArea()
+                    Group {
+                        // (new-look) The Madeira island behind the starting screen.
+                        if NewLook.enabled { NewLookBackground(startScreen: true) }
+                        else { launchBackdrop(entry).overlay(.black.opacity(0.65)) }
+                    }
+                        .scaleEffect(launchVisible || reduceMotion ? 1 : 1.12)
+                        .ignoresSafeArea()
                         .opacity(launchVisible ? 1 : 0)
                         .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 1.1), value: launchVisible)
                         .opacity(curtain.hidesStartingScreen ? 0 : 1)
                     // Hidden while the flood is still growing over the details page; drawn
                     // (and measured) all the same.
-                    launchView(entry, geometry: geo).opacity(curtain.hidesStartingScreen ? 0 : 1)
+                    Group {
+                        if NewLook.enabled { newLookLaunch(entry, geometry: geo) } else { launchView(entry, geometry: geo) }
+                    }
+                    .opacity(curtain.hidesStartingScreen ? 0 : 1)
                 }
                 if !model.startingScreen && model.performance { LibraryFloatingItem(isMenu: false, viewport: geo.size, insets: geo.safeAreaInsets) }
                 if model.liveLogs && !model.startingScreen { LibraryLiveLogs().frame(maxWidth: 550, maxHeight: 140).padding(.top, Self.topInset(geo) + 60).padding(.horizontal, 12).allowsHitTesting(false) }
@@ -6389,12 +6233,24 @@ struct LibraryHUD: View {
             }
             .preferredColorScheme(.dark)
         }.ignoresSafeArea()
-        .onAppear { model.saveCurrentProfile() }
+        .onAppear {
+            model.saveCurrentProfile()
+            if NewLook.enabled, model.startingScreen, !model.menu {
+                LibraryController.shared.configure(enabled: model.enabled, ownsInput: true)
+            }
+        }
         // (get-help-auto) Get Help over the starting screen: by itself a second after "Madeira Dock
         // stopped", or from its Get Help button; closing it goes back to the library.
         .modifier(GetHelpStartScreen())
+        // (new-look) The new look's starting screen takes the controller (Stop, Get Help, the live
+        // log) until the game shows; then the pad is the game's again.
+        .onChange(of: model.startingScreen) { _, starting in
+            guard NewLook.enabled, !model.menu else { return }
+            LibraryController.shared.configure(enabled: model.enabled, ownsInput: starting)
+            LogStore.shared.log("[pad-highlight] starting screen \(starting ? "takes" : "gives back") the controller")
+        }
         .onChange(of: model.menu) { _, open in
-            LibraryController.shared.configure(enabled: model.enabled, ownsInput: open)
+            LibraryController.shared.configure(enabled: model.enabled, ownsInput: open || (NewLook.enabled && model.startingScreen))
             if !open { bindsPage = false; assistPage = false }
             if !open { model.saveCurrentProfile() }
             if open { eco = madeira_get_eco() != 0; fenceMode = FPSOverlayFenceMode.current }
@@ -7808,5 +7664,549 @@ private struct SmartPunctuationOff: UIViewRepresentable {
 extension View {
     func smartPunctuationOff() -> some View {
         background(SmartPunctuationOff().frame(width: 0, height: 0))
+    }
+}
+
+// MARK: - New look (NewLook.swift)
+
+extension LibraryView {
+    /// The new look: the Madeira island behind the page, the open tab, and the tab bar
+    /// (at the bottom on an upright iPhone, at the top sideways and on iPad).
+    var newLookBody: some View {
+        GeometryReader { geo in
+            let top = geo.size.width > geo.size.height || geo.size.width >= 700
+            ZStack(alignment: top ? .top : .bottom) {
+                NewLookBackground()
+                Group {
+                    switch lookTab {
+                    case .stores:
+                        // The store sections as before, until the Stores redesign (stage 2).
+                        library
+                            .safeAreaInset(edge: top ? .top : .bottom) { Color.clear.frame(height: top ? 74 : 88) }
+                    case .settings:
+                        VStack(alignment: .leading, spacing: 0) {
+                            NewLookTitle(title: L("Settings")).padding(.horizontal, top ? 28 : 20).padding(.top, top ? 84 : 8)
+                            SettingsPagesList(startDock: startDock).scrollContentBackground(.hidden)
+                        }
+                        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: top ? 0 : 88) }
+                    default:
+                        lookScroll(geo, top: top)
+                            .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit,
+                                                    tab: { lookPick($0) }))
+                    }
+                }
+                VStack(spacing: 10) {
+                    if !top { NewLookPadHints(tab: lookTab) }
+                    NewLookTabBar(tab: Binding(get: { lookTab }, set: { lookPick($0) }), top: top,
+                                  reselect: { if $0 == .search { lookSearch = "" } })
+                        .frame(maxWidth: top ? 660 : .infinity)
+                        .padding(.horizontal, 12)
+                        .padding(.top, top ? 14 : 0)
+                        .padding(.bottom, top ? 0 : 6)
+                    if top { Spacer(minLength: 0); NewLookPadHints(tab: lookTab).padding(.bottom, 14) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: top ? .infinity : nil)
+                if let entry = lookOptions {
+                    NewLookOptionsSheet(entry: entry,
+                                        play: { lookOptions = nil; lookPlay(entry) },
+                                        open: { lookOptions = nil; selected = entry },
+                                        close: { lookOptions = nil })
+                        .transition(.opacity)
+                }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            let pad = PadHighlight.shared
+            pad.start()
+            pad.tabs = { by in lookPick(lookTab.step(by)) }
+            pad.search = { lookPick(.search) }
+            pad.enterPage(String(describing: lookTab))
+        }
+    }
+
+    /// A tab: Search's field is emptied when you come back to it from elsewhere.
+    private func lookPick(_ item: NewLookTab) {
+        guard item != lookTab else { return }
+        lookOptions = nil
+        lookTab = item
+        PadHighlight.shared.enterPage(String(describing: item))
+    }
+
+    /// X on a cover, or Play in its options: its page opens and starts it (all of Play's checks run there).
+    private func lookPlay(_ entry: LibraryEntry) {
+        NewLook.autoPlay = entry.id
+        selected = entry
+    }
+
+    /// Library, Downloads and Search: one scrolling page under the tab bar.
+    private func lookScroll(_ geo: GeometryProxy, top: Bool) -> some View {
+        let side: CGFloat = top ? 28 : 16
+        let width = min(geo.size.width, 1100) - side * 2
+        return ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch lookTab {
+                    case .downloads: NewLookDownloadsPage()
+                    case .search: NewLookSearchPage(text: $lookSearch, open: { selected = $0 })
+                    default:
+                        NewLookLibraryPage(width: width, enableJIT: enableJIT,
+                                           open: { selected = $0 }, play: { lookPlay($0) },
+                                           options: { entry in withAnimation(.easeOut(duration: 0.15)) { lookOptions = entry } },
+                                           add: { browser = true }, stores: { lookPick(.stores) })
+                    }
+                }
+                .padding(.horizontal, side)
+                .padding(.top, top ? 84 : 12)
+                .padding(.bottom, top ? 48 : 150)
+                .frame(maxWidth: 1100, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+            .refreshable { await SteamGamesSection.refresh() }
+            .padScrollFollow(reader)
+        }
+    }
+}
+
+/// The controller's buttons for the open screen, while the highlight shows.
+struct NewLookPadHints: View {
+    let tab: NewLookTab
+    @ObservedObject private var pad = PadHighlight.shared
+    var body: some View {
+        if pad.shown {
+            NewLookHints(items: pad.layerName == PadLayer.root
+                         ? (tab == .library ? [("A", L("Select")), ("X", L("Play")), ("Y", L("Search")), ("LB RB", L("Tabs"))]
+                                            : [("A", L("Select")), ("Y", L("Search")), ("LB RB", L("Tabs"))])
+                         : [("A", L("Select")), ("B", L("Back"))])
+        }
+    }
+}
+
+// MARK: - New look game page
+
+extension LibraryDetail {
+    /// B on the game page: back a page, else close it (not while one of its sheets is up).
+    fileprivate func lookBack() {
+        guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmSteamUninstall else { return }
+        if path.isEmpty { model.save(entry); dismiss() }
+        else { var instant = Transaction(); instant.disablesAnimations = true; withTransaction(instant) { path.removeLast() } }
+    }
+
+    /// The new look's game page: the cover, the name and Play at the top; the game's
+    /// settings in groups; Get Help; Uninstall last. On a wide screen, two columns.
+    var newLookPage: some View {
+        GeometryReader { geo in
+            let wide = geo.size.width >= 820
+            let top = geo.size.width > geo.size.height || geo.size.width >= 700
+            ZStack(alignment: top ? .top : .bottom) {
+                NewLookBackground()
+                ScrollViewReader { reader in
+                    ScrollView {
+                        Group {
+                            if wide {
+                                HStack(alignment: .top, spacing: 24) {
+                                    VStack(alignment: .leading, spacing: 24) { lookHero(wide: true); lookHelp }
+                                        .frame(maxWidth: .infinity)
+                                    VStack(alignment: .leading, spacing: 24) { lookSettings }
+                                        .frame(maxWidth: .infinity)
+                                }
+                            } else {
+                                VStack(alignment: .leading, spacing: 24) { lookHero(wide: false); lookSettings; lookHelp }
+                            }
+                        }
+                        .padding(.horizontal, top ? 28 : 16)
+                        .padding(.top, top ? 84 : 64)
+                        .padding(.bottom, top ? 48 : 150)
+                        .frame(maxWidth: 1180).frame(maxWidth: .infinity)
+                    }
+                    .scrollIndicators(.hidden)
+                    .padScrollFollow(reader)
+                }
+                // Back, and the tab bar when the page came from the new library.
+                ZStack(alignment: .topLeading) {
+                    Button { lookBack() } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold))
+                            .frame(width: 48, height: 48).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.primary)
+                    .newLookGlass(24)
+                    .accessibilityLabel(L("Back"))
+                    .padItem("gp-back", cornerRadius: 24) { lookBack() }
+                    .padding(.leading, top ? 24 : 16).padding(.top, top ? 18 : 6)
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
+                }
+                if let pickTab {
+                    VStack(spacing: 10) {
+                        if !top { NewLookPadHints(tab: .library) }
+                        NewLookTabBar(tab: Binding(get: { .library }, set: { pickTab($0) }), top: top,
+                                      reselect: { _ in lookBack() })
+                            .frame(maxWidth: top ? 560 : .infinity)
+                            .padding(.horizontal, 12).padding(.top, top ? 14 : 0).padding(.bottom, top ? 0 : 6)
+                            // Beside the back button, not over it.
+                            .padding(.leading, top ? 80 : 0)
+                        if top { Spacer(minLength: 0); NewLookPadHints(tab: .library).padding(.bottom, 14) }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: top ? .infinity : nil)
+                }
+            }
+        }
+        .onAppear {
+            // X on a cover: start once Play is laid out (the starting screen grows out of it).
+            if NewLook.autoPlay == entry.id {
+                NewLook.autoPlay = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { start() }
+            }
+        }
+    }
+
+    /// Cover, name, where it is from and when it was played, and Play (the only filled button).
+    private func lookHero(wide: Bool) -> some View {
+        let playing = model.startingJIT == entry.id
+        let info: String = {
+            var parts: [String] = []
+            if entry.steamAppID != nil { parts.append("Steam") }
+            else if entry.epicAppName != nil { parts.append("Epic Games") }
+            else if entry.gogProductID != nil { parts.append("GOG") }
+            else if entry.itchGameID != nil { parts.append("itch.io") }
+            else if entry.eaOfferID != nil { parts.append("EA app") }
+            if let appID = entry.steamAppID, let summary = SteamOwnedLibrary.shared.playtime[appID]?.summary { parts.append(summary) }
+            else if let played = entry.lastPlayed { parts.append(String(format: L("Played %@"), played.formatted(.relative(presentation: .named)))) }
+            return parts.joined(separator: " · ")
+        }()
+        let playButton = Button(action: start) {
+            HStack(spacing: 10) {
+                if playing {
+                    ProgressView().tint(.white)
+                    Text("Starting JIT").fontWeight(.semibold)
+                } else {
+                    Image(systemName: "play.fill"); Text("Play").fontWeight(.semibold)
+                }
+            }
+            .font(.body)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(.white)
+            .background(leaving ? Color(uiColor: .systemGray) : NewLookColor.button, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(leaving)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { playFrame = $0 }
+        .padItem("gp-play", cornerRadius: 25) { start() }
+        return VStack(alignment: .leading, spacing: 16) {
+            if wide {
+                HStack(alignment: .bottom, spacing: 18) {
+                    artwork(backdrop: false).frame(width: 170, height: 255)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(entry.title).font(.largeTitle.bold()).lineLimit(3).minimumScaleFactor(0.7)
+                        if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
+                        LibraryBadges(entry: entry)
+                        playButton
+                    }
+                }
+            } else {
+                artwork(backdrop: false).frame(width: 140, height: 210)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                Text(entry.title).font(.largeTitle.bold()).lineLimit(3).minimumScaleFactor(0.7)
+                if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
+                LibraryBadges(entry: entry)
+                playButton
+            }
+            // A game Valve's client starts (Madeira Dock): can it start without a connection?
+            if DockOffline.enabled, let appID = entry.steamAppID, !entry.startsSteamGameDirectly {
+                DockOfflineMark(appID: appID)
+            }
+            if let error {
+                Text(error).foregroundStyle(NewLookColor.red).padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading).newLookCard()
+            }
+            // A running update blocks Play: its progress shows here too.
+            if let appID = entry.steamAppID, let download = steam.downloads[appID] {
+                SteamDownloadStatus(download: download).padding(16).newLookCard()
+            }
+        }
+    }
+
+    /// The settings: the quick switches, then each group of pages.
+    @ViewBuilder private var lookSettings: some View {
+        NewLookSection(title: L("While playing")) {
+            lookRow("gp-fps", press: { entry.fpsMode = FPSChoice.next(after: entry.fpsMode) }) {
+                NewLookBadge(symbol: "speedometer", color: .indigo)
+                FPSChoice(mode: $entry.fpsMode)
+            }
+            lookRow("gp-overlay", press: { entry.performance.toggle() }) {
+                NewLookBadge(symbol: "chart.bar.xaxis", color: .teal)
+                Toggle("Performance overlay", isOn: $entry.performance).tint(NewLookColor.green)
+            }
+            lookRow("gp-touch", last: true, press: { entry.touchControls.toggle() }) {
+                NewLookBadge(symbol: "hand.tap", color: .purple)
+                Toggle("Touch controls", isOn: $entry.touchControls).tint(NewLookColor.green)
+            }
+        }
+        ForEach(Array(pageGroups.enumerated()), id: \.offset) { index, group in
+            NewLookSection(title: lookGroupTitle(group)) {
+                ForEach(group, id: \.self) { item in
+                    lookRow("gp-page-\(item)", last: item == group.last, press: { open(item) }) {
+                        NewLookBadge(symbol: item.symbol, color: Self.lookColor(item))
+                        Text(LocalizedStringKey(item.title)).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        if let value = summary(item) { Text(value).lineLimit(1).foregroundStyle(.secondary) }
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Get Help, and Uninstall at the very bottom.
+    @ViewBuilder private var lookHelp: some View {
+        if GetHelp.enabled {
+            NewLookSection(title: L("Help")) {
+                lookRow("gp-help", last: true, press: { getHelp = true }) {
+                    NewLookBadge(symbol: "lifepreserver", color: NewLookColor.red)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Get Help").font(.body.weight(.semibold)).foregroundStyle(.primary)
+                        Text("Looks at what happened and tells you what to try.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+            }
+        }
+        if steamUninstallable != nil {
+            VStack(spacing: 0) {
+                lookRow("gp-uninstall", last: true, press: { confirmSteamUninstall = true }) {
+                    Text(String(format: L("Uninstall %@"), entry.title)).font(.body.weight(.semibold))
+                        .foregroundStyle(NewLookColor.red).lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+            }
+            .newLookCard()
+            .confirmationDialog("Uninstall \(entry.title)? Its downloaded files are deleted from where it is installed. Saves stored elsewhere are kept.",
+                                isPresented: $confirmSteamUninstall, titleVisibility: .visible) {
+                Button("Uninstall", role: .destructive) {
+                    if let installed = steamUninstallable { steam.uninstall(installed) }
+                    leaving = true; dismiss()
+                }
+            }
+        }
+    }
+
+    /// One row of a group: tappable, highlightable, with a line under it unless it is the last.
+    private func lookRow<Content: View>(_ id: String, last: Bool = false, press: @escaping () -> Void,
+                                        @ViewBuilder _ content: () -> Content) -> some View {
+        Button(action: press) {
+            HStack(spacing: 12) { content() }
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .padding(.horizontal, 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) {
+            if !last { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 58) }
+        }
+        .padItem(id, cornerRadius: 16, press: press)
+    }
+
+    private func lookGroupTitle(_ group: [Page]) -> String? {
+        if group.contains(.display) { return L("Display and controls") }
+        if group.contains(.advanced) { return L("Game files") }
+        switch group.first {
+        case .steam?, .cloud?, .achievements?, .workshop?: return "Steam"
+        case .gog?: return "GOG"
+        case .itch?: return "itch.io"
+        case .epic?: return "Epic Games"
+        case .ea?: return "EA app"
+        default: return nil
+        }
+    }
+
+    private static func lookColor(_ page: Page) -> Color {
+        switch page {
+        case .display: return .blue
+        case .controls, .binds, .assist: return .purple
+        case .launch: return Color(uiColor: .systemGray)
+        case .compatibility: return .orange
+        case .steam, .cloud, .achievements, .workshop: return Color(red: 0.17, green: 0.36, blue: 0.58)
+        case .gog: return Color(red: 0.18, green: 0.48, blue: 0.54)
+        case .itch: return Color(red: 0.72, green: 0.26, blue: 0.23)
+        case .epic: return Color(red: 0.29, green: 0.29, blue: 0.32)
+        case .ea: return Color(red: 0.69, green: 0.45, blue: 0.16)
+        case .library, .iniFiles, .advanced: return Color(uiColor: .systemGray)
+        }
+    }
+}
+
+// MARK: - New look: the starting screen
+
+extension LibraryHUD {
+    /// (new-look) The starting screen: the Madeira island behind it (LibraryHUD's body), the
+    /// cover and "Starting <game>", one tile per step of the start, and Stop. A start that
+    /// stopped says why in a red card with Get Help first. The controller's highlight starts
+    /// on Stop (or Get Help once it failed); B only moves it to Stop, A on Stop stops.
+    func newLookLaunch(_ entry: LibraryEntry, geometry geo: GeometryProxy) -> some View {
+        let available = max(0, geo.size.height - geo.safeAreaInsets.top - geo.safeAreaInsets.bottom)
+        let wide = geo.size.width > geo.size.height && geo.size.width >= 700
+        let failed = dockStart.failure != nil || model.poolRestartNote != nil
+        let showLogs = model.launchLogs
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .center, spacing: 16) {
+                    launchCover(entry).frame(width: wide ? 96 : 72, height: wide ? 144 : 108)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { coverFrame = $0; LaunchCurtain.shared.track($0) }
+                        .opacity(coverLanded ? 1 : 0)
+                        .modifier(LaunchEntrance(visible: launchVisible, step: 0, rise: CGSize(width: 0, height: 20), scale: 0.88, still: curtained))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(String(format: L("Starting %@"), entry.title)).font(.title2.bold())
+                            .lineLimit(2).minimumScaleFactor(0.7)
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                        }
+                    }
+                    .modifier(LaunchEntrance(visible: launchVisible, step: 1, rise: CGSize(width: 0, height: 14), still: curtained))
+                    Spacer(minLength: 0)
+                }
+                // The steps, read again once a second (the Dock's report has no change signal).
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    VStack(spacing: 8) {
+                        ForEach(lookSteps(entry)) { NewLookStepTile(step: $0) }
+                    }
+                }
+                .padding(10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .modifier(LaunchEntrance(visible: launchVisible, step: 2, still: curtained))
+                if failed { lookFailure(entry) } else { lookControls }
+                if showLogs {
+                    LibraryLiveLogs().frame(height: min(170, available * 0.3))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: available)
+            .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.86), value: failed)
+        }
+        .frame(width: geo.size.width, height: available)
+        .padding(.top, geo.safeAreaInsets.top)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .padLayer("start", start: failed ? "ln-help" : "ln-stop", back: {
+            // B never stops by itself: it shows Stop, and A on it stops (Cameron's "asks first").
+            let pad = PadHighlight.shared
+            pad.show()
+            let stopped = DockStartScreen.shared.failure != nil || LibraryModel.shared.poolRestartNote != nil
+            pad.move(toAny: stopped ? ["ln-close", "ln-restart", "ln-help"] : ["ln-stop"])
+        })
+        .onChange(of: failed) { _, now in
+            // The start stopped: the highlight goes to Get Help (or Close when Get Help is off).
+            // Its buttons are laid out on the next pass.
+            if now { DispatchQueue.main.async { PadHighlight.shared.move(toAny: ["ln-help", "ln-restart", "ln-close"]) } }
+        }
+    }
+
+    /// Stop, the live log, Show desktop, Close Madeira and Show game view, as the old screen had.
+    @ViewBuilder fileprivate var lookControls: some View {
+        VStack(spacing: 10) {
+            if model.current != nil {
+                NewLookSheetButton(id: "ln-stop", title: L("Stop"), symbol: "stop.fill") { model.stopStartToLibrary() }
+            }
+            if model.installsRestartReady {
+                NewLookSheetButton(id: "ln-restart", title: L("Close Madeira"), symbol: "arrow.clockwise", filled: true) {
+                    model.closeForInstallsRestart()
+                }
+            }
+            HStack(spacing: 10) {
+                NewLookSheetButton(id: "ln-log", title: model.launchLogs ? L("Hide live log") : L("Show live log"),
+                                   symbol: "text.alignleft") { model.toggleLaunchLogs() }
+                if dockStart.holding {
+                    NewLookSheetButton(id: "ln-desktop", title: L("Show desktop"), symbol: "macwindow") { dockStart.showDesktop(model) }
+                        .accessibilityHint(L("Shows the Windows desktop"))
+                }
+            }
+            if model.launchSlow && !dockStart.holding {
+                NewLookSheetButton(id: "ln-view", title: L("Show game view"), symbol: "eye") { model.showGameView(reason: "button") }
+            }
+        }
+        .modifier(LaunchEntrance(visible: launchVisible, step: 3, still: curtained))
+    }
+
+    /// Why the start stopped: the Dock's words or "Not enough memory", then Get Help (filled),
+    /// Close Madeira when a fresh run is needed, and Close back to the library.
+    fileprivate func lookFailure(_ entry: LibraryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let note = model.poolRestartNote {
+                Text(JITPoolAuto.startHeadline).font(.headline)
+                Text(note).font(.subheadline).foregroundStyle(.white.opacity(0.88)).fixedSize(horizontal: false, vertical: true)
+            } else if let failure = dockStart.failure {
+                Text("Madeira Dock stopped").font(.headline)
+                Text(failure).font(.subheadline).foregroundStyle(.white.opacity(0.88)).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: 10) {
+                // (get-help-auto) The sheet also opens by itself a second after the Dock stopped.
+                if dockStart.failure != nil && GetHelp.enabled {
+                    NewLookSheetButton(id: "ln-help", title: L("Get Help"), symbol: "lifepreserver", filled: true) {
+                        GetHelpCenter.shared.openOnStartScreen(entry, error: dockStart.failure)
+                    }
+                }
+                if model.installsRestartReady {
+                    NewLookSheetButton(id: "ln-restart", title: L("Close Madeira"), symbol: "arrow.clockwise") { model.closeForInstallsRestart() }
+                } else if model.poolRestartNote != nil {
+                    NewLookSheetButton(id: "ln-restart", title: L("Close Madeira"), symbol: "arrow.clockwise",
+                                       filled: !(dockStart.failure != nil && GetHelp.enabled)) { model.closeForPoolRestart() }
+                }
+                HStack(spacing: 10) {
+                    if model.current != nil {
+                        NewLookSheetButton(id: "ln-close", title: L("Close"), symbol: nil) { model.stopStartToLibrary() }
+                    }
+                    NewLookSheetButton(id: "ln-log", title: model.launchLogs ? L("Hide live log") : L("Show live log"),
+                                       symbol: "text.alignleft") { model.toggleLaunchLogs() }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 0.32, green: 0.07, blue: 0.08).opacity(0.92)))
+    }
+
+    /// The start's steps from what Madeira knows: getting ready (JIT), then for a Madeira Dock
+    /// (Steam) start the one-time installs, Steam and the game; for any other game the game.
+    /// Steam's step is done once the Dock reports the game's launch accepted (launch-client-error 0).
+    fileprivate func lookSteps(_ entry: LibraryEntry) -> [NewLookStep] {
+        MainActor.assumeIsolated {
+            var steps: [NewLookStep] = []
+            let ready = model.current != nil && model.preparing == nil
+            steps.append(NewLookStep(id: "ready", title: L("Get ready"), detail: ready ? nil : launchIdleStatus,
+                                     symbol: "bolt.fill", state: ready ? .done : .active))
+            let open = String(format: L("Open %@"), entry.title)
+            if dockStart.active || dockStart.failure != nil {
+                let fields = MadeiraDock.pollReport().fields
+                let setupDone = DockInstallers.script == nil || DockInstallers.finishedAt != nil
+                if DockInstallers.script != nil {
+                    steps.append(NewLookStep(id: "setup", title: L("First-time setup"),
+                                             detail: ready && !setupDone ? DockInstallers.note : nil, symbol: "wrench.and.screwdriver.fill",
+                                             state: setupDone ? .done : ready ? .active : .waiting))
+                }
+                let launched = fields["launch-client-error"] == "0"
+                let steam: NewLookStep.State = dockStart.failure != nil ? .failed : launched ? .done : ready && setupDone ? .active : .waiting
+                steps.append(NewLookStep(id: "steam", title: L("Start Steam"), detail: steam == .active ? dockStatus : nil,
+                                         symbol: "cloud.fill", state: steam))
+                steps.append(NewLookStep(id: "game", title: open, detail: launched && dockStart.failure == nil ? L("Waiting for its window…") : nil,
+                                         symbol: "play.fill", state: launched && dockStart.failure == nil ? .active : .waiting))
+            } else {
+                steps.append(NewLookStep(id: "game", title: open, detail: ready ? launchIdleStatus : nil,
+                                         symbol: "play.fill", state: ready ? .active : .waiting))
+            }
+            // Not enough memory: the step that was running is the one that stopped.
+            if model.poolRestartNote != nil, let i = steps.lastIndex(where: { $0.state == .active }) { steps[i].state = .failed }
+            return steps
+        }
     }
 }

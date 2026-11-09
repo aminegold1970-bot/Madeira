@@ -1,0 +1,404 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Madeira Converter Exception: see LICENSE-EXCEPTION.md
+
+import SwiftUI
+import UIKit
+import Combine
+
+// The new look's controller (NewLook.swift): Madeira owns one highlight, on every screen.
+// The pad is player 1's, read by GamepadInput and turned into commands by LibraryController,
+// so it only reaches Madeira's own screens while no game has the pad.
+//
+//   D-pad / left stick  moves the highlight to the nearest item that way (held: repeats)
+//   A                   presses the highlighted item (opens, toggles, picks)
+//   B                   back, cancel or stop: the top layer's own back
+//   X                   Play or Install on the highlighted game, else the layer's Play
+//   Y / View            Search
+//   LB / RB             the previous or next tab
+//   LT / RT             a page up or down
+//   Menu                the highlighted game's options
+//
+// Layers: a screen or sheet over another one (the game page, a question, the options) is a
+// layer. Only the top layer's items can be highlighted, the layer starts on its own safe
+// item, and when it goes the highlight returns to the item it came from. The first press
+// only shows the highlight; touching the screen hides it. env.MADEIRA_NEW_LOOK_PAD = 0 turns
+// the highlight off (the new look's screens then work by touch only).
+
+@MainActor final class PadHighlight: ObservableObject {
+    static let shared = PadHighlight()
+    static var enabled: Bool { NewLook.enabled && MadeiraConfig.flag("MADEIRA_NEW_LOOK_PAD") }
+
+    /// The highlight is showing: the controller was used since the last touch.
+    @Published private(set) var shown = false
+    /// The highlighted item's id.
+    @Published private(set) var focus: String?
+    /// The top layer's name, for the hints under the screen.
+    @Published private(set) var layerName = PadLayer.root
+
+    /// A press on an item: the item runs its own current action (PadItem's onReceive).
+    enum Kind { case press, play, menu }
+    let action = PassthroughSubject<(String, Kind), Never>()
+
+    struct Item {
+        var frame: CGRect
+        var layer: String
+        var play: Bool
+        var menu: Bool
+        /// The grid the item belongs to, for moving through covers that are not drawn yet.
+        var grid: String?
+    }
+    private var items: [String: Item] = [:]
+
+    /// A grid of covers: its items' ids in order and how many sit across.
+    struct Grid { var ids: [String]; var columns: Int }
+    private var grids: [String: Grid] = [:]
+
+    /// A layer: its name, what B does, what X does when the highlight is on no game, and
+    /// the item the highlight goes back to when it closes.
+    struct Layer {
+        let name: String
+        var back: (() -> Void)?
+        var play: (() -> Void)?
+        var start: String?
+        let returnTo: String?
+        /// A on a layer with nothing to highlight (a store game's sheet): its Install or Open.
+        var accept: (() -> Void)? = nil
+    }
+    private var layers: [Layer] = [Layer(name: PadLayer.root, back: nil, play: nil, start: nil, returnTo: nil)]
+    var top: Layer { layers[layers.count - 1] }
+
+    /// What the tab bar does: LB/RB, Y, and the tab's own first item.
+    var tabs: ((Int) -> Void)?
+    var search: (() -> Void)?
+    /// The highlight's last place on each root page (a tab), for coming back to it.
+    private var remembered: [String: String] = [:]
+    var page = "library"
+    private var started = false
+    private var bag: AnyCancellable?
+
+    /// Listens to the controller's commands once, while the new look is on.
+    func start() {
+        guard !started, Self.enabled else { return }
+        started = true
+        bag = LibraryController.shared.commands.sink { [weak self] command in
+            MainActor.assumeIsolated { self?.handle(command) }
+        }
+        installTouchWatch()
+        LogStore.shared.log("[pad-highlight] on")
+    }
+
+    // MARK: Items and layers
+
+    func register(_ id: String, _ item: Item) {
+        items[id] = item
+        // A layer that just opened rings its start item as soon as it is laid out.
+        if shown, focus == nil || items[focus ?? ""]?.layer != top.name, item.layer == top.name,
+           top.start == nil || top.start == id {
+            move(to: id, scroll: false)
+        }
+    }
+    func unregister(_ id: String) { items[id] = nil }
+    func setGrid(_ id: String, ids: [String], columns: Int) { grids[id] = Grid(ids: ids, columns: max(1, columns)) }
+    func removeGrid(_ id: String) { grids[id] = nil }
+
+    func push(_ name: String, start: String?, back: (() -> Void)?, play: (() -> Void)?, accept: (() -> Void)? = nil) {
+        if let i = layers.firstIndex(where: { $0.name == name }) { layers.removeSubrange(i...) }
+        layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: focus, accept: accept))
+        layerName = name
+        if shown { move(to: start.flatMap { items[$0] != nil ? $0 : nil } ?? first(in: name), scroll: false) }
+        LogStore.shared.log("[pad-highlight] layer \(name) opened")
+    }
+    func update(_ name: String, back: (() -> Void)?, play: (() -> Void)?) {
+        guard let i = layers.firstIndex(where: { $0.name == name }) else { return }
+        layers[i].back = back; layers[i].play = play
+    }
+    func pop(_ name: String) {
+        guard let i = layers.firstIndex(where: { $0.name == name }), i > 0 else { return }
+        // Only this layer goes: a layer over it (the starting screen over a game page that the
+        // session replaced) stays, and the highlight moves back only when this one was on top.
+        let wasTop = i == layers.count - 1
+        let back = layers[i].returnTo
+        layers.remove(at: i)
+        layerName = top.name
+        LogStore.shared.log("[pad-highlight] layer \(name) closed")
+        guard wasTop else { return }
+        move(to: back.flatMap { items[$0]?.layer == top.name ? $0 : nil } ?? first(in: top.name), scroll: true)
+    }
+
+    /// A tab became the root page: the highlight goes to its remembered item, else its first.
+    func enterPage(_ name: String) {
+        if let focus, items[focus]?.layer == PadLayer.root { remembered[page] = focus }
+        page = name
+        guard layers.count == 1 else { return }
+        let kept = remembered[name].flatMap { items[$0] != nil ? $0 : nil }
+        move(to: kept, scroll: true)
+        // The new page's items lay out after this; the first one takes the highlight then.
+    }
+
+    // MARK: Showing and moving
+
+    @discardableResult func show() -> Bool {
+        installTouchWatch()
+        guard !shown else { return false }
+        withAnimation(Self.animation) { shown = true }
+        if focus == nil || items[focus!]?.layer != top.name { move(to: top.start.flatMap { items[$0] != nil ? $0 : nil } ?? first(in: top.name), scroll: true) }
+        return true
+    }
+    func hide() {
+        guard shown else { return }
+        withAnimation(Self.animation) { shown = false }
+    }
+    func move(to id: String?, scroll: Bool = true) {
+        guard id != focus else { return }
+        var instant = Transaction(); instant.disablesAnimations = true
+        withTransaction(instant) { focus = id }
+        if scroll, let id { scrollRequest.send(id) }
+    }
+    /// Highlights the first of `ids` that is on screen in the top layer, else the layer's first item.
+    func move(toAny ids: [String]) {
+        move(to: ids.first { items[$0]?.layer == top.name } ?? first(in: top.name))
+    }
+    /// The highlighted item should be on screen: pages with a scroll view scroll to it.
+    let scrollRequest = PassthroughSubject<String, Never>()
+    static var animation: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.08) }
+
+    /// The top-left item of a layer.
+    func first(in layer: String) -> String? {
+        items.filter { $0.value.layer == layer && $0.value.frame.width > 0 }
+            .min { a, b in
+                abs(a.value.frame.minY - b.value.frame.minY) > 8 ? a.value.frame.minY < b.value.frame.minY : a.value.frame.minX < b.value.frame.minX
+            }?.key
+    }
+
+    /// The next item from the highlighted one in `direction`: inside a grid by its order
+    /// (covers further down may not be drawn yet), else the nearest drawn item that way.
+    func next(_ direction: String) -> String? {
+        guard let focus, let current = items[focus] else { return first(in: top.name) }
+        if let gridID = current.grid, let grid = grids[gridID], let index = grid.ids.firstIndex(of: focus) {
+            let columns = grid.columns
+            var target: Int?
+            switch direction {
+            case "left": if index % columns > 0 { target = index - 1 }
+            case "right": if index % columns < columns - 1, index + 1 < grid.ids.count { target = index + 1 }
+            case "up": if index >= columns { target = index - columns }
+            case "down":
+                if index + columns < grid.ids.count { target = index + columns }
+                // The last row is short: the last cover, when the row below has any.
+                else if index / columns < (grid.ids.count - 1) / columns { target = grid.ids.count - 1 }
+            default: break
+            }
+            if let target { return grid.ids[target] }
+            // Out of the grid: the nearest item that is not one of its covers.
+            return nearest(from: current.frame, direction: direction, skip: Set(grid.ids))
+        }
+        return nearest(from: current.frame, direction: direction, skip: [])
+    }
+
+    /// The nearest item in the top layer that lies `direction` from `from`: mostly straight
+    /// ahead, a little to the side when nothing is.
+    func nearest(from: CGRect, direction: String, skip: Set<String>) -> String? {
+        var best: (String, CGFloat)?
+        for (id, item) in items where item.layer == top.name && !skip.contains(id) && id != focus && item.frame.width > 0 {
+            let f = item.frame
+            let ahead: CGFloat, side: CGFloat
+            switch direction {
+            case "down": guard f.minY >= from.maxY - 4 else { continue }; ahead = f.minY - from.maxY; side = gap(f.minX, f.maxX, from.minX, from.maxX)
+            case "up": guard f.maxY <= from.minY + 4 else { continue }; ahead = from.minY - f.maxY; side = gap(f.minX, f.maxX, from.minX, from.maxX)
+            case "right": guard f.minX >= from.maxX - 4 else { continue }; ahead = f.minX - from.maxX; side = gap(f.minY, f.maxY, from.minY, from.maxY)
+            case "left": guard f.maxX <= from.minX + 4 else { continue }; ahead = from.minX - f.maxX; side = gap(f.minY, f.maxY, from.minY, from.maxY)
+            default: continue
+            }
+            // Left and right stay in the row: an item with no overlap at all is skipped.
+            if direction == "left" || direction == "right", side > 0 { continue }
+            let score = max(0, ahead) + side * 3
+            if best == nil || score < best!.1 { best = (id, score) }
+        }
+        return best?.0
+    }
+    /// How far apart two spans are (0 when they overlap).
+    private func gap(_ a0: CGFloat, _ a1: CGFloat, _ b0: CGFloat, _ b1: CGFloat) -> CGFloat {
+        if a1 < b0 { return b0 - a1 }
+        if b1 < a0 { return a0 - b1 }
+        return 0
+    }
+
+    /// LT/RT: about a screen up or down.
+    func jump(down: Bool) -> String? {
+        guard let focus, let current = items[focus] else { return first(in: top.name) }
+        if let gridID = current.grid, let grid = grids[gridID], let index = grid.ids.firstIndex(of: focus) {
+            let rows = max(2, Int((UIScreen.main.bounds.height * 0.7) / max(current.frame.height, 120)))
+            let step = grid.columns * rows
+            let target = down ? min(grid.ids.count - 1, index + step) : max(0, index - step)
+            return grid.ids[target]
+        }
+        let height = UIScreen.main.bounds.height * 0.8
+        let point = CGPoint(x: current.frame.midX, y: current.frame.midY + (down ? height : -height))
+        return items.filter { $0.value.layer == top.name && $0.value.frame.width > 0 && (down ? $0.value.frame.midY > current.frame.midY : $0.value.frame.midY < current.frame.midY) }
+            .min { hypot($0.value.frame.midX - point.x, $0.value.frame.midY - point.y) < hypot($1.value.frame.midX - point.x, $1.value.frame.midY - point.y) }?.key
+    }
+
+    // MARK: Commands
+
+    func handle(_ command: String) {
+        // In a session only the starting screen is Madeira's, and never under the Session menu
+        // (its own A and B; an A there must not press Stop behind it).
+        let model = LibraryModel.shared
+        guard Self.enabled, model.current == nil || model.startingScreen, !model.menu else { return }
+        // The first press of a direction or A only brings the highlight back (where it was).
+        // A layer with nothing to highlight (a store game's sheet) takes A as its own accept.
+        if command == "accept", let accept = top.accept, !items.values.contains(where: { $0.layer == top.name }) {
+            accept(); return
+        }
+        let moves = ["up", "down", "left", "right", "accept", "pageUp", "pageDown"]
+        if moves.contains(command), show() { return }
+        switch command {
+        case "up", "down", "left", "right":
+            if let id = next(command) { move(to: id) }
+        case "pageUp", "pageDown":
+            if let id = jump(down: command == "pageDown") { move(to: id) }
+        case "accept":
+            if let focus, items[focus]?.layer == top.name { action.send((focus, .press)) }
+        case "play":
+            show()
+            if let focus, let item = items[focus], item.layer == top.name, item.play { action.send((focus, .play)) }
+            else { top.play?() }
+        case "menu":
+            if let focus, let item = items[focus], item.layer == top.name, item.menu { show(); action.send((focus, .menu)) }
+        case "back":
+            top.back?()
+        case "previous", "next":
+            if layers.count == 1 { tabs?(command == "next" ? 1 : -1) }
+        case "add", "search":
+            if layers.count == 1 { search?() }
+        default: break
+        }
+    }
+
+    // MARK: Touch
+
+    /// Touching the screen hides the highlight: a recognizer on the window that never takes a touch.
+    private var watching = false
+    private func installTouchWatch() {
+        guard !watching else { return }
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }
+        guard let window else { return }
+        watching = true
+        window.addGestureRecognizer(PadTouchWatch { PadHighlight.shared.hide() })
+        // iOS 18 also routes a controller into UIKit's own focus: Madeira reads the pad itself.
+        GamepadEventClaim.install(on: window)
+    }
+}
+
+/// The layer names that are always there.
+enum PadLayer {
+    static let root = "root"
+}
+
+private struct PadLayerKey: EnvironmentKey { static let defaultValue = PadLayer.root }
+extension EnvironmentValues {
+    /// The layer the views inside belong to (PadHighlight).
+    var padLayer: String {
+        get { self[PadLayerKey.self] }
+        set { self[PadLayerKey.self] = newValue }
+    }
+}
+
+/// Sees every touch on the window and fails at once, so taps, scrolls and buttons are untouched.
+final class PadTouchWatch: UIGestureRecognizer {
+    private let touched: @MainActor () -> Void
+    init(_ touched: @escaping @MainActor () -> Void) {
+        self.touched = touched
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        MainActor.assumeIsolated { touched() }
+        state = .failed
+    }
+}
+
+/// An item the highlight can reach: its ring, its place on screen, and what A, X and Menu do.
+struct PadItem: ViewModifier {
+    let id: String
+    var cornerRadius: CGFloat = 14
+    var grid: String? = nil
+    var play: (() -> Void)? = nil
+    var menu: (() -> Void)? = nil
+    let press: () -> Void
+    @Environment(\.padLayer) private var layer
+    @ObservedObject private var pad = PadHighlight.shared
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        let on = pad.shown && pad.focus == id
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius + 4, style: .continuous)
+                    .strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)
+                    .padding(-5)
+                    .opacity(on ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .zIndex(on ? 1 : 0)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                PadHighlight.shared.register(id, .init(frame: frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid))
+            }
+            .onDisappear { PadHighlight.shared.unregister(id) }
+            .id(id)
+            .onReceive(pad.action) { pressed in
+                guard pressed.0 == id else { return }
+                switch pressed.1 {
+                case .press: press()
+                case .play: play?()
+                case .menu: menu?()
+                }
+            }
+    }
+}
+
+/// A screen or sheet over the others: its items form the top layer while it is up.
+struct PadLayerModifier: ViewModifier {
+    let name: String
+    var start: String?
+    let back: (() -> Void)?
+    var play: (() -> Void)? = nil
+    var accept: (() -> Void)? = nil
+    func body(content: Content) -> some View {
+        content
+            .environment(\.padLayer, name)
+            .onAppear { PadHighlight.shared.push(name, start: start, back: back, play: play, accept: accept) }
+            .onDisappear { PadHighlight.shared.pop(name) }
+    }
+}
+
+/// Keeps the highlighted item on screen in a scroll view.
+struct PadScrollFollow: ViewModifier {
+    let reader: ScrollViewProxy
+    func body(content: Content) -> some View {
+        content.onReceive(PadHighlight.shared.scrollRequest) { id in
+            withAnimation(PadHighlight.animation) { reader.scrollTo(id, anchor: .center) }
+        }
+    }
+}
+
+extension View {
+    /// A controller-reachable item (PadHighlight): `id` is unique on the screen.
+    @ViewBuilder func padItem(_ id: String, cornerRadius: CGFloat = 14, grid: String? = nil,
+                              play: (() -> Void)? = nil, menu: (() -> Void)? = nil,
+                              press: @escaping () -> Void) -> some View {
+        if PadHighlight.enabled {
+            modifier(PadItem(id: id, cornerRadius: cornerRadius, grid: grid, play: play, menu: menu, press: press))
+        } else { self }
+    }
+    /// A layer over the screens below (PadHighlight): `start` is its safe first item, `back` B.
+    @ViewBuilder func padLayer(_ name: String, start: String? = nil, back: (() -> Void)?, play: (() -> Void)? = nil,
+                               accept: (() -> Void)? = nil) -> some View {
+        if PadHighlight.enabled { modifier(PadLayerModifier(name: name, start: start, back: back, play: play, accept: accept)) } else { self }
+    }
+    /// Scrolls to the highlighted item (inside a ScrollViewReader).
+    @ViewBuilder func padScrollFollow(_ reader: ScrollViewProxy) -> some View {
+        if PadHighlight.enabled { modifier(PadScrollFollow(reader: reader)) } else { self }
+    }
+}
