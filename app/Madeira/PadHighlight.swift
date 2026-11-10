@@ -460,10 +460,12 @@ struct PadItem: ViewModifier {
     /// Its last place: a page that comes back (a pushed page closed) is not measured again
     /// when nothing moved, so it registers again from here. (A box: keeping it redraws nothing while scrolling.)
     @State private var last = PadLastFrame()
-    @ObservedObject private var pad = PadHighlight.shared
+    /// This item has the highlight. Each item follows only its own yes/no, not the whole
+    /// PadHighlight: a move or a tab switch redraws the one or two items that changed, not every
+    /// item in every tab and pushed page (Cameron, Test 6: tab switching got laggy over time).
+    @State private var on = false
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
-        let on = pad.shown && pad.focus == id
         content
             .overlay {
                 // Every outline is concentric with its item (Apple's rule; Cameron, Nov 9: "make sure things
@@ -499,7 +501,9 @@ struct PadItem: ViewModifier {
                 PadHighlight.shared.unregister(id, owner: ObjectIdentifier(last))
             }
             .id(id)
-            .onReceive(pad.action) { pressed in
+            .onReceive(PadHighlight.shared.$focus.combineLatest(PadHighlight.shared.$shown)
+                .map { [id] focus, shown in shown && focus == id }.removeDuplicates()) { on = $0 }
+            .onReceive(PadHighlight.shared.action) { pressed in
                 guard pressed.0 == id, last.visible else { return }
                 switch pressed.1 {
                 case .press: press()

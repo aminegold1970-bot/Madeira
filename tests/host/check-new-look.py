@@ -302,6 +302,14 @@ words = ['New look', 'Library', 'Stores', 'Downloads', 'Settings', 'Search', 'St
 missing = [w for w in words if not all(catalog.get(w, {}).get('localizations', {}).get(l, {}).get('stringUnit', {}).get('value') for l in langs)]
 check(not missing, 'the new look\'s words are translated' + (f' (missing: {missing})' if missing else ''))
 
+# 0052: Test 6 fixes (lag after many tab switches; Pause looked stuck).
+item = pad[pad.index('struct PadItem'):pad.index('struct PadLayerModifier')]
+check('@ObservedObject' not in item and '.map { [id] focus, shown in shown && focus == id }.removeDuplicates()) { on = $0 }' in item,
+      'each highlight item redraws only when its own highlight changes (not on every move or tab switch)')
+check('func isPaused(_ row: Row) -> Bool { flipped[row.id] ?? row.paused }' in look and 'downloads.isPaused(row)' in look
+      and 'downloads.shownState(row)' in look and 'stateWatch = Publishers.MergeMany' in look,
+      'Downloads: Pause and Resume show at once; store state changes show without waiting for the timer')
+
 # 8. Markers.
 check('[pad-highlight] on' in pad and '[pad-highlight] layer \\(name) opened' in pad, 'log lines (markers)')
 check('[new-look] downloads: remove' in look and '[new-look] store icon: ' in look, 'log lines for Remove and a store icon (markers)')

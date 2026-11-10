@@ -336,6 +336,32 @@ struct NewLookHints: View {
         let timer = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { NewLookDownloads.shared.refresh() } }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        // A download that pauses, resumes, waits or fails shows it at once, not at the next tick
+        // (Cameron, Test 6: Pause looked stuck for a second). Progress alone still waits for the tick.
+        let states: [AnyPublisher<[String: String], Never>] = [
+            SteamOwnedLibrary.shared.$downloads.map { Dictionary(uniqueKeysWithValues: $0.map { ("\($0.key)", "\($0.value.state)") }) }.eraseToAnyPublisher(),
+            EpicLibrary.shared.$downloads.map { $0.mapValues { "\($0.state)" } }.eraseToAnyPublisher(),
+            GOGLibrary.shared.$downloads.map { $0.mapValues { "\($0.state)" } }.eraseToAnyPublisher(),
+            ItchLibrary.shared.$downloads.map { Dictionary(uniqueKeysWithValues: $0.map { ("\($0.key)", "\($0.value.state)") }) }.eraseToAnyPublisher(),
+            EALibrary.shared.$downloads.map { $0.mapValues { "\($0.state)" } }.eraseToAnyPublisher(),
+        ]
+        stateWatch = Publishers.MergeMany(states.map { $0.removeDuplicates().map { _ in () }.eraseToAnyPublisher() })
+            .receive(on: DispatchQueue.main)
+            .sink { MainActor.assumeIsolated { NewLookDownloads.shared.refresh() } }
+    }
+    private var stateWatch: AnyCancellable?
+
+    /// Pause or Resume just pressed: the row shows its new state at once, until the store's own
+    /// state catches up (a running download stops at its next piece: about 1 s, 2 s while it
+    /// prepares) or 5 s pass.
+    @Published private(set) var flipped: [String: Bool] = [:]
+    private var flippedAt: [String: Date] = [:]
+    /// The row's Paused state as the screen shows it.
+    func isPaused(_ row: Row) -> Bool { flipped[row.id] ?? row.paused }
+    /// The row's state as the screen shows it ("Paused" as soon as Pause is pressed).
+    func shownState(_ row: Row) -> String {
+        guard let paused = flipped[row.id], paused != row.paused else { return row.state }
+        return paused ? L("Paused") : L("Waiting")
     }
 
     private static func row(_ store: NewLookStore, _ key: String, _ title: String, queued: Bool, paused: Bool, failure: String?,
@@ -398,6 +424,13 @@ struct NewLookHints: View {
         let ids = list.map(\.id) + list.map(\.state)
         if ids != rows.map(\.id) + rows.map(\.state) || list.map(\.done) != rows.map(\.done) { rows = list }
         if badge != self.badge { self.badge = badge }
+        // A pressed Pause or Resume the store has caught up with (or gave up on) shows the store's state.
+        for (id, paused) in flipped {
+            let row = list.first { $0.id == id }
+            if row == nil || row?.paused == paused || row?.failed == true || Date().timeIntervalSince(flippedAt[id] ?? .distantPast) > 5 {
+                flipped[id] = nil; flippedAt[id] = nil
+            }
+        }
         // A Remove popup for a download that finished or left the list closes by itself.
         if let open = confirm, !list.contains(where: { $0.id == open.id }) {
             LogStore.shared.log("[new-look] downloads: Remove popup closed, \(open.id) left the list")
@@ -470,6 +503,7 @@ struct NewLookHints: View {
         case .ea: EALibrary.shared.pause(row.key)
         case .other: break
         }
+        flipped[row.id] = true; flippedAt[row.id] = Date()
         refresh()
     }
 
@@ -485,6 +519,7 @@ struct NewLookHints: View {
         case .ea: EALibrary.shared.install(row.key)
         case .other: break
         }
+        flipped[row.id] = false; flippedAt[row.id] = Date()
         refresh()
     }
 
@@ -582,7 +617,7 @@ struct NewLookDownloadsPage: View {
                     if let detail = downloads.detail(row) {
                         Text(detail).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                     }
-                    Text(row.store.name + " · " + row.state).font(.subheadline)
+                    Text(row.store.name + " · " + downloads.shownState(row)).font(.subheadline)
                         .foregroundStyle(row.failed ? NewLookColor.red : Color.secondary).lineLimit(3)
                     if !row.failed { ProgressView(value: row.fraction).tint(NewLookColor.link) }
                 }
@@ -601,7 +636,7 @@ struct NewLookDownloadsPage: View {
         HStack(spacing: 12) {
             if row.failed {
                 NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Try again"), symbol: "arrow.clockwise", filled: true) { downloads.resume(row) }
-            } else if row.paused {
+            } else if downloads.isPaused(row) {
                 NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Resume"), symbol: "arrow.down.circle.fill", filled: true) { downloads.resume(row) }
             } else {
                 NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Pause"), symbol: "pause.fill") { downloads.pause(row) }
