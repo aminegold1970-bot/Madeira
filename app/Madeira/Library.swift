@@ -4340,6 +4340,15 @@ struct LibraryDetail: View {
     /// the game's config lines in its GameProfiles.swift file. This page's
     /// controls read and write them; the entry fields upstream keeps for the
     /// same options (avx, reportNVIDIA, config) are moved into them once.
+    /// (debug-logging) The level read from this game's config; setting one rewrites only the lines it manages.
+    private var debugLevel: Binding<DebugLogging.Level> {
+        Binding(get: { DebugLogging.level(of: bcd.configText) }, set: { level in
+            let text = DebugLogging.apply(level, to: bcd.configText)
+            bcd.configText = text
+            GameProfile(windowsPath: entry.windowsPath).text = text
+            LogStore.shared.log("[debug-log] level \(level.title) for \(entry.title)")
+        })
+    }
     private func reloadBCD() {
         bcd = BCDGameValues(windowsPath: entry.windowsPath)
         bcd.unityIL2CPP = BCDLaunch.isUnityIL2CPP(entry)
@@ -5063,6 +5072,23 @@ struct LibraryDetail: View {
             }
         } header: { Text("Advanced") } footer: {
             Text("Per-game madeira.cfg lines; they override the global file.")
+        }
+        // (debug-logging) Test bundle only (com.willfaust.madeora.test): a level that writes plain logging lines into
+        // this game's own config and takes exactly those lines out again; Copy debug info puts the game, build, level
+        // and config on the clipboard. Not shown in a release build. English only, like the other developer rows.
+        if DebugLogging.available {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: "Debug logging")
+                    Picker(selection: debugLevel) {
+                        ForEach(DebugLogging.Level.allCases) { Text(verbatim: $0.title).tag($0) }
+                    } label: { Text(verbatim: "Debug logging") }
+                        .pickerStyle(.segmented).labelsHidden()
+                    Text(verbatim: debugLevel.wrappedValue.summary).font(.caption).foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text(verbatim: "Test build only. A level adds plain env lines to This game's config (never madeira.cfg); changing it or choosing Off removes exactly those lines. Applies at the next start.")
+            }
         }
         // (get-help) While lines Get Help added are in this game's config (GetHelpView.swift).
         if GetHelp.enabled {

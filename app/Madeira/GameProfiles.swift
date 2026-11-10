@@ -67,3 +67,93 @@ struct GameProfile {
     /// True when the file sets anything at all.
     var hasSettings: Bool { !values.isEmpty }
 }
+
+// (debug-logging) Game details › Advanced › Debug logging: a test-bundle-only switch that writes a
+// ready-made set of logging lines into THIS game's own config (never madeira.cfg). The lines are the
+// game's ordinary `env.NAME = value` lines, with no comment and no marker: the level is read back
+// from which of these exact lines are present, and changing the level (or Off) removes exactly these
+// lines and nothing else. They are written last, so they win over an earlier line for the same key.
+enum DebugLogging {
+    /// Only this bundle shows the setting; a release build never does.
+    static let testBundleID = "com.willfaust.madeora.test"
+    static var available: Bool { Bundle.main.bundleIdentifier == testBundleID }
+
+    enum Level: Int, CaseIterable, Identifiable {
+        case off, low, medium, high
+        var id: Int { rawValue }
+
+        var title: String {
+            switch self {
+            case .off: return "Off"
+            case .low: return "Low"
+            case .medium: return "Medium"
+            case .high: return "High"
+            }
+        }
+
+        var summary: String {
+            switch self {
+            case .off: return "Adds nothing: this game logs as usual."
+            case .low: return "Copies every guest text-log line (up to 3000) into the log."
+            case .medium: return "Low, plus reports of code patches the emulated copy misses and of image-protection patches."
+            case .high: return "Medium, plus file open/query and Social Club pipe traces. Can slow the game and make big logs."
+            }
+        }
+
+        /// The lines this level adds on its own, on top of the level below.
+        fileprivate var own: [(key: String, value: String)] {
+            switch self {
+            case .off: return []
+            case .low: return [("env.MADEIRA_GUEST_LOG", "all"), ("env.MADEIRA_GUEST_LOG_LIMIT", "3000")]
+            case .medium: return [("env.MADEIRA_EC_HOOK_TRACE", "1"), ("env.MADEIRA_IMAGE_PATCH_TRACE", "1")]
+            case .high: return [("env.MADEIRA_PIPE_TRACE", "1"), ("env.MADEIRA_PIPE_TRACE_LIMIT", "5000"),
+                                ("env.MADEIRA_FILE_TRACE", "1"), ("env.MADEIRA_FILE_TRACE_LIMIT", "20000")]
+            }
+        }
+
+        /// Every line of this level, lower levels first.
+        var lines: [(key: String, value: String)] {
+            Level.allCases.filter { $0.rawValue >= 1 && $0.rawValue <= rawValue }.flatMap { $0.own }
+        }
+    }
+
+    private static func pair(_ line: String) -> (key: String, value: String)? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard !t.hasPrefix("#"), let eq = t.firstIndex(of: "=") else { return nil }
+        let k = t[..<eq].trimmingCharacters(in: .whitespaces)
+        let v = t[t.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+        return k.isEmpty ? nil : (k, v)
+    }
+
+    private static func lineSet(_ level: Level) -> Set<String> { Set(level.lines.map { "\($0.key) = \($0.value)" }) }
+
+    /// The highest level whose lines are all in `text` (Off when none, or only part of Low).
+    static func level(of text: String) -> Level {
+        let present = Set(text.split(whereSeparator: \.isNewline).compactMap { pair(String($0)) }.map { "\($0.key) = \($0.value)" })
+        return Level.allCases.reversed().first { $0 == .off || lineSet($0).isSubset(of: present) } ?? .off
+    }
+
+    /// `text` with every line this setting writes removed, then `level`'s lines added at the end.
+    /// All other lines (and comments) stay as they were.
+    static func apply(_ level: Level, to text: String) -> String {
+        let managed = lineSet(.high)
+        var kept = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init).filter { line in
+            guard let p = pair(line) else { return true }
+            return !managed.contains("\(p.key) = \(p.value)")
+        }
+        while let last = kept.last, last.trimmingCharacters(in: .whitespaces).isEmpty { kept.removeLast() }
+        kept += level.lines.map { "\($0.key) = \($0.value)" }
+        return kept.joined(separator: "\n")
+    }
+
+    /// A short fingerprint of the game's config text, so two logs can say they ran the same config.
+    static func configHash(_ text: String) -> String {
+        let normalized = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+        return String(format: "%08x", UInt32(truncatingIfNeeded: LibraryPrefs.stableHash(normalized)))
+    }
+
+    static func lineCount(_ text: String) -> Int {
+        text.split(whereSeparator: \.isNewline).filter { pair(String($0)) != nil }.count
+    }
+}
