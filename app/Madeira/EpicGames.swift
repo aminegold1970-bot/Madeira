@@ -409,7 +409,7 @@ struct EpicGameSheet: View {
             case .paused:
                 Button { epic.install(appName) } label: { steamActionLabel("Resume", symbol: "arrow.down.circle.fill") }.buttonStyle(.borderedProminent)
             case .failed:
-                Button { epic.install(appName) } label: { steamActionLabel("Try again", symbol: "arrow.clockwise") }.buttonStyle(.borderedProminent)
+                Button { epic.install(appName) } label: { steamActionLabel("Try Again", symbol: "arrow.clockwise") }.buttonStyle(.borderedProminent)
             }
         } else if let installed = item.installed {
             Button {

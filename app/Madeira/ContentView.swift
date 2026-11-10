@@ -1454,7 +1454,7 @@ struct ContentView: View {
                 if let notice = library.cloudNotice {
                     switch notice.kind {
                     case .syncing: Button("Wait and sync") { library.cloudNotice = nil; cloudWait(notice.appID) }
-                    case .unchecked: Button("Try again") { library.cloudNotice = nil; cloudWait(notice.appID) }
+                    case .unchecked: Button("Try Again") { library.cloudNotice = nil; cloudWait(notice.appID) }
                     case .conflict:
                         Button("Choose") {
                             library.cloudNotice = nil; library.cloudRetry = nil

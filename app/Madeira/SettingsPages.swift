@@ -150,7 +150,7 @@ struct SettingsPageView: View {
     var body: some View {
         Form { content }
             .navigationTitle(page.title).navigationBarTitleDisplayMode(.inline)
-            // The island behind the page, and B goes back.
+            // B goes back.
             .modifier(NewLookSettingsChrome())
             .alert("Restart Madeira", isPresented: $restartNotice) {
                 Button("OK", role: .cancel) {}

@@ -2557,8 +2557,6 @@ struct LibraryView: View {
     @ObservedObject private var input = InputSettings.shared
     @State private var lookTab: NewLookTab = .library
     @State private var lookSearch = ""
-    /// Menu on a cover: its options (NewLookOptionsSheet).
-    @State private var lookOptions: LibraryEntry?
     /// The tab Search was opened from: B on Search goes back there.
     @State private var lookBefore: NewLookTab = .library
     /// Each tab's own page stack (Apple's tab bar, one NavigationStack per tab): a store's page
@@ -4553,7 +4551,7 @@ struct LibraryHUD: View {
                         .animation(.easeOut(duration: 0.12), value: launchVisible)
                         .opacity(curtain.hidesStartingScreen ? 0 : 1)
                     // The Madeira island behind the starting screen.
-                    NewLookBackground(startScreen: true)
+                    NewLookBackground()
                         .scaleEffect(launchVisible || reduceMotion ? 1 : 1.12)
                         .ignoresSafeArea()
                         .opacity(launchVisible ? 1 : 0)
@@ -5869,22 +5867,9 @@ extension LibraryView {
             selected = nil
             lookOpenGame(entry)
         }
-        // The new look's own questions (the controller can answer them; Apple's cannot be
-        // reached by the pad here): a cover's options, Remove a download, a store's icon.
-        .overlay {
-            ZStack {
-                if let entry = lookOptions {
-                    NewLookOptionsSheet(entry: entry,
-                                        play: { lookOptions = nil; lookPlay(entry) },
-                                        open: { lookOptions = nil; selected = entry },
-                                        close: { lookOptions = nil })
-                        .transition(.opacity)
-                }
-                NewLookOverlays()
-            }
-        }
+        // The Photos and Files pickers a store's Change Icon opens.
+        .modifier(NewLookOverlays())
         .onChange(of: lookTab) { old, new in
-            lookOptions = nil
             if new == .search { lookBefore = old }
             PadHighlight.shared.enterPage(String(describing: new))
         }
@@ -5941,48 +5926,52 @@ extension LibraryView {
                     NewLookScrollPage(refresh: { await SteamGamesSection.refresh() }, top: lookTop[.library, default: 0]) { width in
                         NewLookLibraryPage(width: width, enableJIT: enableJIT,
                                            open: { selected = $0 }, play: { lookPlay($0) },
-                                           options: { entry in withAnimation(.easeOut(duration: 0.15)) { lookOptions = entry } },
                                            add: { browser = true }, stores: { lookTab = .stores })
                     }
                     .modifier(NewLookTabRoot(title: item.title))
+                    // Add a Game: Apple's "+" in the bar (an action on this screen: Apple rulebook 8.1, 8.23).
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { browser = true } label: { Label(L("Add a Game"), systemImage: "plus") }
+                        }
+                    }
                     .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                 }
             case .stores:
                 NavigationStack(path: $storesPath) {
-                    NewLookScrollPage(top: lookTop[.stores, default: 0]) { _ in NewLookStoresPage(open: { storesPath.append(NewLookRoute.store($0)) }) }
+                    NewLookStoresPage(top: lookTop[.stores, default: 0],
+                                      open: { storesPath.append(NewLookRoute.store($0)) },
+                                      desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
                         .modifier(NewLookTabRoot(title: item.title))
                         .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                 }
             case .downloads:
                 NavigationStack(path: $downloadsPath) {
-                    NewLookScrollPage(top: lookTop[.downloads, default: 0]) { _ in NewLookDownloadsPage(stores: { lookTab = .stores }) }
+                    NewLookDownloadsPage(top: lookTop[.downloads, default: 0], stores: { lookTab = .stores })
                         .modifier(NewLookTabRoot(title: item.title))
                         .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                 }
             case .settings:
                 NavigationStack(path: $settingsPath) {
-                    NewLookScrollPage(top: lookTop[.settings, default: 0]) { _ in
-                        NewLookSettingsList(enableJIT: enableJIT, open: { settingsPath.append(NewLookRoute.settings($0)) })
-                    }
-                    .modifier(NewLookTabRoot(title: item.title))
-                    .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
+                    NewLookSettingsList(top: lookTop[.settings, default: 0], enableJIT: enableJIT,
+                                        open: { settingsPath.append(NewLookRoute.settings($0)) })
+                        .modifier(NewLookTabRoot(title: item.title))
+                        .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                 }
             case .search:
                 // A result opens inside the Search tab (as in the App Store), and Back or a swipe
                 // returns to the results. The field is Apple's own (.searchable), always shown
                 // under the title (Cameron, Test 6: it hid until you pulled the page down).
                 NavigationStack(path: $searchPath) {
-                    NewLookScrollPage(top: lookTop[.search, default: 0]) { _ in
-                        NewLookSearchPage(text: $lookSearch, open: { selected = $0 },
-                                          store: { searchPath.append(NewLookRoute.store($0)) },
-                                          storeGame: { game in lookPendingGame = game; searchPath.append(NewLookRoute.store(game.store)) },
-                                          setting: { searchPath.append(NewLookRoute.settings($0)) })
-                    }
-                    .modifier(NewLookTabRoot(title: item.title))
-                    .searchable(text: $lookSearch, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(L("Games, stores and settings")))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
+                    NewLookSearchPage(text: $lookSearch, top: lookTop[.search, default: 0], open: { selected = $0 },
+                                      store: { searchPath.append(NewLookRoute.store($0)) },
+                                      storeGame: { game in lookPendingGame = game; searchPath.append(NewLookRoute.store(game.store)) },
+                                      setting: { searchPath.append(NewLookRoute.settings($0)) })
+                        .modifier(NewLookTabRoot(title: item.title))
+                        .searchable(text: $lookSearch, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(L("Games, stores and settings")))
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                 }
             }
         }
@@ -6061,7 +6050,7 @@ extension LibraryView {
                                  shown: { lookOpenPending(store) })
             }
             .navigationTitle(store.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
         case .settings(let page):
             SettingsPageView(page: page, startDock: startDock)
         case .game(let id, let tab, let depth):
@@ -6108,21 +6097,6 @@ struct NewLookTabChrome: ViewModifier {
     }
 }
 
-/// Play's look: on iOS 26 Apple's .glassProminent button in Play's blue (capsule, as the
-/// system draws it); before that, and with Reduce Transparency, a solid blue capsule.
-struct LookPlayStyle: ViewModifier {
-    let leaving: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !reduceTransparency {
-            content.buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(NewLookColor.button)
-        } else {
-            content.buttonStyle(.plain)
-                .background(leaving ? Color(uiColor: .systemGray) : NewLookColor.button, in: Capsule())
-        }
-    }
-}
-
 /// The controller's buttons for the open screen, while the highlight shows.
 struct NewLookPadHints: View {
     let tab: NewLookTab
@@ -6153,39 +6127,26 @@ extension LibraryDetail {
     /// Closes the game page: off the tab's stack, with any of its pages over it.
     func closePage() { stack.close() }
 
-    /// The new look's game page: the cover, the name and Play at the top; the game's
-    /// settings in groups; Get Help; Uninstall last. On a wide screen, two columns.
+    /// The game's page, Apple's grouped list: the cover, the name and Play at the top (the
+    /// page's one prominent button: Apple rulebook 9.3); the game's settings in groups; Get Help;
+    /// Uninstall last.
     var newLookPage: some View {
         GeometryReader { geo in
-            let wide = geo.size.width >= 820
-            let top = geo.size.width > geo.size.height || geo.size.width >= 700
-            ZStack(alignment: top ? .top : .bottom) {
-                NewLookBackground()
-                ScrollViewReader { reader in
-                    ScrollView {
-                        Group {
-                            if wide {
-                                HStack(alignment: .top, spacing: 24) {
-                                    VStack(alignment: .leading, spacing: 24) { lookHero(wide: true); lookHelp }
-                                        .frame(maxWidth: .infinity)
-                                    VStack(alignment: .leading, spacing: 24) { lookSettings }
-                                        .frame(maxWidth: .infinity)
-                                }
-                            } else {
-                                VStack(alignment: .leading, spacing: 24) { lookHero(wide: false); lookSettings; lookHelp }
-                            }
-                        }
-                        .padding(.horizontal, top ? 28 : 16)
-                        // The system's bar and tab bar hold Back and the hints (NewLookTabChrome).
-                        .padding(.top, 12)
-                        .padding(.bottom, 32)
-                        .frame(maxWidth: 1180).frame(maxWidth: .infinity)
-                        // The page's very top: the highlight on Play scrolls up to it, cover and all.
-                        .overlay(alignment: .top) { Color.clear.frame(height: 1).id("pad-top") }
+            let wide = geo.size.width >= 600
+            ScrollViewReader { reader in
+                List {
+                    Section {
+                        lookHero(wide: wide)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            // The page's very top: the highlight on Play scrolls up to it, cover and all.
+                            .id("pad-top")
                     }
-                    .scrollIndicators(.hidden)
-                    .padScrollFollow(reader, toTop: ["gp-play"])
+                    lookSettings
+                    lookHelp
                 }
+                .listStyle(.insetGrouped)
+                .padScrollFollow(reader, toTop: ["gp-play"])
             }
         }
         // X on a cover: start once Play is laid out, where it ends up (the starting screen grows
@@ -6217,7 +6178,7 @@ extension LibraryDetail {
             return parts.joined(separator: " · ")
         }()
         let playButton = Button(action: start) {
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 if playing {
                     ProgressView().tint(.white)
                     Text("Starting JIT").fontWeight(.semibold)
@@ -6225,13 +6186,10 @@ extension LibraryDetail {
                     Image(systemName: "play.fill"); Text("Play").fontWeight(.semibold)
                 }
             }
-            .font(.body)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(.white)
-            .contentShape(Capsule())
+            .frame(maxWidth: .infinity)
         }
-        // Apple's own prominent glass button on iOS 26 (the one filled button on the page), the blue capsule before.
-        .modifier(LookPlayStyle(leaving: leaving))
+        // Apple's prominent button (the one filled button on the page).
+        .modifier(LookPlayStyle())
         .disabled(leaving)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { playFrame = $0 }
         .padItem("gp-play", capsule: true) { start() }
@@ -6240,19 +6198,17 @@ extension LibraryDetail {
                 HStack(alignment: .bottom, spacing: 16) {
                     artwork(backdrop: false).frame(width: 170, height: 255)
                         .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
-                        .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(entry.title).font(.largeTitle.bold()).lineLimit(3).minimumScaleFactor(0.7)
+                        Text(entry.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                         if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                         LibraryBadges(entry: entry)
-                        playButton
+                        playButton.frame(maxWidth: 360)
                     }
                 }
             } else {
                 artwork(backdrop: false).frame(width: 140, height: 210)
                     .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
-                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
-                Text(entry.title).font(.largeTitle.bold()).lineLimit(3).minimumScaleFactor(0.7)
+                Text(entry.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                 LibraryBadges(entry: entry)
                 playButton
@@ -6261,9 +6217,16 @@ extension LibraryDetail {
             if DockOffline.enabled, let appID = entry.steamAppID, !entry.startsSteamGameDirectly {
                 DockOfflineMark(appID: appID)
             }
+            // Why Play did not start it, in place and in words beside a warning sign, and text
+            // you can copy into a report (Apple rulebook 4.2, 9.49, 10.19, 16.25).
             if let error {
-                Text(error).foregroundStyle(NewLookColor.red).padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading).newLookCard()
+                Label {
+                    Text(error).textSelection(.enabled)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading).newLookCard()
             }
             // A running update blocks Play: its progress shows here too.
             if let appID = entry.steamAppID, let download = steam.downloads[appID] {
@@ -6274,100 +6237,81 @@ extension LibraryDetail {
 
     /// The settings: the quick switches, then each group of pages.
     @ViewBuilder private var lookSettings: some View {
-        NewLookSection(title: L("While playing")) {
-            lookRow("gp-fps", press: { entry.fpsMode = FPSChoice.next(after: entry.fpsMode) }) {
+        // What you change while playing sits on the game's own page (Apple rulebook 11.24).
+        Section {
+            HStack(spacing: 12) {
                 NewLookBadge(symbol: "speedometer", color: .indigo)
                 FPSChoice(mode: $entry.fpsMode)
             }
-            lookRow("gp-overlay", press: { entry.performance.toggle() }) {
-                NewLookBadge(symbol: "chart.bar.xaxis", color: .teal)
-                Toggle(isOn: $entry.performance) {
+            .padItem("gp-fps", cornerRadius: 12, inset: -6) { entry.fpsMode = FPSChoice.next(after: entry.fpsMode) }
+            Toggle(isOn: $entry.performance) {
+                HStack(spacing: 12) {
+                    NewLookBadge(symbol: "chart.bar.xaxis", color: .teal)
                     lookLabel(L("Performance overlay"), L("Frame rate and memory over the game."))
                 }
-                .tint(NewLookColor.green)
             }
-            lookRow("gp-touch", last: true, press: { entry.touchControls.toggle() }) {
-                NewLookBadge(symbol: "hand.tap", color: .purple)
-                Toggle(isOn: $entry.touchControls) {
+            .padItem("gp-overlay", cornerRadius: 12, inset: -6) { entry.performance.toggle() }
+            Toggle(isOn: $entry.touchControls) {
+                HStack(spacing: 12) {
+                    NewLookBadge(symbol: "hand.tap", color: .purple)
                     lookLabel(L("Touch controls"), L("Buttons on the screen while you play."))
                 }
-                .tint(NewLookColor.green)
             }
-        }
-        ForEach(Array(pageGroups.enumerated()), id: \.offset) { index, group in
-            NewLookSection(title: lookGroupTitle(group)) {
+            .padItem("gp-touch", cornerRadius: 12, inset: -6) { entry.touchControls.toggle() }
+        } header: { Text(L("While playing")) }
+        ForEach(Array(pageGroups.enumerated()), id: \.offset) { _, group in
+            Section {
                 ForEach(group, id: \.self) { item in
-                    lookRow("gp-page-\(item)", last: item == group.last, press: { open(item) }) {
+                    NewLookLinkRow(id: "gp-page-\(item)", title: L(item.title), note: item.blurb, value: summary(item),
+                                   action: { open(item) }) {
                         NewLookBadge(symbol: item.symbol, color: Self.lookColor(item))
-                        lookLabel(L(item.title), item.blurb)
-                        Spacer(minLength: 8)
-                        if let value = summary(item) { Text(value).lineLimit(1).foregroundStyle(.secondary) }
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                 }
+            } header: {
+                if let title = lookGroupTitle(group) { Text(title) }
             }
         }
     }
 
-    /// Get Help, and Uninstall at the very bottom.
+    /// Get Help, and Uninstall at the very bottom (a destructive choice goes last: Apple rulebook 9.21).
     @ViewBuilder private var lookHelp: some View {
         if GetHelp.enabled {
-            NewLookSection(title: L("Help")) {
-                lookRow("gp-help", last: true, press: { getHelp = true }) {
-                    NewLookBadge(symbol: "lifepreserver", color: NewLookColor.red)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Get Help").font(.body.weight(.semibold)).foregroundStyle(.primary)
-                        Text("Looks at what happened and tells you what to try.").font(.footnote).foregroundStyle(.secondary)
+            Section {
+                // Opens a sheet, so no chevron (a chevron means "go deeper": Apple rulebook 9.29).
+                Button { getHelp = true } label: {
+                    HStack(spacing: 12) {
+                        NewLookBadge(symbol: "lifepreserver", color: .red)
+                        lookLabel(L("Get Help"), L("Looks at what happened and tells you what to try."))
                     }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    .contentShape(Rectangle())
                 }
-            }
+                .padItem("gp-help", cornerRadius: 12, inset: -6) { getHelp = true }
+            } header: { Text(L("Help")) }
         }
         if steamUninstallable != nil {
-            VStack(spacing: 0) {
-                lookRow("gp-uninstall", last: true, press: { confirmSteamUninstall = true }) {
-                    Text(String(format: L("Uninstall %@"), entry.title)).font(.body.weight(.semibold))
-                        .foregroundStyle(NewLookColor.red).lineLimit(2)
-                    Spacer(minLength: 0)
+            Section {
+                Button(role: .destructive) { confirmSteamUninstall = true } label: {
+                    Text(String(format: L("Uninstall %@"), entry.title))
                 }
-            }
-            .newLookCard()
-            .confirmationDialog("Uninstall \(entry.title)? Its downloaded files are deleted from where it is installed. Saves stored elsewhere are kept.",
-                                isPresented: $confirmSteamUninstall, titleVisibility: .visible) {
-                Button("Uninstall", role: .destructive) {
-                    if let installed = steamUninstallable { steam.uninstall(installed) }
-                    leaving = true; closePage()
+                .padItem("gp-uninstall", cornerRadius: 12, inset: -6) { confirmSteamUninstall = true }
+                .confirmationDialog("Uninstall \(entry.title)? Its downloaded files are deleted from where it is installed. Saves stored elsewhere are kept.",
+                                    isPresented: $confirmSteamUninstall, titleVisibility: .visible) {
+                    Button("Uninstall", role: .destructive) {
+                        if let installed = steamUninstallable { steam.uninstall(installed) }
+                        leaving = true; closePage()
+                    }
                 }
+                .background { NewLookPopupLayer(shown: confirmSteamUninstall) { confirmSteamUninstall = false } }
             }
         }
     }
 
-    /// A row's name and, under it, what it does (as Get Help's row).
+    /// A row's name and, under it, what it does.
     private func lookLabel(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+            Text(title).foregroundStyle(.primary)
             Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    /// One row of a group: tappable, highlightable, with a line under it unless it is the last.
-    private func lookRow<Content: View>(_ id: String, last: Bool = false, press: @escaping () -> Void,
-                                        @ViewBuilder _ content: () -> Content) -> some View {
-        Button(action: press) {
-            HStack(spacing: 12) { content() }
-                // Room above and below the words, so the highlight (4 pt inside the row) never
-                // crosses a two-line row's text (Cameron, Test 6: Display, Get Help).
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                .padding(.horizontal, 16)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 16 + 30 + 12) }
-        }
-        .padItem(id, cornerRadius: NewLook.cardRadius, inset: 4, press: press)
     }
 
     private func lookGroupTitle(_ group: [Page]) -> String? {
@@ -6426,7 +6370,7 @@ extension LibraryHUD {
                             .lineLimit(2).minimumScaleFactor(0.7)
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
-                                .font(.subheadline.monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
                     .modifier(LaunchEntrance(visible: launchVisible, step: 1, rise: CGSize(width: 0, height: 14), still: curtained))
@@ -6483,30 +6427,33 @@ extension LibraryHUD {
                 }
             }
             HStack(spacing: 12) {
-                NewLookSheetButton(id: "ln-log", title: model.launchLogs ? L("Hide live log") : L("Show live log"),
+                NewLookSheetButton(id: "ln-log", title: model.launchLogs ? L("Hide Live Log") : L("Show Live Log"),
                                    symbol: "text.alignleft") { model.toggleLaunchLogs() }
                 if dockStart.holding {
-                    NewLookSheetButton(id: "ln-desktop", title: L("Show desktop"), symbol: "macwindow") { dockStart.showDesktop(model) }
+                    NewLookSheetButton(id: "ln-desktop", title: L("Show Desktop"), symbol: "macwindow") { dockStart.showDesktop(model) }
                         .accessibilityHint(L("Shows the Windows desktop"))
                 }
             }
             if model.launchSlow && !dockStart.holding {
-                NewLookSheetButton(id: "ln-view", title: L("Show game view"), symbol: "eye") { model.showGameView(reason: "button") }
+                NewLookSheetButton(id: "ln-view", title: L("Show Game View"), symbol: "eye") { model.showGameView(reason: "button") }
             }
         }
         .modifier(LaunchEntrance(visible: launchVisible, step: 3, still: curtained))
     }
 
-    /// Why the start stopped: the Dock's words or "Not enough memory", then Get Help (filled),
-    /// Close Madeira when a fresh run is needed, and Close back to the library.
+    /// Why the start stopped: the Dock's words or "Not enough memory" beside a warning sign, in
+    /// text you can copy (Apple rulebook 4.2, 9.49), then Get Help (filled), Close Madeira when
+    /// a fresh run is needed, and Close back to the library.
     fileprivate func lookFailure(_ entry: LibraryEntry) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let note = model.poolRestartNote {
-                Text(JITPoolAuto.startHeadline).font(.headline)
-                Text(note).font(.subheadline).foregroundStyle(.white.opacity(0.88)).fixedSize(horizontal: false, vertical: true)
+                Label(JITPoolAuto.startHeadline, systemImage: "exclamationmark.triangle.fill").font(.headline)
+                Text(note).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             } else if let failure = dockStart.failure {
-                Text("Madeira Dock stopped").font(.headline)
-                Text(failure).font(.subheadline).foregroundStyle(.white.opacity(0.88)).fixedSize(horizontal: false, vertical: true)
+                Label("Madeira Dock stopped", systemImage: "exclamationmark.triangle.fill").font(.headline)
+                Text(failure).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
             VStack(spacing: 12) {
                 // (get-help-auto) The sheet also opens by itself a second after the Dock stopped.
@@ -6525,14 +6472,14 @@ extension LibraryHUD {
                     if model.current != nil {
                         NewLookSheetButton(id: "ln-close", title: L("Close"), symbol: nil) { model.stopStartToLibrary() }
                     }
-                    NewLookSheetButton(id: "ln-log", title: model.launchLogs ? L("Hide live log") : L("Show live log"),
+                    NewLookSheetButton(id: "ln-log", title: model.launchLogs ? L("Hide Live Log") : L("Show Live Log"),
                                        symbol: "text.alignleft") { model.toggleLaunchLogs() }
                 }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 0.32, green: 0.07, blue: 0.08).opacity(0.92)))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous))
     }
 
     /// The start's steps from what Madeira knows: getting ready (JIT), then for a Madeira Dock

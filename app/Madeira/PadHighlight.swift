@@ -17,7 +17,7 @@ import GameController
 //   Y / View            Search
 //   LB / RB             the previous or next tab
 //   LT / RT             a page up or down
-//   Menu                the highlighted game's options
+//   Menu                the highlighted game's page (its settings)
 //
 // Layers: a screen or sheet over another one (the game page, a question, the options) is a
 // layer. Only the top layer's items can be highlighted, the layer starts on its own safe
@@ -475,7 +475,6 @@ struct PadItem: ViewModifier {
     /// PadHighlight: a move or a tab switch redraws the one or two items that changed, not every
     /// item in every tab and pushed page (Cameron, Test 6: tab switching got laggy over time).
     @State private var on = false
-    @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         content
             .overlay {
@@ -483,10 +482,10 @@ struct PadItem: ViewModifier {
                 // line up"): the same shape, moved out or in by `inset`, corners changed by the same amount.
                 Group {
                     if capsule {
-                        Capsule().strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)
+                        Capsule().strokeBorder(Color.accentColor, lineWidth: 3)
                     } else {
                         RoundedRectangle(cornerRadius: max(0, cornerRadius - inset), style: .continuous)
-                            .strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)
+                            .strokeBorder(Color.accentColor, lineWidth: 3)
                     }
                 }
                 .padding(inset)
