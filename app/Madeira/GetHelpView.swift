@@ -84,7 +84,7 @@ enum GetHelp {
         guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return ("", false) }
         let log = ClaudeHelp.logFor(title: title, in: docs).map(HelpReport.read)
         let cfg = try? String(contentsOf: docs.appendingPathComponent(MadeiraConfig.fileName), encoding: .utf8)
-        var text = HelpReport.text(build: BuildStamp.text, device: device, log: log, game: game, cfg: cfg)
+        var text = HelpReport.text(build: BuildStamp.text, device: device, log: log, game: game, cfg: cfg, title: title)
         if let shown, !shown.isEmpty {
             text = "## What Madeira showed the player\n" + PrivacyScrub.text(shown) + "\n\n" + text
         }
@@ -700,13 +700,22 @@ enum GetHelpUpload {
     /// How much of one log goes in before zipping (text packs about 10:1); halved if the zip is too big.
     static let firstLogCap: UInt64 = 64 * 1024 * 1024
     static let maxFiles = 5000
+    /// (log-fixes) Seconds the upload waits for a game that is still running to end.
+    static let waitForEnd = 120
 
     /// Called on the main thread right after the answer; the rest runs in the background.
     static func send(requestID: String, title: String, windowsPath: String, report: String, gameText: String?) {
         guard let key = GetHelp.key else { return }
         let device = ClaudeHelp.deviceLine() + "\nMadeira " + BuildStamp.text
         DispatchQueue.global(qos: .utility).async {
-            let zip = make(title: title, windowsPath: windowsPath, report: report, gameText: gameText, device: device)
+            // (log-fixes) A log taken while Wine still runs (Get Help right after Quit, or a frozen
+            // game) has no end: wait for it, up to waitForEnd seconds; still running then, say so.
+            var waited = 0
+            while LogTrail.isRunning(title), waited < waitForEnd { Thread.sleep(forTimeInterval: 5); waited += 5 }
+            let running = LogTrail.isRunning(title)
+            if waited > 0 { LogStore.shared.log("[get-help] upload waited \(waited) s for \(title)'s end\(running ? "; still running" : "")") }
+            let zip = make(title: title, windowsPath: windowsPath, report: report, gameText: gameText, device: device,
+                           stillRunning: running)
             var request = URLRequest(url: GetHelpCore.server.appendingPathComponent("upload"), timeoutInterval: 300)
             request.httpMethod = "POST"
             request.setValue(key, forHTTPHeaderField: "x-madeira-key")
@@ -755,7 +764,8 @@ enum GetHelpUpload {
     }
 
     /// The zip, under maxZip: tries with less of each log until it fits. nil if it can't be written.
-    static func make(title: String, windowsPath: String, report: String, gameText: String?, device: String) -> URL? {
+    static func make(title: String, windowsPath: String, report: String, gameText: String?, device: String,
+                     stillRunning: Bool = false) -> URL? {
         guard let docs = ClaudeHelp.documents else { return nil }
         let run = ClaudeHelp.logFor(title: title, in: docs)
         // (get-help-earlier-run) this game's run before this one, to compare with.
@@ -771,6 +781,10 @@ enum GetHelpUpload {
         // Its own name per upload: a second look starts another upload while the first is still
         // writing (a shared name cut the first zip short, Wave 21).
         let url = LogFiles.shareFolder.appendingPathComponent("get-help-upload-\(UUID().uuidString).zip")
+        // (log-fixes) madeira-log.txt leaves out the runs that are in the zip as their own file.
+        let sentRuns = Set([run, earlier].compactMap { $0.flatMap(firstRunStart) })
+        let runningNote = stillRunning
+            ? "(The game was still running when these logs were taken, \(waitForEnd) s after Get Help: this run has no end yet.)\n" : nil
         var cap = firstLogCap
         for _ in 0..<6 {
             try? FileManager.default.removeItem(at: url)
@@ -779,7 +793,9 @@ enum GetHelpUpload {
                 for (name, text) in texts { try zip.add(name: name, data: Data(text.utf8)) }
                 for (name, log) in logs {
                     guard let log, FileManager.default.fileExists(atPath: log.path) else { continue }
-                    try zip.add(name: name, data: scrubbedTail(log, cap: cap))
+                    let slim = slimLogs ? LogSlim(skipStarts: name == "madeira-log.txt" ? sentRuns : []) : nil
+                    try zip.add(name: name, data: scrubbedTail(log, cap: cap, slim: slim,
+                                                                note: name == "game-run.txt" ? runningNote : nil))
                 }
                 try zip.finish()
             } catch {
@@ -795,18 +811,38 @@ enum GetHelpUpload {
         return nil
     }
 
+    /// (log-fixes) env.MADEIRA_UPLOAD_SLIM = 0 sends every line of each log (LogSlim.swift).
+    static let slimLogs = MadeiraConfig.flag("MADEIRA_UPLOAD_SLIM")
+
+    /// A run file's first "[run-start] #N" line (ClaudeHelp copies runs line for line).
+    static func firstRunStart(_ url: URL) -> String? {
+        var found: String?
+        _ = LogLines.contains(in: url) { line in
+            guard line.contains("[run-start] #") else { return false }
+            found = line
+            return true
+        }
+        return found
+    }
+
     /// The log's newest `cap` bytes, scrubbed line by line (a cut start drops its half line).
-    static func scrubbedTail(_ log: URL, cap: UInt64) -> Data {
+    /// `slim` (log-fixes) leaves out repeats; `note` goes first.
+    static func scrubbedTail(_ log: URL, cap: UInt64, slim: LogSlim? = nil, note: String? = nil) -> Data {
         let size = (try? FileManager.default.attributesOfItem(atPath: log.path)[.size] as? UInt64) ?? 0
         let from = size > cap ? size - cap : 0
         var out = Data()
+        if let note { out.append(Data(note.utf8)) }
         if from > 0 { out.append(Data("(The start of this log was cut to fit Sentry's upload limit.)\n".utf8)) }
         var first = from > 0
-        LogLines.forEach(in: log, fromByte: from) { raw in
-            if first { first = false; return }
-            out.append(contentsOf: PrivacyScrub.line(raw).utf8)
+        func write(_ line: String) {
+            out.append(contentsOf: PrivacyScrub.line(line).utf8)
             out.append(0x0A)
         }
+        LogLines.forEach(in: log, fromByte: from) { raw in
+            if first { first = false; return }
+            if let slim { slim.take(raw).forEach(write) } else { write(raw) }
+        }
+        slim?.finish().forEach(write)
         return out
     }
 

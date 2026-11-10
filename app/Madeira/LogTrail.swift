@@ -356,6 +356,9 @@ enum LogTrail {
         static func clearMarker() { if let url = markerURL { try? FileManager.default.removeItem(at: url) } }
     }
     static let session = Session()
+    /// (log-fixes) Whether `title` is still running (its Wine not finished): Get Help's upload
+    /// waits for the end of the run before it sends the logs.
+    static func isRunning(_ title: String) -> Bool { lock.lock(); defer { lock.unlock() }; return session.title == title }
     private static var warnings = 0
 
     static func clock(_ date: Date) -> String {

@@ -85,7 +85,7 @@ enum ClaudeHelp {
         let log = logFor(title: entry?.title, in: docs).map(HelpReport.read)
         let cfg = try? String(contentsOf: docs.appendingPathComponent(MadeiraConfig.fileName), encoding: .utf8)
         let report = HelpReport.text(build: BuildStamp.text, device: device, log: log,
-                                     game: game, cfg: cfg)
+                                     game: game, cfg: cfg, title: entry?.title)
         let header = """
         Get Help from Claude: give this whole file to Claude and say what went wrong.
         Part 1 is the help guide (for Claude). Part 2, at the end, is the player's report.
