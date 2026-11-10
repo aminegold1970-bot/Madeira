@@ -6195,6 +6195,11 @@ extension LibraryDetail {
         .disabled(leaving)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { playFrame = $0 }
         .padItem("gp-play", capsule: true) { start() }
+        // What sits under Play reaches the row's bottom corners, and the list clips a row to its
+        // rounded shape: the offline line's symbol lost its lower left half there (Test 9, on his
+        // phone). Anything under Play stays clear of the corners.
+        let offlineLine = DockOffline.enabled && entry.steamAppID != nil && !entry.startsSteamGameDirectly
+        let underPlay = offlineLine || error != nil || entry.steamAppID.map { steam.downloads[$0] != nil } == true
         return VStack(alignment: .leading, spacing: 16) {
             if wide {
                 HStack(alignment: .bottom, spacing: 16) {
@@ -6235,6 +6240,7 @@ extension LibraryDetail {
                 SteamDownloadStatus(download: download).padding(16).newLookCard()
             }
         }
+        .padding(.bottom, underPlay ? 18 : 0)
     }
 
     /// The settings: the quick switches, then each group of pages.
