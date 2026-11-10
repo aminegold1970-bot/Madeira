@@ -121,7 +121,13 @@ import Combine
         if let i = layers.firstIndex(where: { token != nil ? $0.token == token : $0.name == name }), i > 0 {
             layers.removeSubrange(i...)
         }
-        layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: focus, accept: accept, token: token))
+        // The item to come back to: only one on the layer under it (a page reopened in another
+        // tab must not come back to an item of the tab it was opened from).
+        let returnTo = focus.flatMap { id in
+            items[id]?.layer == top.name || grids.values.contains(where: { $0.ids.contains(id) }) ? id : nil
+        }
+        layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: returnTo, accept: accept, token: token))
+        entering = nil
         layerName = name
         if shown { move(to: start.flatMap { items[$0] != nil ? $0 : nil } ?? first(in: name), scroll: false) }
         // No start item: once the layer is laid out, its top-left row (items register in no set
@@ -143,6 +149,9 @@ import Combine
         layerName = top.name
         LogStore.shared.log("[pad-highlight] layer \(name) closed")
         guard wasTop else { return }
+        // A tab was picked while this page was open on the old tab: the highlight goes to the
+        // new tab's place, not back to the old tab's row.
+        if layers.count == 1, let name = entering { entering = nil; land(on: name); return }
         // The page under it may not be laid out again yet (Cameron, Nov 9: back from Display the
         // controller did nothing until a touch): its item takes the highlight when it is.
         if let back, items[back] == nil { move(to: back, scroll: false); pending = back; return }
@@ -155,7 +164,15 @@ import Combine
         // (Cameron, Nov 9: back from Search the highlight sat on the Search button, down did nothing).
         if let focus, items[focus]?.layer == PadLayer.root, !focus.hasPrefix("tab-") { remembered[page] = focus }
         page = name
-        guard layers.count == 1 else { return }
+        // A page pushed on the old tab still has its layer (it closes just after): the new tab's
+        // place is taken once it has (pop). A layer the new tab opens itself clears this (push).
+        guard layers.count == 1 else { entering = name; return }
+        entering = nil
+        land(on: name)
+    }
+    /// A tab picked while a pushed page's layer was still up (enterPage, pop).
+    private var entering: String?
+    private func land(on name: String) {
         let kept = remembered[name].flatMap { items[$0] != nil ? $0 : nil }
         move(to: kept, scroll: true)
         guard kept == nil else { return }
@@ -174,15 +191,32 @@ import Combine
     private func settle(layer: String, page: String?, at: Int) {
         settling = false
         guard top.name == layer, page == nil || self.page == page, presses == at else { return }
-        let height = UIScreen.main.bounds.height
-        let id = page.flatMap { remembered[$0] }.flatMap { items[$0] != nil ? $0 : nil }
+        if let id = home(layer: layer, page: page) { move(to: id, scroll: true) }
+    }
+    /// Where the highlight belongs on a layer: the page's remembered item, else its top-left
+    /// item on screen, else its first.
+    private func home(layer: String, page: String?) -> String? {
+        let height = windowSize.height
+        return page.flatMap { remembered[$0] }.flatMap { items[$0] != nil ? $0 : nil }
             ?? items.filter { $0.value.layer == layer && !$0.key.hasPrefix("tab-") && $0.value.frame.width > 0
                               && $0.value.frame.minY >= 0 && $0.value.frame.minY < height }
                 .min { a, b in
                     abs(a.value.frame.minY - b.value.frame.minY) > 8 ? a.value.frame.minY < b.value.frame.minY : a.value.frame.minX < b.value.frame.minX
                 }?.key
             ?? first(in: layer)
-        if let id { move(to: id, scroll: true) }
+    }
+    /// The app's window, not the whole screen: in Split View and Stage Manager they differ
+    /// (ux-review-0044 #9).
+    private var windowSize: CGSize {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.bounds.size ?? UIScreen.main.bounds.size
+    }
+    /// The highlight is on an item that is not there (its page closed and the item it came back
+    /// to never came back: an uninstalled game, a moved row). A cover of a grid that is only
+    /// scrolled away is still there.
+    private var onGhost: Bool {
+        guard let focus else { return false }
+        return items[focus] == nil && !grids.values.contains(where: { $0.ids.contains(focus) })
     }
 
     // MARK: Showing and moving
@@ -282,13 +316,13 @@ import Combine
         guard let focus else { return first(in: top.name) }
         let gridID = items[focus]?.grid ?? grids.first(where: { $0.value.ids.contains(focus) })?.key
         if let gridID, let grid = grids[gridID], let index = grid.ids.firstIndex(of: focus) {
-            let rows = max(2, Int((UIScreen.main.bounds.height * 0.7) / max(items[focus]?.frame.height ?? 200, 120)))
+            let rows = max(2, Int((windowSize.height * 0.7) / max(items[focus]?.frame.height ?? 200, 120)))
             let step = grid.columns * rows
             let target = down ? min(grid.ids.count - 1, index + step) : max(0, index - step)
             return grid.ids[target]
         }
         guard let current = items[focus] else { return first(in: top.name) }
-        let height = UIScreen.main.bounds.height * 0.8
+        let height = windowSize.height * 0.8
         let point = CGPoint(x: current.frame.midX, y: current.frame.midY + (down ? height : -height))
         return items.filter { $0.value.layer == top.name && $0.value.frame.width > 0 && (down ? $0.value.frame.midY > current.frame.midY : $0.value.frame.midY < current.frame.midY) }
             .min { hypot($0.value.frame.midX - point.x, $0.value.frame.midY - point.y) < hypot($1.value.frame.midX - point.x, $1.value.frame.midY - point.y) }?.key
@@ -309,6 +343,14 @@ import Combine
         }
         let moves = ["up", "down", "left", "right", "accept", "pageUp", "pageDown"]
         if moves.contains(command), show() { return }
+        // A or Menu on an item that is gone did nothing until a move or a touch (ux-review-0044 #3):
+        // the press puts the highlight somewhere real first, as the first press after a touch does.
+        // (The directions already start from the layer's first item; B is the layer's own.)
+        if command == "accept" || command == "menu", onGhost {
+            move(to: home(layer: top.name, page: layers.count == 1 ? page : nil), scroll: true)
+            LogStore.shared.log("[pad-highlight] re-homed from a gone item")
+            return
+        }
         switch command {
         case "up", "down", "left", "right":
             if let id = next(command) { move(to: id) }
