@@ -81,7 +81,7 @@ check('!model.menu else { return }' in handle and 'model.current == nil || model
       'in a session only the starting screen is Madeira\'s, never under the Session menu')
 check('window.addGestureRecognizer(PadTouchWatch { PadHighlight.shared.hide() })' in pad, 'touch hides the highlight')
 check('GamepadEventClaim.install(on: window)' in pad, "iOS's own focus never gets the pad")
-pop = pad[pad.index('    func pop(_ name: String) {'):pad.index('    /// A tab became the root page')]
+pop = pad[pad.index('    func pop(_ name: String'):pad.index('    /// A tab became the root page')]
 check('layers.remove(at: i)' in pop and 'guard wasTop else { return }' in pop and 'returnTo' in pop,
       'Back restores the highlight; closing a layer under another leaves the top one alone')
 
@@ -97,8 +97,8 @@ check(".filter { $0.value.layer == layer" in pad and "items[$0]?.layer == top.na
 # 5. The Library and the game page.
 check('LibraryReadyGame.all(search: "")' in look and 'static func all(search: String) -> [LibraryReadyGame]' in look,
       'the Library lists every installed game, last played first')
-check('struct NewLookTabBar' in look and 'case library, stores, downloads, settings, search' in look,
-      'tabs: Library, Stores, Downloads, Settings and Search')
+check('struct NewLookTabBar' not in look and 'case library, stores, downloads, settings, search' in look,
+      "tabs: Library, Stores, Downloads, Settings and Search, on Apple's tab bar only (the game page has no copy of it)")
 check('.fullScreenCover(item: NewLook.enabled ? $selected : .constant(nil))' in library, 'the game page fills the screen')
 detail = library[library.index('extension LibraryDetail {'):library.index('// MARK: - New look: the starting screen')]
 play_style = library[library.index('struct LookPlayStyle'):library.index('struct NewLookPadHints')]
@@ -128,14 +128,24 @@ check("ownsInput: open || (NewLook.enabled && model.startingScreen)" in library,
 
 # 6b. Stage 2: Stores, a store's page, its icon, and the Downloads tab's buttons.
 steamgames = (app / 'SteamGames.swift').read_text(encoding='utf-8')
-check('case .stores:\n                        if let store = lookStore {' in library and 'NewLookStoresPage(open: { lookStore = $0 })' in library,
-      'the Stores tab: the list of stores, or the store page you opened')
+# 0045 (Cameron, Nov 9: "Switch to Apple's own tab bar"): a page stack per tab.
+check('TabView(selection: lookSelection)' in library and library.count('NavigationStack(path: $') >= 5
+      and library.count('.navigationDestination(for: NewLookRoute.self) { lookRoute($0) }') == 5,
+      "Apple's tab bar: every tab has its own page stack")
+check('Tab(value: NewLookTab.search, role: .search)' in library, "iOS 18: Search is the system's search tab")
+check('ContentNavigation(stack: !(library.enabled && library.current == nil && NewLook.allowed && newLookOn))' in (app / 'ContentView.swift').read_text(encoding='utf-8'),
+      'the new-look library is not inside a second NavigationStack (it breaks Back)')
+check('NewLookStoresPage(open: { storesPath.append(.store($0)) })' in library and 'case .store(let store):' in library,
+      'the Stores tab: the list of stores; a store\'s page is pushed inside the tab')
 check('// The store sections as before, until the Stores redesign (stage 2).' not in library, 'the old store sections are gone from the Stores tab')
-check('if $0 == .stores { lookStore = nil }' in library, 'tapping Stores again goes back to the list')
+check('if new == lookTab { lookReselect(new) } else { lookTab = new }' in library
+      and 'if !path.wrappedValue.isEmpty { path.wrappedValue = []; return }' in library and 'lookTop[item, default: 0] += 1' in library,
+      'tapping the open tab goes back to its first page, then to the top')
 for store, section in [('steam', 'SteamGamesSection('), ('epic', 'EpicGamesSection('), ('gog', 'GOGGamesSection('),
                        ('itch', 'ItchGamesSection('), ('ea', 'EAGamesSection(')]:
     check(f'case .{store}: {section}' in look, f'the {store} page is the store\'s own section')
-check('.padLayer("store", back: back)' in look and '"sp-back"' in look, "B on a store's page goes back to the list")
+check('.padLayer("store", back: { dismiss() })' in look and '"sp-back"' not in look,
+      "B on a store's page goes back a page (the system Back button; no home-made one)")
 check('static var collapsible: Bool { !NewLook.enabled && ' in steamgames, "a store's page never hides its games under a folded title")
 check('else if let pad, PadHighlight.enabled { buttonStyle(PadCardStyle(id: pad, grid: grid)) }' in library
       and '.padItem(id, cornerRadius: grid ? 16 : 12, press: configuration.trigger)' in menupad,
@@ -167,11 +177,11 @@ check('NewLookOverlays()' in library, 'the questions sit over every tab')
 # 6c. Stage 3: Settings and Search.
 pages_src = pages
 grid = (app / 'LibraryGridPage.swift').read_text(encoding='utf-8')
-check('case .settings: NewLookSettingsList(enableJIT: enableJIT, open: { lookSettingsPage = $0 })' in library,
+check('NewLookSettingsList(enableJIT: enableJIT, open: { settingsPath.append(.settings($0)) })' in library,
       'the Settings tab is the new-look list of pages')
 check('SettingsPagesList(startDock: startDock).scrollContentBackground(.hidden)' not in library, 'the old Settings list is gone from the new look')
-check('.navigationDestination(item: $lookSettingsPage) { page in SettingsPageView(page: page, startDock: startDock) }' in library,
-      'a Settings page is the same page as before')
+check('case .settings(let page):\n            SettingsPageView(page: page, startDock: startDock)' in library,
+      'a Settings page is the same page as before, pushed inside its tab (the tab bar stays)')
 check('.modifier(NewLookSettingsChrome())' in pages_src and '.padLayer("settings-page", back: { dismiss() })' in look,
       'a Settings page: the island behind it, B goes back')
 check('NewLookBadge(symbol: page.symbol, color: page.color)' in look and '.padItem("set-" + page.key' in look,
@@ -186,14 +196,29 @@ check('L("Installed")' in srch and 'L("In your stores")' in srch and 'L("Stores"
 check('sheets.epicGame = .init(id: game.key)' in srch and 'sheets.steamGame = .init(id: id)' in srch
       and '@Published var steamGame: Game<Int>?' in grid and '.onReceive(LibraryStoreSheets.shared.$steamGame)' in steamgames,
       "Search: a store game opens its store's page and its own sheet")
-check('setting: { page in lookPick(.settings); lookSettingsPage = page }' in library, 'Search: a Settings page opens it')
+check('setting: { searchPath.append(.settings($0)) }' in library and 'store: { searchPath.append(.store($0)) }' in library,
+      'Search: a store or a Settings page opens inside the Search tab')
+check('storeGame: { game in lookPendingGame = game; searchPath.append(.store(game.store)) }' in library
+      and '.task { shown() }' in look and 'asyncAfter' not in srch,
+      "Search: a store game's sheet opens once its store's page is up (no timer)")
 
 # 6d. Cameron's Test 2 findings (Nov 9).
 check('if let back = top.back { back() } else if layers.count == 1 { rootBack?() }' in pad
-      and 'if lookTab == .search { lookPick(lookBefore) }' in library and 'if item == .search { lookBefore = lookTab }' in library,
+      and 'if lookTab == .search { lookPick(lookBefore) }' in library and 'if new == .search { lookBefore = old }' in library,
       'B on Search goes back to the tab it came from')
 check('.background(Color.clear.contentShape(Rectangle()).onTapGesture { field = false })' in look
-      and '.scrollDismissesKeyboard(.immediately)' in library, 'Search: a tap or a drag puts the keyboard away')
+      and '.scrollDismissesKeyboard(.immediately)' in look, 'Search: a tap or a drag puts the keyboard away')
+check('.searchable(text: $lookSearch' in library and 'content.searchFocused(field)' in look and '"search-field"' in look,
+      "Search: Apple's own field; the controller puts the keyboard up from a button")
+check('ContentUnavailableView.search(text: query)' in look and look.count('ContentUnavailableView {') == 2,
+      "Apple's empty screens: no results, nothing downloading, nothing installed")
+check('.navigationBarTitleDisplayMode(.large)' in library[library.index('struct NewLookTabRoot'):],
+      "every tab: Apple's large title")
+check('guard pressed.0 == id, last.visible else { return }' in pad and 'if owner == nil || items[id]?.owner == owner' in pad
+      and 'PadHighlight.shared.pop(name, token: token)' in pad,
+      "a hidden tab's items and pages never take the controller from the open tab")
+check('if command == "accept" || command == "menu", onGhost {' in pad and 'UIScreen.main' not in pad.replace('?? UIScreen.main.bounds.size', ''),
+      'A on an item that is gone puts the highlight somewhere real first; the window, not the screen, is measured')
 check('ForEach(games, id: \\.padID)' in look and 'var padID: String { "g-" + id }' in look
       and 'grids.first(where: { $0.value.ids.contains(focus) })?.key' in pad,
       'Library: the page scrolls with the highlight down the covers')
@@ -214,9 +239,8 @@ check('NewLook.coverWidth(coverWidth * Double(pinch ?? 1), wide: wide)' in look 
 check('if pinch == nil, Date().timeIntervalSince(pinchEnded) > 0.4 { open(game.entry) }' in look, 'a pinch never opens the cover under it')
 check('func detail(_ row: Row) -> String?' in look and 'L("about %@ left")' in look and 'downloads.detail(row)' in look,
       'Downloads: "1.2 GB of 13 GB · about 5 min left"')
-check('Capsule().strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)' in pad
-      and '.padItem("tab-\\(item.rawValue)", capsule: true, inset: 0)' in look,
-      'the tab bar highlight is the tab\'s own capsule, inside the bar')
+check('Capsule().strokeBorder(NewLookColor.ring(scheme), lineWidth: 3)' in pad,
+      'a capsule item\'s highlight is a capsule')
 check('if let back, items[back] == nil { move(to: back, scroll: false); pending = back; return }' in pad
       and 'if id == pending { pending = nil;' in pad and 'register(id, .init(frame: last.frame,' in pad,
       'back from a game\'s page: the highlight returns to its row at once (no touch needed)')
@@ -242,8 +266,8 @@ check('struct NewLookBanner' in look and 'if picked.isEmpty, let last = all.firs
       and '"banner-play"' in look and '"banner-open"' in look and 'LibraryArtwork(entry: game.entry, backdrop: true)' in look,
       'Library: the last-played game in a banner on top (Play, Game page), then the grid')
 check('button.sfSymbolsName' in look and '.GCControllerDidBecomeCurrent' in look, 'button hints use the controller in hand\'s own symbols')
-check('.system(size:' not in look[look.index('struct NewLookTabBar'):look.index('// MARK: - Downloads')],
-      'tab bar and hints: text styles, not fixed sizes')
+check('.system(size:' not in look[look.index('struct NewLookHints'):look.index('// MARK: - Downloads')],
+      'hints: text styles, not fixed sizes')
 
 # 7. Words in all six languages.
 langs = ['de', 'es', 'ko', 'pt-BR', 'ru', 'zh-Hans']
@@ -251,7 +275,8 @@ words = ['New look', 'Library', 'Stores', 'Downloads', 'Settings', 'Search', 'St
          'Start Steam', 'Starting %@', 'Open %@', 'Waiting for its window…', 'While playing', 'Uninstall %@', 'Go to Stores',
          '%@ of %@ signed in', '%@ installed · %@ in your library', 'Sign in to see your games', 'Change icon', 'Reset icon',
          'Choose from Photos', 'Choose from Files', 'Remove %@ from Downloads?', 'Keep downloading', 'Pause', 'Resume', 'Try again',
-         'Games, stores and settings', 'In your stores', 'Nothing matches. Try another name.', 'Getting games', 'Steam and Dock',
+         'Games, stores and settings', 'In your stores', 'Nothing downloading', 'Games you install from a store show up here.',
+         'Type a name', 'Getting games', 'Steam and Dock',
          'Cover size', 'Small', 'Medium', 'Large', 'Loading your games…', '%@ of %@', 'about %@ left',
          'Now', 'Needs attention', 'Free space', 'Games ready', 'Step %@ of %@', 'Check files', 'Download files',
          'Finish installing', 'In progress · %@%%', 'How the game starts.', 'Buttons on the screen while you play.']

@@ -494,13 +494,15 @@ struct NewLookDownloadsPage: View {
         VStack(alignment: .leading, spacing: 24) {
             NewLookTitle(title: L("Downloads"), note: downloads.rows.isEmpty ? "" : String(format: L("%@ in the list"), String(downloads.rows.count)))
             if downloads.rows.isEmpty {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Nothing is downloading. Games you install from a store show up here.")
-                        .font(.body).foregroundStyle(.secondary)
+                // Apple's empty screen, with the next step.
+                ContentUnavailableView {
+                    Label(L("Nothing downloading"), systemImage: "arrow.down.circle")
+                } description: {
+                    Text("Games you install from a store show up here.")
+                } actions: {
                     NewLookSheetButton(id: "dl-stores", title: L("Go to Stores"), symbol: nil, filled: true, action: stores)
+                        .frame(maxWidth: 320)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16).newLookCard()
             } else {
                 if let now {
                     NewLookSection(title: L("Now")) { nowCard(now) }
@@ -1055,20 +1057,19 @@ struct NewLookOverlays: View {
 
 // MARK: - Library
 
-/// A page's large title and the line under it.
+/// The line under a tab's large title, and what sits beside it. The title itself is Apple's
+/// (NewLookTabRoot: it shrinks into the bar as the page scrolls), so `title` is not drawn here.
 struct NewLookTitle<Trailing: View>: View {
     let title: String
     var note: String = ""
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        if !note.isEmpty || Trailing.self != EmptyView.self {
             HStack(alignment: .center, spacing: 12) {
-                Text(title).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                    .accessibilityAddTraits(.isHeader)
+                if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary) }
                 Spacer(minLength: 8)
                 trailing()
             }
-            if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary) }
         }
     }
 }
@@ -1153,10 +1154,12 @@ struct NewLookLibraryPage: View {
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 40)
             } else if all.isEmpty {
-                VStack(spacing: 16) {
-                    Text("Nothing installed yet").font(.title2.bold())
+                // Apple's empty screen, with the next steps.
+                ContentUnavailableView {
+                    Label(L("Nothing installed yet"), systemImage: "square.grid.2x2")
+                } description: {
                     Text("Sign in to a store and install a game, or add a game you copied in.")
-                        .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 340)
+                } actions: {
                     Button(action: stores) {
                         Text("Go to Stores").font(.headline).frame(maxWidth: 320, minHeight: 50)
                             .background(NewLookColor.button, in: Capsule()).foregroundStyle(.white)
@@ -1165,7 +1168,7 @@ struct NewLookLibraryPage: View {
                     .padItem("first-stores", capsule: true, press: stores)
                     addButton
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 28)
+                .padding(.vertical, 12)
             } else {
                 // The game you played last, big, with Play (Apple Arcade's look; Cameron, Nov 9: banner on
                 // top, then the grid). Only under All: a store's chip shows just its grid.
@@ -1504,24 +1507,13 @@ struct NewLookSearchPage: View {
         let stores = NewLookSearch.stores(query)
         let pages = NewLookSearch.settings(query)
         VStack(alignment: .leading, spacing: 16) {
-            NewLookTitle(title: L("Search"))
-            HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(L("Games, stores and settings"), text: $text)
-                    .focused($field).submitLabel(.search)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                if !text.isEmpty {
-                    Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                        .buttonStyle(.plain).accessibilityLabel(L("Clear"))
-                }
-            }
-            .padding(.horizontal, 16).frame(minHeight: 50)
-            .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
-            .padItem("search-field", capsule: true) { field = true }
+            // The field is Apple's (.searchable on this tab's page, LibraryView.lookStack). The
+            // controller cannot reach the system's field, so while the highlight shows, a button
+            // puts the keyboard up in it.
+            if text.isEmpty { NewLookTypeButton(field: $field) }
             if !query.isEmpty {
                 if games.isEmpty && others.isEmpty && stores.isEmpty && pages.isEmpty {
-                    Text("Nothing matches. Try another name.").foregroundStyle(.secondary)
+                    ContentUnavailableView.search(text: query)
                 }
                 if !games.isEmpty {
                     NewLookSection(title: L("Installed")) {
@@ -1571,8 +1563,33 @@ struct NewLookSearchPage: View {
         // (Behind everything, so the field and the results keep their own taps.)
         .frame(maxWidth: .infinity, minHeight: 500, alignment: .topLeading)
         .background(Color.clear.contentShape(Rectangle()).onTapGesture { field = false })
+        .modifier(NewLookSearchFocus(field: $field))
         .onAppear { if text.isEmpty, !PadHighlight.shared.shown { field = true } }
         .onDisappear { field = false }
+    }
+}
+
+/// Search's "Type a name", only while the controller's highlight shows (iOS 18: the button
+/// needs .searchFocused). Its own view, so moving the highlight never redraws the results.
+private struct NewLookTypeButton: View {
+    var field: FocusState<Bool>.Binding
+    @ObservedObject private var pad = PadHighlight.shared
+    var body: some View {
+        if pad.shown {
+            if #available(iOS 18.0, *) {
+                NewLookSheetButton(id: "search-field", title: L("Type a name"), symbol: "keyboard", action: { field.wrappedValue = true })
+                    .frame(maxWidth: 360)
+            }
+        }
+    }
+}
+
+/// Ties `field` to the system search field above (iOS 18: .searchFocused). Before iOS 18 the
+/// field is focused by a tap only.
+private struct NewLookSearchFocus: ViewModifier {
+    var field: FocusState<Bool>.Binding
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) { content.searchFocused(field) } else { content }
     }
 }
 
