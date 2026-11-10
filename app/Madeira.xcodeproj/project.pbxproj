@@ -215,6 +215,8 @@
 		A1000E81 /* GetHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E81 /* GetHelp.swift */; };
 		A1000E82 /* GetHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E82 /* GetHelpView.swift */; };
 		A1000E90 /* GetHelpFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E90 /* GetHelpFiles.swift */; };
+		A1000FC1 /* CrashReportsCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FC1 /* CrashReportsCore.swift */; };
+		A1000FC2 /* CrashReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FC2 /* CrashReports.swift */; };
 		A1000973 /* DeferredMainWork.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000973 /* DeferredMainWork.swift */; };
 		A1000972 /* InteractionFrameRate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000972 /* InteractionFrameRate.swift */; };
 		A1000963 /* LibraryCoverCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000963 /* LibraryCoverCache.swift */; };
@@ -516,6 +518,8 @@
 		A2000E81 /* GetHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelp.swift"; sourceTree = "<group>"; };
 		A2000E82 /* GetHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelpView.swift"; sourceTree = "<group>"; };
 		A2000E90 /* GetHelpFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelpFiles.swift"; sourceTree = "<group>"; };
+		A2000FC1 /* CrashReportsCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CrashReportsCore.swift"; sourceTree = "<group>"; };
+		A2000FC2 /* CrashReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CrashReports.swift"; sourceTree = "<group>"; };
 		A2000973 /* DeferredMainWork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DeferredMainWork.swift"; sourceTree = "<group>"; };
 		A2000972 /* InteractionFrameRate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "InteractionFrameRate.swift"; sourceTree = "<group>"; };
 		A2000963 /* LibraryCoverCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryCoverCache.swift"; sourceTree = "<group>"; };
@@ -764,6 +768,8 @@
 				A2000E81 /* GetHelp.swift */,
 				A2000E82 /* GetHelpView.swift */,
 				A2000E90 /* GetHelpFiles.swift */,
+				A2000FC1 /* CrashReportsCore.swift */,
+				A2000FC2 /* CrashReports.swift */,
 				A2000973 /* DeferredMainWork.swift */,
 				A2000972 /* InteractionFrameRate.swift */,
 				A2000963 /* LibraryCoverCache.swift */,
@@ -1234,6 +1240,8 @@
 				A1000E81 /* GetHelp.swift in Sources */,
 				A1000E82 /* GetHelpView.swift in Sources */,
 				A1000E90 /* GetHelpFiles.swift in Sources */,
+				A1000FC1 /* CrashReportsCore.swift in Sources */,
+				A1000FC2 /* CrashReports.swift in Sources */,
 				A1000973 /* DeferredMainWork.swift in Sources */,
 				A1000972 /* InteractionFrameRate.swift in Sources */,
 				A1000963 /* LibraryCoverCache.swift in Sources */,

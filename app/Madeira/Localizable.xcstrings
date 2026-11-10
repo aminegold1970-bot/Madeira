@@ -34161,6 +34161,86 @@
         }
       }
     },
+    "Send crash reports": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absturzberichte senden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar informes de fallos"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "충돌 보고서 보내기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar relatórios de falhas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправлять отчёты о сбоях"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送崩溃报告"
+          }
+        }
+      }
+    },
+    "When Madeira crashes, freezes or logs an error, a short report goes to Sentry the next time it opens, with all personal details taken out.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Madeira abstürzt, einfriert oder einen Fehler protokolliert, geht beim nächsten Öffnen ein kurzer Bericht an Sentry, alle persönlichen Daten werden vorher entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando Madeira falla, se congela o registra un error, se envía un informe breve a Sentry la próxima vez que se abre, sin ningún dato personal."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira가 충돌하거나 멈추거나 오류를 기록하면, 다음에 열 때 모든 개인 정보를 제거한 짧은 보고서가 Sentry로 전송됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando o Madeira trava, congela ou registra um erro, um relatório curto vai para o Sentry na próxima vez que ele abrir, sem nenhum dado pessoal."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Когда Madeira аварийно завершается, зависает или записывает ошибку, при следующем запуске в Sentry отправляется короткий отчёт без каких-либо личных данных."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当 Madeira 崩溃、卡死或记录到错误时，下次打开时会向 Sentry 发送一份简短报告，所有个人信息均已去除。"
+          }
+        }
+      }
+    },
     "Don't keep my report": {
       "localizations": {
         "de": {
