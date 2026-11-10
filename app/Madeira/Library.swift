@@ -6045,7 +6045,8 @@ extension LibraryView {
     @ViewBuilder private func lookRoute(_ route: NewLookRoute) -> some View {
         switch route {
         case .store(let store):
-            NewLookScrollPage { width in
+            // Pull down refreshes the stores' lists (the Steam page says "Pull down to load your Steam library").
+            NewLookScrollPage(refresh: { await SteamGamesSection.refresh() }) { width in
                 NewLookStorePage(store: store, width: width, open: { selected = $0 }, add: { browser = true },
                                  shown: { lookOpenPending(store) })
             }
@@ -6348,7 +6349,7 @@ extension LibraryDetail {
 extension LibraryHUD {
     /// (new-look) The starting screen: the Madeira island behind it (LibraryHUD's body), the
     /// cover and "Starting <game>", one tile per step of the start, and Stop. A start that
-    /// stopped says why in a red card with Get Help first. The controller's highlight starts
+    /// stopped says why in a card with a warning sign, with Get Help first. The controller's highlight starts
     /// on Stop (or Get Help once it failed); B only moves it to Stop, A on Stop stops.
     func newLookLaunch(_ entry: LibraryEntry, geometry geo: GeometryProxy) -> some View {
         let available = max(0, geo.size.height - geo.safeAreaInsets.top - geo.safeAreaInsets.bottom)

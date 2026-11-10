@@ -1223,11 +1223,11 @@ struct NewLookStatusPill: View {
         let starting = starter.starting && !on
         HStack(spacing: 8) {
             if on {
-                pill(L("JIT"), color: .green, busy: false)
+                pill(L("JIT"), symbol: "checkmark.circle.fill", color: .green, busy: false)
                     .accessibilityLabel(L("JIT") + ", " + L("On"))
             } else {
                 Button { starter.start(enableJIT) } label: {
-                    pill(starting ? L("Enabling JIT…") : L("Enable JIT"), color: .orange, busy: starting)
+                    pill(starting ? L("Enabling JIT…") : L("Enable JIT"), symbol: "bolt.circle.fill", color: .orange, busy: starting)
                         // The pill is 32 points tall; its tap area is 44 (Apple rulebook 9.1).
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -1238,16 +1238,18 @@ struct NewLookStatusPill: View {
             }
             // Not a button and never highlighted: Memory+ cannot be turned on from here.
             if let memory {
-                pill(L("Memory+"), color: memory ? .green : .orange, busy: false)
+                pill(L("Memory+"), symbol: memory ? "checkmark.circle.fill" : "minus.circle.fill", color: memory ? .green : .orange, busy: false)
                     .accessibilityLabel(L("Memory+") + ", " + (memory ? L("On") : L("Off")))
             }
         }
         .task { memory = EntitlementStatus.check().increasedMemory }
     }
 
-    private func pill(_ text: String, color: Color, busy: Bool) -> some View {
-        HStack(spacing: 8) {
-            if busy { ProgressView().controlSize(.mini) } else { Circle().fill(color).frame(width: 8, height: 8) }
+    /// On and off differ by the symbol's shape as well as its color (Apple rulebook 4.2: never by color alone).
+    private func pill(_ text: String, symbol: String, color: Color, busy: Bool) -> some View {
+        HStack(spacing: 6) {
+            if busy { ProgressView().controlSize(.mini) }
+            else { Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(color).accessibilityHidden(true) }
             Text(text).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(.horizontal, 12).frame(minHeight: 32)

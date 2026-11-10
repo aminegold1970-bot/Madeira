@@ -350,6 +350,9 @@ import GameController
         // (its own A and B; an A there must not press Stop behind it).
         let model = LibraryModel.shared
         guard Self.enabled, model.current == nil || model.startingScreen, !model.menu else { return }
+        // First-run setup covers the library: no command acts on what is behind it (the old
+        // library's commands had the same guard).
+        guard !OnboardingModel.shared.presented else { return }
         // The first press of a direction or A only brings the highlight back (where it was).
         // A layer with nothing to highlight (a store game's sheet) takes A as its own accept.
         if command == "accept", let accept = top.accept, !items.values.contains(where: { $0.layer == top.name }) {
