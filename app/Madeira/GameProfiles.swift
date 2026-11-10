@@ -167,7 +167,7 @@ enum DebugLogging {
     }
 
     /// The Copy debug info text: game, build, level and the game's own config.
-    static func debugInfo(title: String, windowsPath: String) -> String {
+    static func debugInfo(title: String, windowsPath: String, recommended: String? = nil) -> String {
         let text = GameProfile(windowsPath: windowsPath).text
         let info = Bundle.main.infoDictionary ?? [:]
         let number = info["CFBundleVersion"] as? String ?? "?"
@@ -176,9 +176,50 @@ enum DebugLogging {
         Build: \(BuildStamp.text) (build \(number), \(Bundle.main.bundleIdentifier ?? "?"))
         Debug logging: \(level(of: text).title)
         Game config: \(configHash(text)) (\(lineCount(text)) lines)
+        --- Differences from Madeira's Recommended settings ---
+        \(diffText(config: text, recommended: recommended))
         --- This game's config ---
         \(text.isEmpty ? "(empty)" : text)
         """
+    }
+
+    // MARK: Config diff against Madeira's Recommended settings (Copy debug info)
+
+    /// The effective `key = value` pairs (the last line for a key wins, as the config reader does), in first-seen order.
+    private static func effective(_ text: String) -> [(key: String, value: String)] {
+        var order: [String] = [], values: [String: String] = [:]
+        for raw in text.split(whereSeparator: \.isNewline) {
+            guard let p = pair(String(raw)) else { continue }
+            if values[p.key] == nil { order.append(p.key) }
+            values[p.key] = p.value
+        }
+        return order.map { ($0, values[$0] ?? "") }
+    }
+
+    /// The config lines that differ from the recommended list: a different value, a line the list doesn't have
+    /// (marked when Debug logging wrote it), and a recommended line this config lacks.
+    static func configDiff(config: String, recommended: String) -> [String] {
+        let mine = effective(config), rec = effective(recommended)
+        let mineValues = Dictionary(mine.map { ($0.key, $0.value) }, uniquingKeysWith: { $1 })
+        let recValues = Dictionary(rec.map { ($0.key, $0.value) }, uniquingKeysWith: { $1 })
+        let managed = lineSet(.high)
+        var out: [String] = []
+        for (k, v) in mine {
+            if let r = recValues[k] {
+                if r != v { out.append("changed: \(k) = \(v)   (recommended: \(r))") }
+            } else {
+                out.append("added:   \(k) = \(v)" + (managed.contains("\(k) = \(v)") ? "   (Debug logging)" : "   (not in the recommended list)"))
+            }
+        }
+        for (k, r) in rec where mineValues[k] == nil { out.append("missing: \(k)   (recommended: \(k) = \(r))") }
+        return out
+    }
+
+    /// The section's body: nil `recommended` means Madeira has no list for this game.
+    static func diffText(config: String, recommended: String?) -> String {
+        guard let recommended else { return "(Madeira has no recommended list for this game)" }
+        let diff = configDiff(config: config, recommended: recommended)
+        return diff.isEmpty ? "(none: the config matches the recommended list)" : diff.joined(separator: "\n")
     }
 
     // MARK: Reset to clean state

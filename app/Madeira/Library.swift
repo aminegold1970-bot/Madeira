@@ -5089,7 +5089,7 @@ struct LibraryDetail: View {
                     Text(verbatim: debugLevel.wrappedValue.summary).font(.caption).foregroundStyle(.secondary)
                 }
                 Button {
-                    UIPasteboard.general.string = DebugLogging.debugInfo(title: entry.title, windowsPath: entry.windowsPath)
+                    UIPasteboard.general.string = DebugLogging.debugInfo(title: entry.title, windowsPath: entry.windowsPath, recommended: recommended?.fileText)
                     LogStore.shared.log("[debug-log] debug info copied for \(entry.title)")
                     debugCopied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { debugCopied = false }
@@ -5100,7 +5100,7 @@ struct LibraryDetail: View {
                 DebugShareGameLogsButton(entry: entry)
                 DebugResetButton(entry: entry) { reloadBCD() }
             } footer: {
-                Text(verbatim: "Test build only. A level adds plain env lines to This game's config (never madeira.cfg); changing it or choosing Off removes exactly those lines. Applies at the next start. Copy debug info copies the game, build, level and this game's config. Share this game's logs zips only this game's last run and its config. Reset to clean state removes the Debug logging lines and the lines Get Help added.")
+                Text(verbatim: "Test build only. A level adds plain env lines to This game's config (never madeira.cfg); changing it or choosing Off removes exactly those lines. Applies at the next start. Copy debug info copies the game, build, level, how this config differs from Madeira's Recommended settings, and the config. Share this game's logs zips only this game's last run and its config. Reset to clean state removes the Debug logging lines and the lines Get Help added.")
             }
         }
         // (get-help) While lines Get Help added are in this game's config (GetHelpView.swift).
