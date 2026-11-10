@@ -72,8 +72,8 @@ check('case "accept":' in handle and 'action.send((focus, .press))' in handle, '
 check('case "back":\n            if let back = top.back { back() } else if layers.count == 1 { rootBack?() }' in handle, 'B: back, cancel or stop, whatever the layer says')
 check('case "play":' in handle and 'item.play { action.send((focus, .play)) }' in handle and 'else { top.play?() }' in handle,
       'X: play or install the highlighted game, or the page\'s game')
-check('case "add", "search":\n            if layers.count == 1 { search?() }' in handle, 'Y: search (from a tab)')
-check('case "previous", "next":\n            if layers.count == 1 { tabs?(command == "next" ? 1 : -1) }' in handle, 'LB/RB: tabs')
+check('case "add", "search":\n            if onTabPage { search?() }' in handle, 'Y: search (from a tab, or a page pushed in it)')
+check('case "previous", "next":' in handle and 'if onTabPage { tabs?(command == "next" ? 1 : -1) }' in handle, 'LB/RB: tabs')
 check('case "pageUp", "pageDown":' in handle and 'jump(down: command == "pageDown")' in handle, 'LT/RT: a page up or down')
 check('case "menu":' in handle and 'item.menu { show(); action.send((focus, .menu)) }' in handle, 'Menu: the game\'s options')
 check('if moves.contains(command), show() { return }' in handle, 'the first press only shows the highlight')
@@ -151,7 +151,7 @@ check('if new == lookTab { lookReselect(new) } else { lookTab = new }' in librar
 for store, section in [('steam', 'SteamGamesSection('), ('epic', 'EpicGamesSection('), ('gog', 'GOGGamesSection('),
                        ('itch', 'ItchGamesSection('), ('ea', 'EAGamesSection(')]:
     check(f'case .{store}: {section}' in look, f'the {store} page is the store\'s own section')
-check('.padLayer("store", back: { dismiss() })' in look and '"sp-back"' not in look,
+check('.padLayer("store", back: { dismiss() }, page: true)' in look and '"sp-back"' not in look,
       "B on a store's page goes back a page (the system Back button; no home-made one)")
 check('static var collapsible: Bool { !NewLook.enabled && ' in steamgames, "a store's page never hides its games under a folded title")
 check('else if let pad, PadHighlight.enabled { buttonStyle(PadCardStyle(id: pad, grid: grid)) }' in library
@@ -189,7 +189,7 @@ check('NewLookSettingsList(enableJIT: enableJIT, open: { settingsPath.append(New
 check('SettingsPagesList(startDock: startDock).scrollContentBackground(.hidden)' not in library, 'the old Settings list is gone from the new look')
 check('case .settings(let page):\n            SettingsPageView(page: page, startDock: startDock)' in library,
       'a Settings page is the same page as before, pushed inside its tab (the tab bar stays)')
-check('.modifier(NewLookSettingsChrome())' in pages_src and '.padLayer("settings-page", back: { dismiss() })' in look,
+check('.modifier(NewLookSettingsChrome())' in pages_src and '.padLayer("settings-page", back: { dismiss() }, page: true)' in look,
       'a Settings page: the island behind it, B goes back')
 check('NewLookBadge(symbol: page.symbol, color: page.color)' in look and '.padItem("set-" + page.key' in look,
       "Settings rows: the page's coloured icon, and the highlight")
@@ -230,7 +230,7 @@ check('ForEach(games, id: \\.padID)' in look and 'var padID: String { "g-" + id 
       and 'grids.first(where: { $0.value.ids.contains(focus) })?.key' in pad,
       'Library: the page scrolls with the highlight down the covers')
 check('.padItem("status", when: !on, capsule: true) { enableJIT() }' in look, 'Ready is not selectable; Enable JIT is')
-check('.padLayer("game-\\(page)", back: { lookBack() })' in library and '.padScrollFollow(reader)\n        .padLayer("game-' in library,
+check('.padLayer("game-\\(page)", back: { lookBack() }, page: stack != nil)' in library and '.padScrollFollow(reader)\n        .padLayer("game-' in library,
       'game pages: their own layer, following the highlight')
 for item in ['gd-resolution', 'gd-aspect', 'gd-metalfx', 'gd-framegen', 'gc-mode', 'gc-opacity', 'gc-size', 'gl-start', 'gl-services',
              'gx-x87', 'gx-large', 'gx-avx', 'gx-cpus', 'gx-gpu', 'gx-vcrt', 'gx-japanese', 'gx-suspend', 'gb-find', 'ga-live', 'ga-reset']:
@@ -309,6 +309,14 @@ check('@ObservedObject' not in item and '.map { [id] focus, shown in shown && fo
 check('func isPaused(_ row: Row) -> Bool { flipped[row.id] ?? row.paused }' in look and 'downloads.isPaused(row)' in look
       and 'downloads.shownState(row)' in look and 'stateWatch = Publishers.MergeMany' in look,
       'Downloads: Pause and Resume show at once; store state changes show without waiting for the timer')
+
+# 0053: Test 6 controller (LB/RB stuck over a pushed page; one stick push moved 2-3 rows).
+check('private var onTabPage: Bool { layers.dropFirst().allSatisfy(\\.page) }' in pad
+      and 'if onTabPage { tabs?(command == "next" ? 1 : -1) }' in pad and 'if onTabPage { search?() }' in pad
+      and '.padLayer("store", back: { dismiss() }, page: true)' in look and '.padLayer("settings-page", back: { dismiss() }, page: true)' in look
+      and 'page: stack != nil)' in library and '.padLayer("remove", start: "rm-keep", back: close)' in look,
+      'LB/RB and Y change tabs over a page pushed in a tab, never under a popup')
+check('Int32(value) * sign > (held & mask != 0 ? 10000 : 16000)' in library, 'the stick has an in/out gap (no flicker moving two rows)')
 
 # 8. Markers.
 check('[pad-highlight] on' in pad and '[pad-highlight] layer \\(name) opened' in pad, 'log lines (markers)')

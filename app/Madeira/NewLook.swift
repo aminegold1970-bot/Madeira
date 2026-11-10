@@ -1001,7 +1001,7 @@ struct NewLookStorePage: View {
             }
             content
         }
-        .padLayer("store", back: { dismiss() })
+        .padLayer("store", back: { dismiss() }, page: true)
         .task { shown() }
     }
 
@@ -1816,7 +1816,7 @@ struct NewLookSettingsChrome: ViewModifier {
             content
                 .scrollContentBackground(.hidden)
                 .background { NewLookBackground().ignoresSafeArea() }
-                .padLayer("settings-page", back: { dismiss() })
+                .padLayer("settings-page", back: { dismiss() }, page: true)
         } else {
             content
         }

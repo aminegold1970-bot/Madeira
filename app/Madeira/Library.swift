@@ -157,6 +157,8 @@ final class LibraryController: ObservableObject, @unchecked Sendable {
     private var named = Set<String>()
     /// The held direction and when it next repeats.
     private var heldDirection: UInt32 = 0
+    /// The directions the left stick is pushed in now (with its in/out gap).
+    private var stick: UInt32 = 0
     private var repeatAt = Date.distantFuture
     private let allowed = MadeiraConfig.flag("MADEIRA_FRONTEND_CONTROLLER")
     var ownsInput: Bool { lock.lock(); defer { lock.unlock() }; return enabled && owns }
@@ -171,9 +173,19 @@ final class LibraryController: ObservableObject, @unchecked Sendable {
         guard enabled else { lock.unlock(); return }
         var buttons = UInt32(raw)
         if owns {
-            // Stick past half way (the dead zone) counts as the D-pad.
-            if lx < -16000 { buttons |= 4 }; if lx > 16000 { buttons |= 8 }
-            if ly > 16000 { buttons |= 1 }; if ly < -16000 { buttons |= 2 }
+            // Stick past half way (the dead zone) counts as the D-pad. Once in, it stays in until
+            // the stick is back under a third: a stick resting near half way no longer flickers
+            // in and out and moves two or three rows for one push (Cameron, Test 6 log: one down
+            // went st-steam -> st-epic -> st-itch in 12 ms).
+            let held = stick
+            func past(_ value: Int16, _ sign: Int32, _ mask: UInt32) -> Bool {
+                Int32(value) * sign > (held & mask != 0 ? 10000 : 16000)
+            }
+            var pushed: UInt32 = 0
+            if past(lx, -1, 4) { pushed |= 4 }; if past(lx, 1, 8) { pushed |= 8 }
+            if past(ly, 1, 1) { pushed |= 1 }; if past(ly, -1, 2) { pushed |= 2 }
+            stick = pushed
+            buttons |= pushed
             if lt > 128 { buttons |= 0x10000 }; if rt > 128 { buttons |= 0x20000 }
         }
         var pressed = buttons & ~last; last = buttons
@@ -4675,7 +4687,7 @@ struct LibraryDetail: View {
         // (new-look) The page follows the highlight, and is its own layer: the highlight starts on
         // its first row, B goes back to the game page and the highlight returns to that row.
         .padScrollFollow(reader)
-        .padLayer("game-\(page)", back: { lookBack() })
+        .padLayer("game-\(page)", back: { lookBack() }, page: stack != nil)
         }
         .navigationTitle(LocalizedStringKey(page.title)).navigationBarTitleDisplayMode(.inline)
         .menuPadNoSystemFocus()
@@ -5205,7 +5217,7 @@ struct LibraryDetail: View {
         }
         // The new look's controller: the page is a layer over the library; B goes back a page or
         // closes it, X is Play (PadHighlight.swift).
-        .padLayer("game", start: lookReturn ?? "gp-play", back: { lookBack() }, play: { if path.isEmpty { start() } })
+        .padLayer("game", start: lookReturn ?? "gp-play", back: { lookBack() }, play: { if path.isEmpty { start() } }, page: stack != nil)
         .sheet(isPresented: $shareSetup) { GameSetupShareSheet(entry: entry) }
         // (get-help) Apply writes the game's config: the page reads it again when the sheet goes.
         .getHelpSheet($getHelp, entry: entry) { reloadBCD() }

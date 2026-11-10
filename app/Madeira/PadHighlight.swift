@@ -68,6 +68,9 @@ import Combine
         /// The view that opened it (PadLayerModifier). With a page stack per tab two layers can
         /// share a name (a store's page in Stores and in Search): each closes only its own.
         var token: UUID? = nil
+        /// A page pushed inside a tab (a store's page, a Settings page, a game's page): LB/RB and
+        /// Y still change tabs over it, as a tap on the tab bar does. A popup or sheet is not one.
+        var page = false
     }
     private var layers: [Layer] = [Layer(name: PadLayer.root, back: nil, play: nil, start: nil, returnTo: nil)]
     var top: Layer { layers[layers.count - 1] }
@@ -117,16 +120,17 @@ import Combine
     func removeGrid(_ id: String) { grids[id] = nil }
 
     func push(_ name: String, start: String?, back: (() -> Void)?, play: (() -> Void)?, accept: (() -> Void)? = nil,
-              token: UUID? = nil) {
+              token: UUID? = nil, page: Bool = false) {
         if let i = layers.firstIndex(where: { token != nil ? $0.token == token : $0.name == name }), i > 0 {
             layers.removeSubrange(i...)
         }
         // The item to come back to: only one on the layer under it (a page reopened in another
         // tab must not come back to an item of the tab it was opened from).
-        let returnTo = focus.flatMap { id in
+        // (None while a tab change is under way: the old tab's item is not on this tab.)
+        let returnTo = entering != nil ? nil : focus.flatMap { id in
             items[id]?.layer == top.name || grids.values.contains(where: { $0.ids.contains(id) }) ? id : nil
         }
-        layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: returnTo, accept: accept, token: token))
+        layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: returnTo, accept: accept, token: token, page: page))
         entering = nil
         layerName = name
         if shown { move(to: start.flatMap { items[$0] != nil ? $0 : nil } ?? first(in: name), scroll: false) }
@@ -216,6 +220,8 @@ import Combine
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows).first { $0.isKeyWindow }?.bounds.size ?? UIScreen.main.bounds.size
     }
+    /// Nothing but the tab and pages pushed inside it is up (no popup or sheet).
+    private var onTabPage: Bool { layers.dropFirst().allSatisfy(\.page) }
     /// The highlight is on an item that is not there (its page closed and the item it came back
     /// to never came back: an uninstalled game, a moved row). A cover of a grid that is only
     /// scrolled away is still there.
@@ -375,9 +381,11 @@ import Combine
         case "back":
             if let back = top.back { back() } else if layers.count == 1 { rootBack?() }
         case "previous", "next":
-            if layers.count == 1 { tabs?(command == "next" ? 1 : -1) }
+            // Over pages pushed in the tab too (Cameron, Test 6: LB/RB stuck on Settings and
+            // Search with a page open there); never under a popup or sheet.
+            if onTabPage { tabs?(command == "next" ? 1 : -1) }
         case "add", "search":
-            if layers.count == 1 { search?() }
+            if onTabPage { search?() }
         default: break
         }
     }
@@ -521,12 +529,13 @@ struct PadLayerModifier: ViewModifier {
     let back: (() -> Void)?
     var play: (() -> Void)? = nil
     var accept: (() -> Void)? = nil
+    var page = false
     /// This view's own layer (two pages with one layer name can be up in different tabs).
     @State private var token = UUID()
     func body(content: Content) -> some View {
         content
             .environment(\.padLayer, name)
-            .onAppear { PadHighlight.shared.push(name, start: start, back: back, play: play, accept: accept, token: token) }
+            .onAppear { PadHighlight.shared.push(name, start: start, back: back, play: play, accept: accept, token: token, page: page) }
             .onDisappear { PadHighlight.shared.pop(name, token: token) }
     }
 }
@@ -558,9 +567,10 @@ extension View {
         } else { self }
     }
     /// A layer over the screens below (PadHighlight): `start` is its safe first item, `back` B.
+    /// `page`: a page pushed inside a tab (LB/RB and Y still change tabs over it).
     @ViewBuilder func padLayer(_ name: String, start: String? = nil, back: (() -> Void)?, play: (() -> Void)? = nil,
-                               accept: (() -> Void)? = nil) -> some View {
-        if PadHighlight.enabled { modifier(PadLayerModifier(name: name, start: start, back: back, play: play, accept: accept)) } else { self }
+                               accept: (() -> Void)? = nil, page: Bool = false) -> some View {
+        if PadHighlight.enabled { modifier(PadLayerModifier(name: name, start: start, back: back, play: play, accept: accept, page: page)) } else { self }
     }
     /// Scrolls to the highlighted item (inside a ScrollViewReader).
     @ViewBuilder func padScrollFollow(_ reader: ScrollViewProxy, toTop: Set<String> = []) -> some View {
