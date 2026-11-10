@@ -1128,6 +1128,23 @@ enum GameRecommendations {
         env.MADEIRA_EC_HOOK_TRACE = 0
         """)
 
+    /// [melonloader] A game modded with MelonLoader 0.7 (recognised by its version.dll proxy and
+    /// MelonLoader folder beside the program), when the game has no list of its own. A Test 8 Get Help
+    /// report (PvZ Fusion, PlantsVsZombiesRH.exe, iPhone12,1): ~4 s in, version.dll asks for an unhinted
+    /// ~256 GB reservation, which cannot fit the map (c0000017), and the game stops with c0000602 every run.
+    /// After the player turned on oversize-reserve (Get Help's line), the same reservation was served
+    /// ("real 0x7400000000+16384 MB") and the c0000602 was gone in both later runs. So: the standard list
+    /// plus that one line. To switch it off, delete the line (or turn off Game details > Large memory
+    /// reservations). NOT device-tested by Cameron; checked in the player's logs only.
+    static let melonLoader = GameRecommendation(
+        id: "melonloader", title: "games modded with MelonLoader", version: 1,
+        config: """
+        # Madeira's recommended settings for a game modded with MelonLoader.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        oversize-reserve = 1
+        """)
+
     /// The Rockstar Games Launcher outside Steam (Launcher.exe in its own folder;
     /// a tester's copy of a game bought there, 2026-10-28). Through Madeira Dock the
     /// game's own list carries the launcher chain's lines and the Dock starts the
@@ -1315,7 +1332,7 @@ enum GameRecommendations {
                       ghostOfTsushima, godOfWar, horizonZeroDawn, horizonForbiddenWest, ratchetClankRiftApart, crysisRemastered,
                       crysis2Remastered, crysis3Remastered, rockstarLauncher, rockstarLauncherSetup, battleNet, battleNetSetup,
                       steamBigPicture,
-                      darkSoulsRemastered, darkSoulsIII, falloutNewVegas, fallout3, blackOps1, blackOps2, borderlands2, standard]
+                      darkSoulsRemastered, darkSoulsIII, falloutNewVegas, fallout3, blackOps1, blackOps2, borderlands2, standard, melonLoader]
         + steamTitles.map(\.list)
 
     // MARK: Recognising a game
@@ -1443,7 +1460,18 @@ enum GameRecommendations {
         case "battle.net-setup.exe":
             return battleNetSetup
         default:
-            return steamTitles.first { $0.programs.contains(last) || (inSteam && $0.steamPrograms.contains(last)) }?.list
+            if let list = steamTitles.first(where: { $0.programs.contains(last) || (inSteam && $0.steamPrograms.contains(last)) })?.list {
+                return list
+            }
+            // [melonloader] A game modded with MelonLoader 0.7 (its version.dll proxy beside the
+            // program, and a MelonLoader folder), when no list of its own matched; not Unity's
+            // crash handler beside it.
+            let folder = path.lastIndex(of: "\\").map { String(path[..<$0]) } ?? ""
+            if !folder.isEmpty, !last.hasPrefix("unitycrashhandler"),
+               fileExists(folder + "\\version.dll"), fileExists(folder + "\\MelonLoader") {
+                return melonLoader
+            }
+            return nil
         }
     }
 
