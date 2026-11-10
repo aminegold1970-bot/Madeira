@@ -46,7 +46,7 @@ project = (app.parent / 'Madeira.xcodeproj/project.pbxproj').read_text(encoding=
 check('case .iniFiles: return "Settings files"' in library and
       'case .iniFiles: GameIniFilesSection(windowsPath: entry.windowsPath, gameFolder: iniGameFolder)' in library,
       'Game details has a Settings files page')
-check('[.library, .iniFiles, .advanced]' in library, 'for every game but the Desktop')
+check('[.library, .iniFiles, .mods, .advanced]' in library, 'for every game but the Desktop (Mods sits between it and Advanced)')
 check('Label("Add settings file", systemImage: "plus")' in source and '.sheet(' not in source,
       'the page offers "Add settings file", pushed rather than a sheet that closed by itself')
 for name in ['GameIniFiles.swift', 'IniSettingHelp.swift', 'UnityPlayerPrefs.swift', 'game-config-folders.txt']:

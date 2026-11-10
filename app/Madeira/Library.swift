@@ -1171,6 +1171,29 @@ final class LibraryModel: ObservableObject {
         NextSteamApp.set(id)
         return "The game asked to start \(name). Madeira runs one game per app session: close Madeira and open it again, and \(name) starts by itself."
     }
+    /// The program the library started ended while a steam.exe it started still ran,
+    /// outside a Madeira Dock session: the game only runs when Steam starts it
+    /// (SteamAPI_RestartAppIfNecessary). Slay the Spire 2 on "Start with: The game" does
+    /// this. env.MADEIRA_STEAM_NEEDED_HINT = 0 leaves the old quiet return to the library.
+    private func steamNeededHint() -> SteamNeededHint? {
+        guard !quitRequested, MadeiraConfig.flag("MADEIRA_STEAM_NEEDED_HINT"), wine_handed_to_steam() != 0,
+              let entry = activeEntry, entry.desktop != true,
+              entry.steamAppID == nil || entry.startsSteamGameDirectly else { return nil }
+        LogStore.shared.log("[steam-needed] \(entry.title) handed itself to Steam; hint shown")
+        if entry.startsSteamGameDirectly {
+            return SteamNeededHint(id: entry.id, message: L("This game only runs when Steam starts it. Switch it to Madeira Dock, then start it again."),
+                                   canSwitch: true)
+        }
+        return SteamNeededHint(id: entry.id, message: L("This game only runs when Steam starts it. Start it from your Steam games in the library instead of as its own program."),
+                               canSwitch: false)
+    }
+    /// The alert's "Use Madeira Dock": the Steam game starts through Madeira Dock again.
+    func useMadeiraDock(_ id: UUID) {
+        guard var entry = entries.first(where: { $0.id == id }), entry.startsSteamGameDirectly else { return }
+        entry.steamStart = nil
+        save(entry)
+        LogStore.shared.log("[steam-needed] \(entry.title): Start with set back to Madeira Dock")
+    }
     private var readOnly = false
     private var metadataInFlight = Set<UUID>()
     /// Entries whose scan result waits for the scroll to end (a card that reappears meanwhile does not scan again).
@@ -1751,6 +1774,15 @@ final class LibraryModel: ObservableObject {
     /// its registry is on disk (MadeiraDockModel.watchReport): the starting screen shows Close
     /// Madeira beside the live log, so the restart it asks for does not depend on the alert.
     @Published var installsRestartReady = false
+    /// A Steam game started without Madeira Dock handed itself to Steam and quit
+    /// (wine_handed_to_steam, WineProcessBridge.m): the alert says to start it through
+    /// Madeira Dock, and offers to switch a Steam game's Start with back to it.
+    struct SteamNeededHint: Identifiable, Equatable {
+        let id: UUID          // the library entry
+        let message: String
+        let canSwitch: Bool   // a Steam game on "Start with: The game"
+    }
+    @Published var steamNeeded: SteamNeededHint? { didSet { if steamNeeded != nil { preparing = nil } } }
     /// The JIT pool ran out while the starting screen was up (JITPoolAuto): the start has
     /// failed, so the starting screen says so in plain words at once and offers Close
     /// Madeira, which keeps the game (NextLibraryGame) so the next app run starts it.
@@ -2079,6 +2111,7 @@ final class LibraryModel: ObservableObject {
                 guard ended || late else { return }
                 timer.invalidate()
                 winios_close_desktop()
+                wine_session_quit_asked()   // quit-ends-children
                 LogStore.shared.log("[frontend] Quit game: closing the desktop behind the library (\(ended ? "the Dock game ended" : "\(Int(Self.forceCloseAfter)) s after Quit"))")
             }
         }
@@ -2106,6 +2139,7 @@ final class LibraryModel: ObservableObject {
     private func finish() {
         if sawProcess, let next = steamRunRequest() { restartNotice = next }
         else if let title = poolAutoTitle { error = JITPoolAuto.message(title) }
+        else if sawProcess, let hint = steamNeededHint() { steamNeeded = hint }
         else if sawProcess, let report = exitReport() { if !getHelpInstead(report, entry: activeEntry) { error = report } }
         poolAutoTitle = nil; poolRestartNote = nil; poolRestartEntry = nil
         timer?.invalidate(); timer = nil
@@ -4219,6 +4253,10 @@ struct ExecutableBrowser: View {
     @State private var error: String?
     var body: some View {
         List {
+            // [battle-net] Get or add Battle.net, at the top of drive_c's list.
+            if BattleNet.enabled, folder.standardizedFileURL == LibraryModel.drive.standardizedFileURL {
+                BattleNetAddRow(select: select)
+            }
             if let error { Text(error).foregroundStyle(.red) }
             ForEach(files, id: \.path) { file in
                 if file.hasDirectoryPath {
@@ -4444,6 +4482,7 @@ struct LibraryDetail: View {
             case .achievements: return "Achievements"
             case .library: return "Library details"
             case .iniFiles: return "Settings files"
+            case .mods: return "Mods"
             case .advanced: return "Advanced"
             }
         }
@@ -4465,6 +4504,7 @@ struct LibraryDetail: View {
             case .achievements: return "trophy"
             case .library: return "info.circle"
             case .iniFiles: return "doc.text"
+            case .mods: return "puzzlepiece.extension"
             case .advanced: return "wrench.and.screwdriver"
             }
         }
@@ -4495,6 +4535,8 @@ struct LibraryDetail: View {
         /// An Epic or EA game's store page (repair, version, cloud saves, uninstall): on the
         /// details page itself before the rebuild, a page like Steam's, GOG's and itch.io's now.
         case epic, ea
+        /// The game's mods (ModsView.swift), above Advanced.
+        case mods
     }
     @State private var path: [Page] = []
     /// (new look, pushed) The row to come back to when one of this page's own pages closes.
@@ -4623,7 +4665,7 @@ struct LibraryDetail: View {
             : (SteamOwnedLibrary.cloudEnabled ? [.steam, .cloud, .achievements] : [.steam, .achievements])
                 + (SteamOwnedLibrary.workshopEnabled && Self.showsWorkshop(entry.steamAppID) ? [.workshop] : [])
         let tuning: [Page] = launch ? [.display, .controls, .launch, .compatibility] : [.display, .controls, .compatibility]
-        let more: [Page] = entry.desktop == true ? [.advanced] : [.library, .iniFiles, .advanced]
+        let more: [Page] = entry.desktop == true ? [.advanced] : [.library, .iniFiles, .mods, .advanced]
         return [tuning, steam, more].filter { !$0.isEmpty }
     }
     /// Steam Workshop is offered unless Steam says the game has none
@@ -4666,6 +4708,7 @@ struct LibraryDetail: View {
             case .achievements: if let appID = entry.steamAppID { SteamAchievementsSection(appID: appID) }
             case .library: libraryPage
             case .iniFiles: GameIniFilesSection(windowsPath: entry.windowsPath, gameFolder: iniGameFolder)
+            case .mods: ModsPage(game: modGame)
             case .advanced: advancedPage
             case .epic:
                 if let appName = entry.epicAppName {
@@ -4812,6 +4855,8 @@ struct LibraryDetail: View {
                     .font(.body.monospaced()).lineLimit(1...4)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).smartPunctuationOff()
                 LaunchFlagChips(arguments: $entry.arguments)
+                // [battle-net] Battle.net: one button per Blizzard game.
+                if BattleNet.enabled, BattleNet.isBattleNet(entry) { BattleNetGameChips(arguments: $entry.arguments) }
                 // What the next start runs (ml1163: in the Wine desktop, a batch file or
                 // the services batch, what starts the program).
                 Text(entry.commandPreview)
@@ -4982,6 +5027,21 @@ struct LibraryDetail: View {
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: LibraryModel.drive.appendingPathComponent(entry.relativePath).path, isDirectory: &isDirectory)
         return GameIniFiles.gameFolder(relativePath: entry.relativePath, isDirectory: exists && isDirectory.boolValue)
+    }
+
+    /// What Mods (ModsView.swift) works on: the game's folder, its program, drive_c (for
+    /// plugins.txt and Fallout.ini) and the game's own config (the BepInEx line).
+    private var modGame: ModGame {
+        let folder = iniGameFolder
+        let launch = entry.launchRelativePath
+        let program = !folder.isEmpty && launch.hasPrefix(folder + "/") ? String(launch.dropFirst(folder.count + 1)) : nil
+        let gameFolder = folder.isEmpty ? LibraryModel.drive : LibraryModel.drive.appendingPathComponent(folder, isDirectory: true)
+        let windowsPath = entry.windowsPath
+        return ModGame(id: entry.id.uuidString, gameFolder: gameFolder, drive: LibraryModel.drive, program: program,
+                       bethesda: BethesdaGame.detect(steamAppID: entry.steamAppID, program: program.map { ($0 as NSString).lastPathComponent },
+                                                     gameFolder: gameFolder),
+                       readConfig: { GameProfile(windowsPath: windowsPath).text },
+                       writeConfig: { GameProfile(windowsPath: windowsPath).text = $0 })
     }
 
     @ViewBuilder private var advancedPage: some View {
@@ -6290,6 +6350,11 @@ struct LibraryHUD: View {
     /// The Session menu's Controller binds page (keyboard-and-mouse mode).
     @State private var bindsPage = false
     @State private var assistPage = false
+    /// The Session menu's Friends page (Madeira Dock sessions).
+    @State private var friendsPage = false
+    /// The status shown on the Friends page; Offline never reaches here (friends are off for that session).
+    @State private var steamStatus = SteamOnlineStatus.current
+    @ObservedObject private var dockFriends = DockFriends.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         GeometryReader { geo in
@@ -6338,7 +6403,7 @@ struct LibraryHUD: View {
                 if !model.startingScreen { LibraryFloatingItem(isMenu: true, viewport: geo.size, insets: geo.safeAreaInsets) }
                 if model.menu {
                     Color.black.opacity(SessionMenuBackground.blur ? 0.3 : 0.5).ignoresSafeArea().onTapGesture { model.menu = false }.transition(.opacity)
-                    (bindsPage ? AnyView(bindsMenu) : assistPage ? AnyView(assistMenu) : AnyView(menu))
+                    (bindsPage ? AnyView(bindsMenu) : assistPage ? AnyView(assistMenu) : friendsPage ? AnyView(friendsMenu) : AnyView(menu))
                         .frame(width: min(460, geo.size.width - 32), height: min(650, geo.size.height - geo.safeAreaInsets.top - geo.safeAreaInsets.bottom - 24))
                         .modifier(SessionMenuBackground())
                         .clipShape(RoundedRectangle(cornerRadius: 28))
@@ -6390,7 +6455,8 @@ struct LibraryHUD: View {
         }
         .onChange(of: model.menu) { _, open in
             LibraryController.shared.configure(enabled: model.enabled, ownsInput: open || (NewLook.enabled && model.startingScreen))
-            if !open { bindsPage = false; assistPage = false }
+            if !open { bindsPage = false; assistPage = false; friendsPage = false }
+            if open { dockFriends.refresh() }
             if !open { model.saveCurrentProfile() }
             if open { eco = madeira_get_eco() != 0; fenceMode = FPSOverlayFenceMode.current }
         }
@@ -6713,6 +6779,43 @@ struct LibraryHUD: View {
         }
     }
 
+    /// Friends from the running Madeira Dock session: Join a friend's lobby in
+    /// this game, or Invite a friend (to this player's lobby when in one).
+    private var friendsMenu: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("Session", systemImage: "chevron.left") { friendsPage = false }.buttonStyle(.borderless)
+                Spacer()
+                Text("Friends").font(.headline)
+                Spacer()
+                Button("Done") { model.menu = false }.buttonStyle(.bordered)
+            }.padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 8)
+            Picker("Status", selection: Binding(get: { steamStatus }, set: { steamStatus = $0; dockFriends.setStatus($0) })) {
+                ForEach(SteamOnlineStatus.allCases.filter { $0 != .offline }) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).padding(.horizontal, 22).padding(.bottom, 8)
+            .disabled(dockFriends.pending != nil || !dockFriends.available)
+            if dockFriends.friends.isEmpty {
+                Spacer()
+                Group {
+                    if dockFriends.available { Text("No friends yet") } else { Text("Friends are available while the game runs") }
+                }
+                .foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                List(dockFriends.friends, id: \.steamID) { friend in
+                    DockFriendRow(friend: friend, model: dockFriends)
+                }.scrollContentBackground(.hidden)
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                dockFriends.refresh()
+                try? await Task.sleep(for: .seconds(dockFriends.pending == nil ? 3 : 0.5))
+            }
+        }
+    }
+
     private var menu: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -6750,6 +6853,9 @@ struct LibraryHUD: View {
                     Button("Gyro aim & turbo", systemImage: "gyroscope") { assistPage = true }
                 }
                 Button("Keyboard", systemImage: "keyboard") { model.menu = false; LibraryKeyboard.show() }
+                if dockFriends.available {
+                    Button("Friends", systemImage: "person.2") { steamStatus = SteamOnlineStatus.current; friendsPage = true }
+                }
                 Divider()
                 FPSChoice(mode: Binding(get: { model.fpsMode }, set: { model.setFPS($0) }))
                 // Saved to the game with the rest of the session's profile.

@@ -147,8 +147,14 @@ WINE_DECLARE_DEBUG_CHANNEL(virtual_ranges);
 /* 512: desktop mode holds the session's full aarch64 image set PLUS every
  * pseudo-process child's x64/EC set in one table. 64 overflowed at exactly
  * the 65th image (Thumper under desktop, 2026-07-06): concrt140 copied but
- * never registered → raw-VA DllMain call → unfixable exec-fault loop. */
-#define IOS_JIT_MAX_MAPPINGS 512
+ * never registered → raw-VA DllMain call → unfixable exec-fault loop.
+ * 2048: StarCraft via Battle.net peaked near 700 live images (device log
+ * 46ebf8e1, Wave 38: "mapping table FULL (512 slots)" 218 times over 191
+ * distinct images) -- COMCTL32/SETUPAPI/POWRPROF/uxtheme were copied into the
+ * pool but never registered, then exec-faulted at their PE VAs. Lookups scan
+ * only up to ios_jit_mapping_count (the highest slot ever used), so the larger
+ * table costs BSS, not lookup time. */
+#define IOS_JIT_MAX_MAPPINGS 2048
 #define IOS_JIT_MAX_CODE_RANGES 96
 struct ios_jit_mapping {
     void *pe_base;      /* Original PE image base address (unix mapping) */
@@ -188,7 +194,7 @@ struct ios_jit_mapping {
     unsigned char  is_fex;          /* copy of FEX's ARM64EC module (xtajit64.dll) */
 };
 static struct ios_jit_mapping ios_jit_mappings[IOS_JIT_MAX_MAPPINGS];
-static int ios_jit_mapping_count = 0;
+static int ios_jit_mapping_count = 0;   /* high-water slot index + 1: every scan stops here */
 
 /* JIT pool head bump allocator. Owned by mprotect_exec's PE-image copy path
  * (was a function-local static there); file-scope so the S1 per-child
@@ -4050,6 +4056,240 @@ static int ios_pool_recycle_code_range( size_t want )
     return transferred;
 }
 
+/* pool-tail-for-head: a free FEX code-buffer carve goes to the head when the head would otherwise fail.
+ *
+ * Wave 33, Battle.net + StarCraft: five "tail BIG" 128 MB grants (one per launcher/helper process)
+ * plus the 16 MB ones took the tail to 0x294b4000 of the 0x374a8000 pool (74.7 %, the tail's 3/4
+ * ceiling), the head had 0x94000 left, and every later image copy (POWRPROF.dll: "Required library
+ * 'POWRPROF.dll' does not exist") and anon RWX page (ClientSdk's 1.5 MB) failed EXHAUSTED -- while
+ * the exits of the dead helpers had left their code buffers FREE (retired) in ios_tail_carves. The
+ * head allocators only read the head freelist; a free carve was only ever offered to another FEX
+ * code buffer, so the space was idle. This is the reverse of ios_pool_take_freed_for_tail (ml1039):
+ * before an image copy or an anon RWX page fails, hand the smallest free carve that fits to the
+ * head freelist and let the normal allocator split it (remainder stays on the freelist).
+ *
+ * Eligibility is exactly what a later FEX reuse of the carve needs: free, retired ones only after the
+ * image reuse grace, mapped readable+executable throughout (ios_pool_recycle_range_ready), and a strict
+ * scan finds no thread's PC inside (ios_tail_carve_scan). Region C carves (below the pool span) are
+ * not taken. Lock order carve -> pool, as ios_pool_recycle_code_range.
+ *
+ * tail_resv: it is NOT lowered when the carve goes to the freelist. The counter is a plain byte count
+ * from the pool top; a carve in the middle cannot lower it without leaving a hole, and with pool-split a
+ * carve's grant can include spans it skipped over the holes (they became free carves of their own), so a
+ * decrease by the carve size would hand those out twice. The head gets the carve through the freelist,
+ * which does not look at tail_resv. Only in the one safe case -- an unsplit pool and the carve is the
+ * lowest one (its offset == pool - tail_resv), the counter is lowered by compare-and-swap and the bump
+ * cursor simply regains the space; no freelist entry then, or the bump would hand it out a second time.
+ *
+ * MADEIRA_POOL_TAIL_FOR_HEAD=0 turns it off. Logs [pool-tail-for-head] #n (cap 32). */
+static int ios_tail_for_head_enabled(void)
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_POOL_TAIL_FOR_HEAD" );
+        on = !(e && e[0] == '0' && !e[1]);
+    }
+    return on;
+}
+
+/* The smallest free carve in carves[0..n) that is ready for reuse, inside the pool span (not region C),
+ * page aligned and at least `want` bytes, that is not one of skip[0..nskip) (offsets already tried and
+ * refused this call). Returns its index or ~0u. Pure: no locks, no globals. */
+static unsigned ios_pool_pick_carve_for_head( const struct ios_tail_carve *carves, unsigned n, time_t now,
+                                              size_t want, size_t pool_size, const size_t *skip, unsigned nskip )
+{
+    unsigned i, k, best = ~0u;
+
+    for (i = 0; i < n; i++)
+    {
+        const struct ios_tail_carve *c = &carves[i];
+
+        if (!want || !ios_tail_carve_ready( c, now ) || c->size < want || (c->size & 0x3fff) || (c->off & 0x3fff)) continue;
+        if (c->off >= pool_size || c->size > pool_size - c->off) continue;   /* region C wraps; never taken */
+        for (k = 0; k < nskip; k++) if (skip[k] == c->off) break;
+        if (k < nskip) continue;
+        if (best == ~0u || c->size < carves[best].size) best = i;
+    }
+    return best;
+}
+
+/* The carve table once, at the first failure of a head allocation: where the tail's bytes are. */
+static void ios_tail_carve_census_once( const char *who, size_t want )
+{
+    static int done;
+    unsigned i, live = 0, freen = 0, retired = 0, in_grace = 0, low = 0, big_live = 0, total;
+    size_t live_b = 0, free_b = 0, retired_b = 0, largest_free = 0, grace_b = 0;
+    time_t now = time( NULL );
+
+    if (__sync_lock_test_and_set( &done, 1 )) return;
+    pthread_mutex_lock( &ios_tail_carve_lock );
+    total = ios_tail_carve_n;
+    for (i = 0; i < ios_tail_carve_n; i++)
+    {
+        const struct ios_tail_carve *c = &ios_tail_carves[i];
+
+        if (ios_tail_carve_in_low( c->off )) low++;
+        if (!c->free)
+        {
+            live++;
+            live_b += c->size;
+            if (c->size > 0x1000000) big_live++;
+            continue;
+        }
+        freen++;
+        free_b += c->size;
+        if (c->size > largest_free) largest_free = c->size;
+        if (c->retired)
+        {
+            retired++;
+            retired_b += c->size;
+            if (now - c->freed_at < IOS_POOL_REUSE_GRACE_SEC) { in_grace++; grace_b += c->size; }
+        }
+    }
+    pthread_mutex_unlock( &ios_tail_carve_lock );
+    dprintf( 2, "[pool-tail-for-head] census at the first head failure (%s, want=0x%lx): carves=%u/%d live=%u 0x%lx "
+                "(%u over 16MB) free=%u 0x%lx (retired by an exited process %u 0x%lx, of those still in grace %u 0x%lx) "
+                "largest_free=0x%lx region-C=%u tail_resv=0x%lx head=0x%lx/0x%lx freelist=%d\n",
+             who, (unsigned long)want, total, IOS_TAIL_CARVE_MAX, live, (unsigned long)live_b, big_live, freen,
+             (unsigned long)free_b, retired, (unsigned long)retired_b, in_grace, (unsigned long)grace_b,
+             (unsigned long)largest_free, low, (unsigned long)ios_jit_tail_reserved, (unsigned long)jit_pool_offset,
+             (unsigned long)ios_jit_pool_size_global, ios_pool_free_count );
+}
+
+/* Returns 1 when a carve of at least `want` bytes now belongs to the head (freelist, or the bump cursor's
+ * own space after a tail_resv decrease), 0 when none could be taken. The caller retries its allocation. */
+static int ios_pool_tail_for_head( size_t want, const char *who )
+{
+    static int taken_n;
+    size_t skip[8];
+    unsigned nskip = 0, attempt;
+    time_t now = time( NULL );
+    int done = 0;
+
+    if (!ios_tail_for_head_enabled() || !ios_jit_rx_base_global || !ios_jit_rw_base_global ||
+        !ios_jit_pool_size_global || !want || (want & 0x3fff) || ios_wow_base()) return 0;
+
+    for (attempt = 0; attempt < 8 && !done; attempt++)
+    {
+        unsigned best;
+        size_t off = 0, size = 0, tail_now;
+        time_t freed_at = 0;
+        int retired = 0, lowered = 0;
+
+        pthread_mutex_lock( &ios_tail_carve_lock );
+        best = ios_pool_pick_carve_for_head( ios_tail_carves, ios_tail_carve_n, now, want,
+                                             ios_jit_pool_size_global, skip, nskip );
+        if (best == ~0u)
+        {
+            pthread_mutex_unlock( &ios_tail_carve_lock );
+            break;
+        }
+        off = ios_tail_carves[best].off;
+        size = ios_tail_carves[best].size;
+        freed_at = ios_tail_carves[best].freed_at;
+        retired = ios_tail_carves[best].retired;
+        if (!ios_pool_recycle_range_ready( off, size ) ||
+            ios_tail_carve_scan( (char *)ios_jit_rx_base_global + off, size, 1 ))
+        {
+            skip[nskip++] = off;       /* not executable throughout, or a thread runs in it: try the next one */
+            pthread_mutex_unlock( &ios_tail_carve_lock );
+            continue;
+        }
+        tail_now = ios_jit_tail_reserved;
+        if (ios_jit_hole_end <= ios_jit_hole_off && tail_now <= ios_jit_pool_size_global &&
+            off == ios_jit_pool_size_global - tail_now && size <= tail_now &&
+            __sync_bool_compare_and_swap( &ios_jit_tail_reserved, tail_now, tail_now - size ))
+        {
+            ios_tail_carves[best] = ios_tail_carves[--ios_tail_carve_n];   /* lowest carve of an unsplit pool */
+            lowered = 1;
+            done = 1;
+        }
+        else
+        {
+            size_t live_off;
+            void *live_peb;
+
+            pthread_mutex_lock( &ios_pool_lock );
+            if (ios_pool_free_count < IOS_POOL_FREE_MAX &&
+                !ios_pool_live_overlap( (uintptr_t)ios_jit_rw_base_global + off, size, &live_off, &live_peb ) &&
+                ios_pool_free_put( ios_pool_freelist, &ios_pool_free_count, IOS_POOL_FREE_MAX,
+                                   off, size, freed_at, ios_pool_range_clean ))
+            {
+                ios_tail_carves[best] = ios_tail_carves[--ios_tail_carve_n];
+                done = 1;
+            }
+            else skip[nskip++] = off;
+            pthread_mutex_unlock( &ios_pool_lock );
+        }
+        pthread_mutex_unlock( &ios_tail_carve_lock );
+        if (done && __sync_add_and_fetch( &taken_n, 1 ) <= 32)
+            dprintf( 2, "[pool-tail-for-head] #%d took carve off=0x%lx size=0x%lx for want=0x%lx (%s; %s; "
+                        "tail_resv now 0x%lx)\n", taken_n, (unsigned long)off, (unsigned long)size,
+                     (unsigned long)want, who, lowered ? "tail_resv lowered, the bump cursor regains it"
+                     : retired ? "freed by an exited process, to the head freelist" : "FEX-released, to the head freelist",
+                     (unsigned long)ios_jit_tail_reserved );
+    }
+    if (!done)
+    {
+        static int none_n;
+        if (__sync_add_and_fetch( &none_n, 1 ) <= 16)
+            dprintf( 2, "[pool-tail-for-head] none for want=0x%lx (%s): no free carve of that size that is past its "
+                        "grace, executable throughout and not run in (tried %u)\n", (unsigned long)want, who, nskip );
+    }
+    return done;
+}
+
+/* Optional bound on FEX code buffers over 16 MB that are live at once (MADEIRA_POOL_BIG_MAX=<1..16>, unset or 0: no
+ * bound, the old behaviour). ios_pool_code_cap() grants a 128 MB buffer to ANY process while 128 MB of room remain,
+ * so Battle.net's launcher, helpers and agent each held one: five of them are 640 MB of the 886 MB pool. With the
+ * bound, a fresh grant over 16 MB is refused while that many are live (FEX's own ladder then halves to 16 MB);
+ * free carves are reused first as before and are not counted. */
+static int ios_pool_big_max(void)
+{
+    static int max = -1;
+    if (max < 0)
+    {
+        const char *e = getenv( "MADEIRA_POOL_BIG_MAX" );
+
+        max = 0;
+        if (e && *e >= '0' && *e <= '9')
+        {
+            char *end;
+            unsigned long v = strtoul( e, &end, 10 );
+            if (!*end && v >= 1 && v <= 16) max = (int)v;
+        }
+    }
+    return max;
+}
+
+static int ios_pool_big_live_at_limit(void)
+{
+    unsigned i, live = 0;
+    int max = ios_pool_big_max();
+
+    if (max <= 0) return 0;
+    pthread_mutex_lock( &ios_tail_carve_lock );
+    for (i = 0; i < ios_tail_carve_n; i++)
+        if (!ios_tail_carves[i].free && ios_tail_carves[i].size > 0x1000000 &&
+            !ios_tail_carve_in_low( ios_tail_carves[i].off )) live++;
+    pthread_mutex_unlock( &ios_tail_carve_lock );
+    return live >= (unsigned)max;
+}
+
+/* 1: a fresh buffer of this size is refused by the bound (the caller returns STATUS_NO_MEMORY; FEX halves down). */
+static int ios_pool_big_refuse( size_t alloc_size )
+{
+    static int refused_n;
+
+    if (alloc_size <= 0x1000000 || !ios_pool_big_live_at_limit()) return 0;
+    if (__sync_add_and_fetch( &refused_n, 1 ) <= 16)
+        dprintf(2, "[pool-tail-for-head] BIG bound: refusing a fresh 0x%lx buffer, MADEIRA_POOL_BIG_MAX=%d are live "
+                "(tail_resv=0x%lx) so FEX halves down\n", (unsigned long)alloc_size, ios_pool_big_max(),
+                (unsigned long)ios_jit_tail_reserved);
+    return 1;
+}
+
 /* iOS-Madeira ml613: WHICH TAIL CARVE DOES THIS HOST PC LIVE IN, AND IS IT FREE?
  *
  * ml612's crash faulted at host pc 0x15361d6d0, which is +0x496d0 into the 16MB
@@ -4341,6 +4581,32 @@ static unsigned char ios_image_is_fex( const void *pe_base, size_t size )
     return !strcasecmp( name, "libarm64ecfex.dll" ) || !strcasecmp( name, "xtajit64.dll" );
 }
 
+/* [jit-map] 1 when ios_jit_add_mapping would find a slot for an image at
+ * [pe_base, pe_base+size): the table is not at its high-water limit, or a
+ * tombstone exists, or an overlapping (stale) entry would be purged to make
+ * one. Asked BEFORE the pool copy is made, so a full table fails the image load
+ * cleanly with no copy to throw away (before: the copy was made, the mapping
+ * was refused, and the module's PE VA exec-faulted; the loader's retries each
+ * copied the image into the pool again). Logs the same FULL line as the
+ * defensive check inside ios_jit_add_mapping. */
+static int ios_jit_mapping_has_room(void *pe_base, size_t size)
+{
+    int i;
+    uintptr_t nb = (uintptr_t)pe_base;
+
+    if (ios_jit_mapping_count < IOS_JIT_MAX_MAPPINGS) return 1;
+    for (i = 0; i < ios_jit_mapping_count; i++)
+    {
+        uintptr_t eb = (uintptr_t)ios_jit_mappings[i].pe_base;
+        if (!eb) return 1;                                  /* tombstone: reusable */
+        if (eb < nb + size && nb < eb + ios_jit_mappings[i].size) return 1;  /* purged on add */
+    }
+    dprintf(2, "[jit-pool] mapping table FULL (%d slots) — image pe_base=%p+0x%lx: no pool copy made, "
+            "the load fails with STATUS_NO_MEMORY — bump IOS_JIT_MAX_MAPPINGS!\n",
+            IOS_JIT_MAX_MAPPINGS, pe_base, (unsigned long)size);
+    return 0;
+}
+
 void ios_jit_add_mapping(void *pe_base, void *jit_base, size_t size)
 {
     ios_alias_cb_t own_cb;
@@ -4426,6 +4692,18 @@ void ios_jit_add_mapping(void *pe_base, void *jit_base, size_t size)
         __sync_synchronize();
         ios_jit_mappings[slot].pe_base = pe_base;
         if (slot == ios_jit_mapping_count) ios_jit_mapping_count++;
+        {
+            /* [jit-map] high-water: once per new 128-entry step of LIVE entries */
+            static int hw_step;
+            int live = 0, k;
+            for (k = 0; k < ios_jit_mapping_count; k++)
+                if (ios_jit_mappings[k].pe_base) live++;
+            if (live / 128 > hw_step)
+            {
+                hw_step = live / 128;
+                dprintf(2, "[jit-map] high-water %d/%d\n", live, IOS_JIT_MAX_MAPPINGS);
+            }
+        }
     }
 
     /* If xtajit64 has already registered its alias-mapping push callback
@@ -10789,18 +11067,50 @@ static struct ios_wow_window *ios_wow_slot_at_base( ULONG_PTR base )
  * ios_jit_current_peb() cannot resolve the PEB.  `owner` is the owning
  * process's own boot thread, so the fallback can only resolve to that
  * process's window. */
+/* x64-child-no-window: set on the booting thread of a 64-bit child (machine 0x8664, no guest window).
+ * Such a thread has no TEB/PEB yet when virtual_alloc_teb() runs, so slot_current's owner fallback
+ * could match a recycled pthread_t of a live 32-bit parent's window and put the child's TEB and PEB
+ * inside it (the child then booted as WoW64: wow64.dll, ILL in ntdll, exit 0xC00000FD).
+ * MADEIRA_X64_CHILD_NO_WINDOW=0 leaves the flag unset (old behaviour). */
+static __thread int ios_x64_child_thread;
+
+void ios_x64_child_no_window_mark( int on )
+{
+    const char *e = getenv( "MADEIRA_X64_CHILD_NO_WINDOW" );
+
+    if (e && e[0] == '0') on = 0;
+    ios_x64_child_thread = on;
+}
+
 static struct ios_wow_window *ios_wow_slot_current(void)
 {
     struct ios_wow_window *slot;
     unsigned i, n = ios_wow_window_count;
+    void *cur;
 
     if (!n) return NULL;   /* no window in this session: nothing to resolve */
-    if ((slot = ios_wow_slot_for_peb( ios_jit_current_peb() ))) return slot;
+    cur = ios_jit_current_peb();
+    if ((slot = ios_wow_slot_for_peb( cur ))) return slot;
     for (i = 0; i < n; i++)
         if (ios_wow_windows[i].base && !ios_wow_windows[i].leaked &&
             !ios_wow_windows[i].dead &&
             pthread_equal( ios_wow_windows[i].owner, pthread_self() ))
+        {
+            /* x64-child-no-window: a slot already bound to a live peb that is not this thread's own
+             * process is a recycled owner thread, not ours (the boot gap has no peb to compare, and
+             * an unbound slot has none to compare against, so both still resolve). */
+            if (ios_wow_windows[i].peb && cur && ios_wow_windows[i].peb != cur) continue;
+            if (ios_x64_child_thread)
+            {
+                static int outside_logged;
+                if (outside_logged++ < 16)
+                    dprintf( 2, "[wow-window] x64-child-outside: 64-bit child thread matched B=%p (slot %d, "
+                                "peb=%p) by a recycled owner thread; no window for its allocations\n",
+                             (void *)ios_wow_windows[i].base, (int)i, ios_wow_windows[i].peb );
+                return NULL;
+            }
             return &ios_wow_windows[i];
+        }
     return NULL;
 }
 
@@ -12326,10 +12636,32 @@ static NTSTATUS ios_wow_window_reserve_once(void)
     ios_wow_reclaim_dead_windows();
 
     pthread_mutex_lock( &ios_wow_mutex );
-    if (ios_wow_slot_current())
+    if ((slot = ios_wow_slot_current()))
     {
-        pthread_mutex_unlock( &ios_wow_mutex );
-        return STATUS_SUCCESS;   /* already have one */
+        /* wow-child-window: the owner fallback of ios_wow_slot_current() matches on the pthread_t that
+         * reserved the window. A slot that is already BOUND to a process has its owner thread long
+         * gone, and pthread_t values are recycled, so a new 32-bit child booting on a recycled thread
+         * used to be handed its (live) parent's window here ("already have one"): the child ran in
+         * the parent's window and its KUSER_SHARED_DATA / ntdll maps failed (Battle.net helpers).
+         * Only an unbound slot, or the window of the PEB this thread already runs as, is "ours".
+         * MADEIRA_WOW_CHILD_WINDOW=0 turns this off. */
+        int ours = !slot->peb || ios_wow_slot_for_peb( ios_jit_current_peb() ) == slot;
+        const char *cw = getenv( "MADEIRA_WOW_CHILD_WINDOW" );
+
+        if (ours || (cw && cw[0] == '0'))
+        {
+            pthread_mutex_unlock( &ios_wow_mutex );
+            return STATUS_SUCCESS;   /* already have one */
+        }
+        {
+            static int own_logged;
+            if (own_logged++ < 16)
+                dprintf( 2, "[wow-window] child-own-slot: this thread matched B=%p (slot %d, bound to live peb=%p) "
+                            "by a recycled owner thread; reserving its own window\n",
+                         (void *)slot->base, (int)(slot - ios_wow_windows), slot->peb );
+            memset( &slot->owner, 0, sizeof(slot->owner) );   /* so slot_current never resolves to it by thread again */
+            slot = NULL;
+        }
     }
     for (i = 0; i < IOS_WOW_MAX_WINDOWS; i++)
     {
@@ -15881,12 +16213,84 @@ static NTSTATUS get_vprot_flags( DWORD protect, unsigned int *vprot, BOOL image 
  * "?" on any malformed/absent header. `image_base` must be the READABLE
  * mapped PE (RVA==offset). Not thread-safe on the returned pointer's contents,
  * but names live in the image's read-only .rdata so they're stable. */
+/* [stale-image] -- reads of a PE view that another thread (or this one) has just unmapped.
+ *
+ * Wave 21, StarCraft from Battle.net, 19:07 log: tid 047c, inside mprotect_exec's image copy path, read the export
+ * directory of the view its own NtUnmapViewOfSection had just removed (ClientSdk.dll self-remap) with plain loads. The
+ * load faulted; the Mach exception thread then waited for virtual_mutex in ios_vm_fault_lock and the freeze followed.
+ * A read of a view that may be gone goes through mach_vm_read_overwrite (it returns an error, it never faults), and the
+ * copy paths probe the first and last page of the source before they take a pool range.
+ * env.MADEIRA_SAFE_IMAGE_READ = 0 turns all of this off (default on). */
+static int ios_safe_image_read_enabled( void )
+{
+    static int cached = -1;
+    if (cached < 0)
+    {
+        const char *e = getenv( "MADEIRA_SAFE_IMAGE_READ" );
+        cached = !(e && e[0] == '0');
+    }
+    return cached;
+}
+
+/* Can the first and the last byte of [base, base+size) be read? Always TRUE when the switch is off. */
+static int ios_image_view_readable( const void *base, size_t size )
+{
+    unsigned char c;
+
+    if (!ios_safe_image_read_enabled()) return 1;
+    if (!base || !size) return 0;
+    return ios_safe_read( (uintptr_t)base, &c, 1 ) && ios_safe_read( (uintptr_t)base + size - 1, &c, 1 );
+}
+
+/* First 8 lines only. dprintf, never a Wine log macro: the caller may run in a section that holds locks. */
+static void ios_stale_image_log( const char *fn, const void *base, size_t size )
+{
+    static int logged;
+    TEB *teb;
+
+    if (__atomic_fetch_add( &logged, 1, __ATOMIC_RELAXED ) >= 8) return;
+    teb = NtCurrentTeb();
+    dprintf( 2, "[stale-image] #%d %s: the view %p+0x%lx can no longer be read (unmapped while it was being copied); "
+                "the copy is skipped, tid=%04x\n", logged, fn, base, (unsigned long)size,
+             teb ? (unsigned)(ULONG_PTR)teb->ClientId.UniqueThread : 0u );
+}
+
 const char *ios_pe_module_name( const void *image_base, size_t image_size )
 {
     const unsigned char *b = image_base;
     uint32_t lfanew, exp_rva, name_rva;
     const unsigned char *pe;
 
+    if (!b || image_size < 0x100) return "?";
+    if (ios_safe_image_read_enabled())
+    {
+        /* Same checks as below, every load through mach_vm_read_overwrite. The name is copied out of the view
+         * (a ring of 8 buffers) so a caller that prints it later does not read the view again. */
+        static char names[8][65];
+        static unsigned next;
+        unsigned char sig[2], nm[64];
+        uint16_t magic;
+        size_t i, cap;
+        char *out;
+
+        if (!ios_safe_read( (uintptr_t)b, sig, 2 ) || sig[0] != 'M' || sig[1] != 'Z') return "?";
+        if (!ios_safe_read( (uintptr_t)b + 0x3c, &lfanew, 4 )) return "?";
+        if ((size_t)lfanew + 0x90 > image_size) return "?";
+        if (!ios_safe_read( (uintptr_t)b + lfanew, sig, 2 ) || sig[0] != 'P' || sig[1] != 'E') return "?";
+        if (!ios_safe_read( (uintptr_t)b + lfanew + 0x18, &magic, 2 ) || magic != 0x20b) return "?";   /* PE32+ only */
+        if (!ios_safe_read( (uintptr_t)b + lfanew + 0x88, &exp_rva, 4 )) return "?";                  /* DataDir[0] Export VA */
+        if (!exp_rva || (size_t)exp_rva + 0x10 > image_size) return "?";
+        if (!ios_safe_read( (uintptr_t)b + exp_rva + 0x0c, &name_rva, 4 )) return "?";                /* Export Name */
+        if (!name_rva || (size_t)name_rva + 1 > image_size) return "?";
+        cap = image_size - name_rva;
+        if (cap > 64) cap = 64;
+        if (!ios_safe_read( (uintptr_t)b + name_rva, nm, cap )) return "?";
+        for (i = 0; i < cap; i++) if (!nm[i]) break;
+        if (i == cap) return "?";
+        out = names[__atomic_fetch_add( &next, 1, __ATOMIC_RELAXED ) & 7];
+        memcpy( out, nm, i + 1 );
+        return out;
+    }
     if (!b || image_size < 0x100) return "?";
     if (b[0] != 'M' || b[1] != 'Z') return "?";
     lfanew = *(const uint32_t *)(b + 0x3c);
@@ -20139,6 +20543,13 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                 size_t offset = ios_pool_alloc_range(alloc_size, jit_pool_size - ios_jit_tail_reserved);
                 if (offset == (size_t)-1)
                 {
+                    /* pool-tail-for-head: a free FEX code buffer may hold the space the head lacks */
+                    ios_tail_carve_census_once( "anon RWX", alloc_size );
+                    if (ios_pool_tail_for_head( alloc_size, "anon RWX" ))
+                        offset = ios_pool_alloc_range(alloc_size, jit_pool_size - ios_jit_tail_reserved);
+                }
+                if (offset == (size_t)-1)
+                {
                     ERR("iOS JIT: pool exhausted for anon RWX %p+0x%lx\n",
                         base, (unsigned long)size);
                     dprintf(2, "[jit-pool] EXHAUSTED (anon RWX): want=0x%lx bump=0x%lx/0x%lx tail_resv=0x%lx freelist=%d — FAILING allocation\n",
@@ -20345,6 +20756,28 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                 return -1;
             }
 
+            /* [stale-image] the view this copy would read may be gone already (its own unmap, another
+             * thread's). Probe it before the pool range and the x18 / data-alignment scans below, which read it
+             * too. Same early-out as the refused loads above: the protect fails, nothing is allocated. */
+            if (!ios_image_view_readable( image_base, image_size ))
+            {
+                ios_stale_image_log( "mprotect_exec", image_base, image_size );
+                mprotect( base, size, PROT_READ );
+                errno = ENOMEM;
+                return -1;
+            }
+
+            /* [jit-map] a full mapping table fails the load BEFORE any pool range is taken: a copy
+             * the table cannot register is unusable (its PE VA exec-faults), and the retries each
+             * made another one. Same early-out shape as the stale-image probe above. */
+            if (!ios_jit_mapping_has_room( image_base, image_size ))
+            {
+                ios_jit_copy_refused = 1;   /* map_image_into_view fails the load */
+                mprotect( base, size, PROT_READ );
+                errno = ENOMEM;
+                return -1;
+            }
+
             /* ml457 REVERTED (ml458) — DO NOT RE-ATTEMPT skipping pool copies
              * for pure-x64 images.  The premise ("x64 runs only through FEX, so
              * its pool copy is never entered") is FALSE: x64 guest RIPs ARE
@@ -20405,6 +20838,13 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                 if (offset == (size_t)-1) offset = ios_pool_low_image_range( alloc_size );
                 if (offset == (size_t)-1 && ios_pool_recycle_code_range( alloc_size ))
                     offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);
+                if (offset == (size_t)-1)
+                {
+                    /* pool-tail-for-head: a free FEX code buffer may hold the space the head lacks */
+                    ios_tail_carve_census_once( "image", alloc_size );
+                    if (ios_pool_tail_for_head( alloc_size, "image" ))
+                        offset = ios_pool_alloc_range_tagged(alloc_size, jit_pool_size - ios_jit_tail_reserved, image_tag);
+                }
             }
             if (!reload_jit && offset != (size_t)-1 && data_delta)
             {
@@ -20434,6 +20874,16 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
 
             /* Copy ENTIRE PE image to JIT pool (code + data + headers).
              * This preserves ADRP-based PC-relative references between sections. */
+            /* [stale-image] second probe, right before the copy: the allocation above is the longest wait in
+             * this function. The range just taken stays allocated (there is no release for a range that is not
+             * registered yet); the load fails like an exhausted pool instead of the thread faulting. */
+            if (!ios_image_view_readable( image_base, image_size ))
+            {
+                ios_stale_image_log( "mprotect_exec (before the copy)", image_base, image_size );
+                mprotect( base, size, PROT_READ );
+                errno = ENOMEM;
+                return -1;
+            }
             ios_jit_scan_nonexec( "pre-memcpy", ios_pe_module_name( image_base, image_size ),
                                   (char *)jit_rx_base + offset, image_size );
             memcpy((char *)jit_rw_base + offset, image_base, image_size);
@@ -21181,6 +21631,14 @@ int ios_jit_copy_module_for_child(void *module_addr, void *child_peb)
             dprintf(2, "[child-ntdll] mapping table FULL — cannot register child copy\n");
             return -1;
         }
+    }
+
+    /* [stale-image] the parent view may be gone (unmapped since it was registered): probe it before a pool
+     * range is taken and the scans below read it. */
+    if (!ios_image_view_readable( m->pe_base, m->size ))
+    {
+        ios_stale_image_log( "ios_jit_copy_module_for_child", m->pe_base, m->size );
+        return -1;
     }
 
     alloc_size = (m->size + pg - 1) & ~(pg - 1);
@@ -30029,6 +30487,41 @@ void ios_wow_map_user_shared_data(void)
 #endif
 
 
+/***********************************************************************
+ *           ios_kuser_version
+ *
+ * kuser-version: KUSER_SHARED_DATA's Windows version fields. Nothing in the unix
+ * side filled NtBuildNumber (0x260), NtProductType (0x264), ProductTypeIsValid
+ * (0x268), NtMajorVersion (0x26c) or NtMinorVersion (0x270), so an x64 guest that
+ * reads them straight from 0x7ffe0000 (as ClientSdk.dll does, 60k+ reads of
+ * 0x7ffe0260/026c/0270 before it calls rip=0) saw Windows 0.0 build 0. Fill them
+ * like a real Windows 10 workstation, with the same numbers init_peb() gives the
+ * PEB (OSMajorVersion 10, OSMinorVersion 0, OSBuildNumber 19045). Real Windows keeps
+ * the plain build number here; the 0xF0000000 "checked/free" flags exist only in the
+ * NtBuildNumber export, so none are added. MADEIRA_KUSER_VERSION=0 leaves the
+ * fields zero as before. The page is the wineserver's shared section, so every
+ * process (64-bit through the sub-floor window, 32-bit through the guest-window
+ * view) reads what is written here once.
+ */
+#define IOS_KUSER_MAJOR 10
+#define IOS_KUSER_MINOR 0
+#define IOS_KUSER_BUILD 19045
+static void ios_kuser_version( KUSER_SHARED_DATA *data )
+{
+    static int logged;
+    const char *e = getenv( "MADEIRA_KUSER_VERSION" );
+
+    if (e && e[0] == '0' && !e[1]) return;
+    data->NtMajorVersion    = IOS_KUSER_MAJOR;
+    data->NtMinorVersion    = IOS_KUSER_MINOR;
+    data->NtBuildNumber     = IOS_KUSER_BUILD;
+    data->NtProductType     = NtProductWinNt;   /* VER_NT_WORKSTATION (1) */
+    data->ProductTypeIsValid = TRUE;
+    if (logged++ < 4)
+        dprintf( 2, "[kuser-version] %u.%u build %u\n", IOS_KUSER_MAJOR, IOS_KUSER_MINOR, IOS_KUSER_BUILD );
+}
+
+
 /******************************************************************
  *		virtual_init_user_shared_data
  *
@@ -30077,6 +30570,7 @@ void virtual_init_user_shared_data(void)
     }
 
     init_shared_data_cpuinfo( data );
+    ios_kuser_version( data );
 #ifdef WINE_IOS
     {
         /* ml1310: with MADEIRA_FEX_AVX=1 FEX runs AVX/AVX2 and its CPUID says so, but
@@ -35175,6 +35669,7 @@ retry_code_carve_reuse:
         size_t reserve_offset, tail_added, tail_skipped = 0;
         size_t skip_off[3], skip_size[3];
         int skip_n = 0;
+        if (ios_pool_big_refuse( alloc_size )) return STATUS_NO_MEMORY;   /* pool-tail-for-head: MADEIRA_POOL_BIG_MAX */
         if (ios_jit_hole_end > ios_jit_hole_off)
         {
             /* madeira-bcd split pool: a carve that would overlap a hole goes
