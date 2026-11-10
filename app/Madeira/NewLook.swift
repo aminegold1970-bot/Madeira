@@ -3,6 +3,7 @@
 
 import SwiftUI
 import UIKit
+import Combine
 import ImageIO
 import GameController
 import PhotosUI
@@ -397,6 +398,11 @@ struct NewLookHints: View {
         let ids = list.map(\.id) + list.map(\.state)
         if ids != rows.map(\.id) + rows.map(\.state) || list.map(\.done) != rows.map(\.done) { rows = list }
         if badge != self.badge { self.badge = badge }
+        // A Remove popup for a download that finished or left the list closes by itself.
+        if let open = confirm, !list.contains(where: { $0.id == open.id }) {
+            LogStore.shared.log("[new-look] downloads: Remove popup closed, \(open.id) left the list")
+            confirm = nil
+        }
         // Speed: how far each running download got since the last look.
         let now = Date()
         var rates: [String: Double] = [:]
@@ -433,8 +439,28 @@ struct NewLookHints: View {
 
     // MARK: Actions (the same calls as each store's own game sheet)
 
+    /// The last button press on a row, so a quick second tap or A press does not undo the first.
+    private var lastPress: (id: String, at: Date)?
+
+    /// The row as the stores have it now, or nil when it is no longer in the list (a Remove popup
+    /// left open while the download finished) or the same row was pressed under 0.6 s ago.
+    private func current(_ row: Row, _ what: String) -> Row? {
+        refresh()
+        guard let now = rows.first(where: { $0.id == row.id }) else {
+            LogStore.shared.log("[new-look] downloads: \(what) skipped, \(row.id) is no longer in the list")
+            return nil
+        }
+        if let last = lastPress, last.id == row.id, Date().timeIntervalSince(last.at) < 0.6 {
+            LogStore.shared.log("[new-look] downloads: \(what) skipped, \(row.id) pressed twice")
+            return nil
+        }
+        lastPress = (row.id, Date())
+        return now
+    }
+
     /// Pause a running or waiting download.
     func pause(_ row: Row) {
+        guard let row = current(row, "pause") else { return }
         LogStore.shared.log("[new-look] downloads: pause \(row.id)")
         switch row.store {
         case .steam: if let id = Int(row.key) { SteamOwnedLibrary.shared.pause(id) }
@@ -449,6 +475,7 @@ struct NewLookHints: View {
 
     /// Resume a paused download, or try a failed one again (it continues where it stopped).
     func resume(_ row: Row) {
+        guard let row = current(row, "resume") else { return }
         LogStore.shared.log("[new-look] downloads: resume \(row.id)")
         switch row.store {
         case .steam: if let id = Int(row.key) { SteamOwnedLibrary.shared.install(id) }
@@ -464,6 +491,7 @@ struct NewLookHints: View {
     /// Take a download out of the list. A first install also loses its partial files; an
     /// update or a repair only stops (each store's own cancel).
     func remove(_ row: Row) {
+        guard let row = current(row, "remove") else { return }
         LogStore.shared.log("[new-look] downloads: remove \(row.id)")
         switch row.store {
         case .steam:
@@ -829,11 +857,12 @@ struct NewLookStoresPage: View {
     @ObservedObject private var itch = ItchLibrary.shared
     @ObservedObject private var ea = EALibrary.shared
     @ObservedObject private var library = LibraryModel.shared
+    @ObservedObject private var readyGames = NewLookGames.shared
     var body: some View {
         let stores = NewLookStore.shown
         let accounts = stores.filter { $0.signedIn != nil }
         let signed = accounts.filter { $0.signedIn == true }.count
-        let ready = LibraryReadyGame.all(search: "")
+        let ready = readyGames.all
         VStack(alignment: .leading, spacing: 16) {
             NewLookTitle(title: L("Stores")) {
                 HStack(spacing: 8) {
@@ -909,6 +938,7 @@ struct NewLookStorePage: View {
     @ObservedObject private var itch = ItchLibrary.shared
     @ObservedObject private var ea = EALibrary.shared
     @ObservedObject private var library = LibraryModel.shared
+    @ObservedObject private var readyGames = NewLookGames.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 16) {
@@ -953,7 +983,7 @@ struct NewLookStorePage: View {
 
     /// Other games: the games you added, and Add a game file.
     private var otherGames: some View {
-        let games = LibraryReadyGame.all(search: "").filter { $0.id.hasPrefix(NewLookStore.other.prefix) }
+        let games = readyGames.all.filter { $0.id.hasPrefix(NewLookStore.other.prefix) }
         let minimum: CGFloat = width < 600 ? 104 : 132
         let spacing: CGFloat = 12
         let columns = max(2, Int((width + spacing) / (minimum + spacing)))
@@ -1117,13 +1147,9 @@ struct NewLookLibraryPage: View {
     let options: (LibraryEntry) -> Void
     let add: () -> Void
     let stores: () -> Void
-    @ObservedObject private var library = LibraryModel.shared
-    @ObservedObject private var steamGames = SteamGamesModel.shared
-    @ObservedObject private var steam = SteamOwnedLibrary.shared
-    @ObservedObject private var gog = GOGLibrary.shared
-    @ObservedObject private var epic = EpicLibrary.shared
-    @ObservedObject private var itch = ItchLibrary.shared
-    @ObservedObject private var ea = EALibrary.shared
+    /// The ready games, worked out once per change (NewLookGames): a download's progress in any
+    /// store no longer redraws this page (ux-review-0044 #7).
+    @ObservedObject private var ready = NewLookGames.shared
     @AppStorage("madeiraNewLookStore") private var store = ""
     /// Cover width (a pinch on the covers, or Settings › Appearance › Cover size).
     @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
@@ -1132,13 +1158,15 @@ struct NewLookLibraryPage: View {
     @State private var pinch: CGFloat?
     /// When a pinch ended: lifting the fingers must not open the cover under them.
     @State private var pinchEnded = Date.distantPast
+    /// "Loading your games…" has shown for a while: Try again shows under it.
+    @State private var slowLoad = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        let all = LibraryReadyGame.all(search: "")
+        let all = ready.all
         // Madeira just opened: Steam's install records are still being read (Cameron, Nov 9: the
         // first screen said "Nothing installed yet" over a library of 23 games).
-        let loading = all.isEmpty && MadeiraDock.enabled && !steamGames.scanned
+        let loading = all.isEmpty && MadeiraDock.enabled && !ready.steamScanned
         let storeNames = all.reduce(into: [String]()) { if !$0.contains($1.store) { $0.append($1.store) } }
             .sorted { a, b in a == L("Other games") ? false : b == L("Other games") ? true : a < b }
         let picked = storeNames.contains(store) ? store : ""
@@ -1148,11 +1176,31 @@ struct NewLookLibraryPage: View {
                 NewLookStatusPill(enableJIT: enableJIT)
             }
             if loading {
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text("Loading your games…").foregroundStyle(.secondary)
+                VStack(spacing: 16) {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Loading your games…").foregroundStyle(.secondary)
+                    }
+                    // A read that never ends must not leave a spinner forever (ux-review-0044 #8):
+                    // after a while, say so and offer to read the stores again.
+                    if slowLoad {
+                        Text("Steam's game list is taking a while.").font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        NewLookSheetButton(id: "lib-retry", title: L("Try again"), symbol: "arrow.clockwise") {
+                            slowLoad = false
+                            LogStore.shared.log("[new-look] library: loading again after a slow read")
+                            Self.load()
+                        }
+                        .frame(maxWidth: 320)
+                    }
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 40)
+                // A time limit on the read, not a wait for the screen: it restarts with each try.
+                .task(id: slowLoad) {
+                    guard !slowLoad else { return }
+                    try? await Task.sleep(for: .seconds(8))
+                    if !Task.isCancelled { slowLoad = true }
+                }
             } else if all.isEmpty {
                 // Apple's empty screen, with the next steps.
                 ContentUnavailableView {
@@ -1503,9 +1551,10 @@ struct NewLookSearchPage: View {
     let setting: (SettingsPages.Page) -> Void
     @FocusState private var field: Bool
     @ObservedObject private var library = LibraryModel.shared
+    @ObservedObject private var ready = NewLookGames.shared
     var body: some View {
         let query = text.trimmingCharacters(in: .whitespaces)
-        let games = query.isEmpty ? [] : LibraryReadyGame.all(search: query)
+        let games = query.isEmpty ? [] : ready.matching(query)
         let others = NewLookSearch.storeGames(query)
         let stores = NewLookSearch.stores(query)
         let pages = NewLookSearch.settings(query)
@@ -1686,10 +1735,11 @@ struct NewLookSettingsList: View {
 /// They only show how things are: the status pill beside the title is what turns JIT on.
 struct NewLookStatusTiles: View {
     @ObservedObject private var jit = LibraryJITState.shared
+    @ObservedObject private var games = NewLookGames.shared
     @State private var memory: Bool?
     @State private var free: Int64?
     var body: some View {
-        let ready = LibraryReadyGame.all(search: "").count
+        let ready = games.all.count
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
             tile(L("JIT"), jit.enabled ? L("On") : L("Off"), color: jit.enabled ? NewLookColor.green : NewLookColor.orange)
             tile(L("Memory+"), memory.map { $0 ? L("On") : L("Off") } ?? "–",
@@ -1831,6 +1881,72 @@ struct LibraryReadyGame: Identifiable {
                 if $0.entry.lastPlayed != $1.entry.lastPlayed { return ($0.entry.lastPlayed ?? .distantPast) > ($1.entry.lastPlayed ?? .distantPast) }
                 return $0.entry.title.localizedStandardCompare($1.entry.title) == .orderedAscending
             }
+    }
+}
+
+/// Every ready game (LibraryReadyGame.all), worked out once when what it is made of changes,
+/// not in every page's body on every redraw (ux-review-0044 #7): a download's progress, a
+/// keystroke in Search or a move of the highlight no longer rebuilds the list from five stores.
+/// The pages read `all` (Search filters it).
+@MainActor final class NewLookGames: ObservableObject {
+    static let shared = NewLookGames()
+    @Published private(set) var all: [LibraryReadyGame] = []
+    /// Steam's install records have been read once (SteamGamesModel.scanned).
+    @Published private(set) var steamScanned = false
+    private var bag = Set<AnyCancellable>()
+    private var queued = false
+
+    private init() {
+        // What the list is made of. A download's progress changes none of these (only a download
+        // starting or ending does), so progress never rebuilds the list.
+        var changes: [AnyPublisher<Void, Never>] = [
+            LibraryModel.shared.$entries.map { _ in () }.eraseToAnyPublisher(),
+            SteamGamesModel.shared.$games.map { $0.filter(\.installed).map(\.id) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            SteamGamesModel.shared.$scanned.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            SteamOwnedLibrary.shared.$downloads.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+        ]
+        changes.append(EpicLibrary.shared.$installed.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
+        changes.append(EpicLibrary.shared.$downloads.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
+        changes.append(GOGLibrary.shared.$installed.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
+        changes.append(GOGLibrary.shared.$downloads.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
+        changes.append(ItchLibrary.shared.$installed.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
+        changes.append(ItchLibrary.shared.$downloads.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
+        changes.append(EALibrary.shared.$installed.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
+        changes.append(EALibrary.shared.$downloads.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
+        // LibraryModel and SteamOwnedLibrary are not main-actor classes: hop to the main queue first.
+        Publishers.MergeMany(changes)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in MainActor.assumeIsolated { self?.queue() } }
+            .store(in: &bag)
+        rebuild()
+    }
+
+    /// @Published sends before the value is stored: the list is rebuilt on the main queue's next
+    /// turn, once, however many of its parts changed together (not a wait for the screen).
+    private func queue() {
+        guard !queued else { return }
+        queued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.queued = false
+            self.rebuild()
+        }
+    }
+
+    private func rebuild() {
+        let games = LibraryReadyGame.all(search: "")
+        if games.map(\.id) != all.map(\.id) || games.map(\.entry.lastPlayed) != all.map(\.entry.lastPlayed)
+            || games.map(\.entry.title) != all.map(\.entry.title) || games.map(\.entry.coverFile) != all.map(\.entry.coverFile) {
+            all = games
+        }
+        let scanned = SteamGamesModel.shared.scanned
+        if scanned != steamScanned { steamScanned = scanned }
+    }
+
+    /// The ready games whose name has `query` in it, in the list's order.
+    func matching(_ query: String) -> [LibraryReadyGame] {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty ? all : all.filter { $0.entry.title.localizedCaseInsensitiveContains(query) }
     }
 }
 

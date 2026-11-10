@@ -40640,6 +40640,46 @@
           }
         }
       }
+    },
+    "Steam's game list is taking a while.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Spieleliste von Steam braucht eine Weile."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La lista de juegos de Steam está tardando."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Steam 게임 목록을 불러오는 데 시간이 걸리고 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A lista de jogos do Steam está demorando."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Список игр Steam загружается дольше обычного."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Steam 游戏列表加载时间较长。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -237,9 +237,21 @@ for item in ['gd-resolution', 'gd-aspect', 'gd-metalfx', 'gd-framegen', 'gc-mode
     check(f'.padItem("{item}"' in library, f'game pages: {item} on the controller')
 check('if NewLook.enabled { path.append(page); return }' in library and 'else { path.removeLast() }   // slides back' in library,
       'game pages slide in and out again in the new look')
-check('let loading = all.isEmpty && MadeiraDock.enabled && !steamGames.scanned' in look and '.onAppear { Self.load() }' in look
+check('let loading = all.isEmpty && MadeiraDock.enabled && !ready.steamScanned' in look and '.onAppear { Self.load() }' in look
+      and 'SteamGamesModel.shared.$scanned.removeDuplicates()' in look and 'let scanned = SteamGamesModel.shared.scanned' in look
       and 'SteamGamesModel.shared.refresh()' in look and 'if !self.scanned { self.scanned = true }' in steamgames,
       'first open: Loading your games, never "Nothing installed yet" before the stores are read')
+# 0050: smoothness (ux-review-0044 #6, #7, #8).
+games_cls = look[look.index('@MainActor final class NewLookGames'):look.index('// MARK: - Starting screen')]
+check('.receive(on: DispatchQueue.main)' in games_cls and 'let games = LibraryReadyGame.all(search: "")' in games_cls
+      and look.count('LibraryReadyGame.all(') == 1 and 'ready.matching(query)' in look,
+      'the ready-game list is worked out once per change, not in each page body (review #7)')
+check('try? await Task.sleep(for: .seconds(8))' in look and 'id: "lib-retry"' in look
+      and '[new-look] library: loading again after a slow read' in look,
+      'Loading your games has a time limit and Try again (review #8)')
+check(look.count('guard let row = current(row, "') == 3 and 'Date().timeIntervalSince(last.at) < 0.6' in look
+      and 'is no longer in the list' in look and 'Remove popup closed' in look,
+      'Downloads buttons act on the row as it is now, once per press (review #6)')
 check('NewLook.coverWidth(coverWidth * Double(pinch ?? 1), wide: wide)' in look and '.onChanged { value in pinch = value.magnification }' in look
       and '[new-look] cover size' in look and 'Picker("Cover size", selection: Binding(get: { NewLook.coverStep(coverWidth) }' in pages,
       'cover size: a live pinch, or Settings › Appearance › Cover size')
@@ -283,7 +295,7 @@ words = ['New look', 'Library', 'Stores', 'Downloads', 'Settings', 'Search', 'St
          '%@ of %@ signed in', '%@ installed · %@ in your library', 'Sign in to see your games', 'Change icon', 'Reset icon',
          'Choose from Photos', 'Choose from Files', 'Remove %@ from Downloads?', 'Keep downloading', 'Pause', 'Resume', 'Try again',
          'Games, stores and settings', 'In your stores', 'Nothing downloading', 'Games you install from a store show up here.',
-         'Type a name', 'Getting games', 'Steam and Dock',
+         'Type a name', "Steam's game list is taking a while.", 'Getting games', 'Steam and Dock',
          'Cover size', 'Small', 'Medium', 'Large', 'Loading your games…', '%@ of %@', 'about %@ left',
          'Now', 'Needs attention', 'Free space', 'Games ready', 'Step %@ of %@', 'Check files', 'Download files',
          'Finish installing', 'In progress · %@%%', 'How the game starts.', 'Buttons on the screen while you play.']
