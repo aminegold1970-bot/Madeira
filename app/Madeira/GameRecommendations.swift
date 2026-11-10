@@ -1583,7 +1583,8 @@ extension GameRecommendations {
                    programs: ["neosphere.exe"], steamPrograms: [], list: glyphicaTypingSurvival),
         SteamTitle(appIDs: [3483510], folders: ["the adventures of elliot the millennium tales"],
                    programs: ["elliot-win64-shipping.exe"], steamPrograms: [], list: theAdventuresOfElliot),
-
+        SteamTitle(appIDs: [], folders: [],
+                   programs: ["innerspace.exe"], steamPrograms: [], list: innerSpace),
     ]
 
     /// Microsoft Flight Simulator 2024 (Steam App ID 2537590). Ported on 2026-10-26 from thebcd69's (BCD) tested list
@@ -2543,6 +2544,33 @@ extension GameRecommendations {
         pool-split = 1
         pool-low = 1
         pool-low-margin = 32
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """)
+
+    /// InnerSpace (Epic Games Store, by its program InnerSpace.exe). A Discord report (Wave 13, iPhone 18,2): it stops
+    /// after 5 s with exit code 0x80000003. The log's last lines are a Qt WebEngine (Chromium) thread named
+    /// Chrome_InProcGpuThread asking for a WGL pbuffer ("pbuffers are not supported", opengl_ios.c), then an int3 in
+    /// Qt5WebEngineCore.dll; memory is not the cause (79 of 896 MB of the JIT pool used). Qt WebEngine reads extra
+    /// Chromium switches from QTWEBENGINE_CHROMIUM_FLAGS (a name Wine's env_ios.c passes on; QT_* names it drops), so
+    /// this list turns Chromium's GPU path off and lets it draw in software. NOT device-tested: the other lines are
+    /// the ones the reporter already ran with. To switch the new line off, delete it from the game's settings.
+    static let innerSpace = GameRecommendation(
+        id: "innerspace", title: "InnerSpace", version: 1,
+        config: """
+        # Madeira's recommended settings for InnerSpace.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_LOCK_ORPHAN = stamped
+        env.MADEIRA_SC_PA_POOLS = 2
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        pool-low = 1
+        pool-page-fit = 1
+        pool-split = 1
+        env.QTWEBENGINE_CHROMIUM_FLAGS = --disable-gpu
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2
