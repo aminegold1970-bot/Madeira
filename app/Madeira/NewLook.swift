@@ -987,6 +987,44 @@ struct NewLookStoresPage: View {
     }
 }
 
+/// A store page's "Installed" title (0057). The store pages list the games to install first, because the
+/// Library tab already has the installed ones; those sit under this title, folded until it is pressed.
+/// `open` nil: nothing else is on the page, so the games just show and the title is plain text.
+/// Looks like the stores' own "Not installed" title.
+struct NewLookInstalledHeader: View {
+    let id: String
+    let count: Int
+    let open: Binding<Bool>?
+    var body: some View {
+        if let open {
+            Button { toggle(open) } label: {
+                HStack {
+                    words
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).foregroundStyle(.secondary)
+                }.contentShape(Rectangle()).frame(minHeight: 44)
+            }.buttonStyle(.plain)
+                .accessibilityValue(open.wrappedValue ? "Shown" : "Hidden")
+                .padItem(id, cornerRadius: 16) { toggle(open) }
+        } else {
+            HStack { words; Spacer() }.frame(minHeight: 44).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+        }
+    }
+    private var words: some View {
+        Group {
+            Text("Installed").font(.headline)
+            Text("\(count)").font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+    /// At once, like Not installed (Cameron, Nov 7).
+    private func toggle(_ open: Binding<Bool>) {
+        var instant = Transaction(); instant.disablesAnimations = true
+        withTransaction(instant) { open.wrappedValue.toggle() }
+        LogStore.shared.log("[new-look] store page: Installed \(open.wrappedValue ? "shown" : "hidden") (\(id))")
+    }
+}
+
 /// A store's page: its icon (the pencil changes it), then the store's own section: sign-in,
 /// what is installed or downloading, and Not installed, each opening the store's own sheet.
 struct NewLookStorePage: View {

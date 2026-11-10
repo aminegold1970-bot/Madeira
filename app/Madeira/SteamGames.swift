@@ -471,6 +471,8 @@ struct SteamGamesSection: View {
     // Collapsed state of the installed games (the Steam title) and of Not installed.
     @AppStorage("madeiraLibraryHideInstalled") private var hideInstalled = false
     @AppStorage("madeiraSteamShowUninstalled") private var showUninstalled = true
+    /// (new-look) The store's page lists games to install first; the installed ones fold away under them (closed at first).
+    @AppStorage("madeiraNewLookSteamShowInstalled") private var showInstalled = false
     @State private var selected: SteamGameSelection?
     @State private var showSignIn = false
     @State private var showWorkshop = false
@@ -543,6 +545,10 @@ struct SteamGamesSection: View {
         let items = SteamGamesRules.items(installed: model.games, owned: owned, search: search)
         let groups = SteamGamesRules.groups(items, downloading: Set(steam.downloads.keys))
         let installed = SteamGamesRules.sorted(groups.installed, by: sort, recorded: recorded)
+        // (new-look) Games to install come first (the Library tab already has the installed ones): what is
+        // downloading stays on top, the installed games go under Not installed in a group that starts closed.
+        let fold = NewLook.enabled && part == .all
+        let top = fold ? groups.downloading : groups.downloading + installed
         let collapsible = Self.collapsible
         Group {
             if Self.shown {
@@ -581,11 +587,11 @@ struct SteamGamesSection: View {
                     }
                     if hideInstalled && collapsible {
                         EmptyView()
-                    } else if !groups.downloading.isEmpty || !installed.isEmpty {
-                        LibraryCells(items: groups.downloading + installed, layout: layout, width: width) { item, list, dense in
+                    } else if !top.isEmpty {
+                        LibraryCells(items: top, layout: layout, width: width) { item, list, dense in
                             cell(item, list: list, dense: dense)
                         }
-                    } else if signedIn && !steam.refreshing && groups.notInstalled.isEmpty && search.isEmpty {
+                    } else if signedIn && !steam.refreshing && groups.notInstalled.isEmpty && installed.isEmpty && search.isEmpty {
                         Text(steam.libraryUpdated == nil ? "Pull down to load your Steam library."
                              : "No Windows games were found in this Steam library.").foregroundStyle(.secondary)
                     }
@@ -603,9 +609,19 @@ struct SteamGamesSection: View {
                             }.contentShape(Rectangle()).frame(minHeight: 44)
                         }.buttonStyle(.plain)
                             .accessibilityValue(showUninstalled ? "Shown" : "Hidden")
-                            .padItem("steam-not-installed", cornerRadius: 12) { showUninstalled.toggle() }
+                            .padItem("steam-not-installed", cornerRadius: NewLook.enabled ? 16 : 12) { showUninstalled.toggle() }
                         if showUninstalled {
                             LibraryCells(items: groups.notInstalled, layout: layout, width: width) { item, list, dense in
+                                cell(item, list: list, dense: dense)
+                            }
+                        }
+                    }
+                    if fold && !installed.isEmpty {
+                        // Nothing to install or download: the installed games just show, with a plain title.
+                        let only = top.isEmpty && !(signedIn && !groups.notInstalled.isEmpty)
+                        NewLookInstalledHeader(id: "steam-installed", count: installed.count, open: only ? nil : $showInstalled)
+                        if only || showInstalled {
+                            LibraryCells(items: installed, layout: layout, width: width) { item, list, dense in
                                 cell(item, list: list, dense: dense)
                             }
                         }

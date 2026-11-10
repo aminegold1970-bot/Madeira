@@ -347,6 +347,26 @@ check('Text(number).font(.title2.bold()).monospacedDigit()' in speed_view and '.
       and '.accessibilityElement(children: .ignore)' in speed_view and 'padItem' not in speed_view and 'Button' not in speed_view,
       'Downloads: the speed is larger text, read out as one item, never a button or a highlight stop')
 
+# 0057: store pages list the games to install first; the installed ones fold away under them.
+steam_src = (app / 'SteamGames.swift').read_text(encoding='utf-8')
+check('let fold = NewLook.enabled && part == .all' in steam_src
+      and 'let top = fold ? groups.downloading : groups.downloading + installed' in steam_src
+      and steam_src.index('Text("Not installed").font(.headline)') < steam_src.index('NewLookInstalledHeader(id: "steam-installed"')
+      and '@AppStorage("madeiraNewLookSteamShowInstalled") private var showInstalled = false' in steam_src,
+      'Steam store page: downloading, then Not installed, then Installed (closed at first); the old look is unchanged')
+for name, var, key in [('EpicGames', 'epic', 'Epic'), ('GOGGames', 'gog', 'GOG'), ('ItchGames', 'itch', 'Itch'), ('EAGames', 'ea', 'EA')]:
+    src = (app / (name + '.swift')).read_text(encoding='utf-8')
+    check(f'let top = NewLook.enabled ? mine.filter {{ {var}.downloads[$0.id] != nil }} : mine' in src
+          and f'let folded = NewLook.enabled ? mine.filter {{ {var}.downloads[$0.id] == nil }} : []' in src
+          and src.index('Text("Not installed").font(.headline)') < src.index(f'NewLookInstalledHeader(id: "{var}-installed"')
+          and f'@AppStorage("madeiraNewLook{key}ShowInstalled") private var showInstalled = false' in src
+          and 'others.isEmpty && folded.isEmpty && search.isEmpty' in src,
+          f'{name}: games to install first, installed folded (closed at first); the old look is unchanged')
+fold_view = look.split('struct NewLookInstalledHeader: View {')[1].split('\n}\n')[0]
+check('.padItem(id, cornerRadius: 16) { toggle(open) }' in fold_view and 'if let open {' in fold_view
+      and '.accessibilityAddTraits(.isHeader)' in fold_view and '[new-look] store page: Installed' in fold_view,
+      'Installed title: a button with the highlight when it folds, plain text when it is the only group')
+
 # 8. Markers.
 check('[pad-highlight] on' in pad and '[pad-highlight] layer \\(name) opened' in pad, 'log lines (markers)')
 check('[new-look] downloads: remove' in look and '[new-look] store icon: ' in look, 'log lines for Remove and a store icon (markers)')
