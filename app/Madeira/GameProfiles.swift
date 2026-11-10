@@ -156,4 +156,19 @@ enum DebugLogging {
     static func lineCount(_ text: String) -> Int {
         text.split(whereSeparator: \.isNewline).filter { pair(String($0)) != nil }.count
     }
+
+    /// The Copy debug info text: game, build, level and the game's own config.
+    static func debugInfo(title: String, windowsPath: String) -> String {
+        let text = GameProfile(windowsPath: windowsPath).text
+        let info = Bundle.main.infoDictionary ?? [:]
+        let number = info["CFBundleVersion"] as? String ?? "?"
+        return """
+        Game: \(title)
+        Build: \(BuildStamp.text) (build \(number), \(Bundle.main.bundleIdentifier ?? "?"))
+        Debug logging: \(level(of: text).title)
+        Game config: \(configHash(text)) (\(lineCount(text)) lines)
+        --- This game's config ---
+        \(text.isEmpty ? "(empty)" : text)
+        """
+    }
 }

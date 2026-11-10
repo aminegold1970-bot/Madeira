@@ -4318,6 +4318,8 @@ struct LibraryDetail: View {
     @State private var confirmReset = false
     /// (compat-report) "Copied" on the button for 2 s after a tap.
     @State private var compatCopied = false
+    /// (debug-logging) "Copied" on Copy debug info for 2 s after a tap (test bundle only).
+    @State private var debugCopied = false
     /// (get-help) The Get Help sheet (GetHelpView.swift).
     @State private var getHelp = false
     @State private var leaving = false
@@ -5086,8 +5088,17 @@ struct LibraryDetail: View {
                         .pickerStyle(.segmented).labelsHidden()
                     Text(verbatim: debugLevel.wrappedValue.summary).font(.caption).foregroundStyle(.secondary)
                 }
+                Button {
+                    UIPasteboard.general.string = DebugLogging.debugInfo(title: entry.title, windowsPath: entry.windowsPath)
+                    LogStore.shared.log("[debug-log] debug info copied for \(entry.title)")
+                    debugCopied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { debugCopied = false }
+                } label: {
+                    Label { Text(verbatim: debugCopied ? "Copied" : "Copy debug info") }
+                        icon: { Image(systemName: debugCopied ? "checkmark" : "doc.on.clipboard") }
+                }
             } footer: {
-                Text(verbatim: "Test build only. A level adds plain env lines to This game's config (never madeira.cfg); changing it or choosing Off removes exactly those lines. Applies at the next start.")
+                Text(verbatim: "Test build only. A level adds plain env lines to This game's config (never madeira.cfg); changing it or choosing Off removes exactly those lines. Applies at the next start. Copy debug info copies the game, build, level and this game's config.")
             }
         }
         // (get-help) While lines Get Help added are in this game's config (GetHelpView.swift).
