@@ -205,6 +205,19 @@ check('NewLookLinkRow(id: "set-" + page.key, title: L(page.title), action: { ope
       '                                NewLookBadge(symbol: page.symbol, color: page.color)' in look
       and '.padItem(id, cornerRadius: 12, inset: -6, press: action)' in look,
       "Settings rows: the page's coloured icon, a chevron, and the highlight")
+save_entry = library[library.index('    func save(_ entry: LibraryEntry, metadata: Bool = false) {'):library.index('    func remove(_ id: UUID) {')]
+check('if let stored = next[i].lastPlayed, stored > (entry.lastPlayed ?? .distantPast) {' in save_entry
+      and 'entry.lastPlayed = stored' in save_entry
+      and save_entry.index('entry.lastPlayed = stored') < save_entry.index('next[i] = entry'),
+      'saving an older copy of a game never takes its last-played time back (the Library is last played first)')
+open_game = library[library.index('    private func lookOpenGame(_ entry: LibraryEntry) {'):]
+open_game = open_game[:open_game.index('\n    }\n')]
+check('if var stored = model.entries.first(where: { $0.id == entry.id }) {' in open_game
+      and 'stored.relativePath = entry.relativePath' in open_game
+      and open_game.index('entry = stored') < open_game.index('lookGames[entry.id] = entry'),
+      "a game's page opens with the stored entry, not a list's older copy (its settings are not saved back stale)")
+check('[library] played: \\(entry.title) stamped; stored=' in library and '[new-look] library order: first=' in look,
+      'log lines: a start stamps the last-played time, and which game the Library puts first')
 link_row = look[look.index('struct NewLookLinkRow'):look.index('extension NewLookLinkRow')]
 check('Text(title).foregroundStyle(Color.primary)' in link_row and 'foregroundStyle(Color.secondary)' in link_row
       and 'foregroundStyle(.primary)' not in link_row and 'foregroundStyle(.secondary)' not in link_row

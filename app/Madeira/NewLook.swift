@@ -1971,6 +1971,10 @@ struct LibraryReadyGame: Identifiable {
         if games.map(\.id) != all.map(\.id) || games.map(\.entry.lastPlayed) != all.map(\.entry.lastPlayed)
             || games.map(\.entry.title) != all.map(\.entry.title) || games.map(\.entry.coverFile) != all.map(\.entry.coverFile) {
             all = games
+            // In the log: which game the Library puts first, and when it was played.
+            if let first = games.first {
+                LogStore.shared.log("[new-look] library order: first=\(first.entry.title) played=\(first.entry.lastPlayed?.ISO8601Format() ?? "never") games=\(games.count)")
+            }
         }
         let scanned = SteamGamesModel.shared.scanned
         if scanned != steamScanned { steamScanned = scanned }

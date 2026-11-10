@@ -1282,6 +1282,12 @@ final class LibraryModel: ObservableObject {
             next.firstIndex(where: { entry.itchGameID != nil && $0.itchGameID == entry.itchGameID }) ??
             next.firstIndex(where: { entry.epicAppName != nil && $0.epicAppName == entry.epicAppName }) ??
             next.firstIndex(where: { entry.eaOfferID != nil && $0.eaOfferID == entry.eaOfferID }) {
+            // A copy of the game taken before it was last started (a game page left open, a
+            // list's snapshot) must not take the time it was played back: the newer time stays.
+            if let stored = next[i].lastPlayed, stored > (entry.lastPlayed ?? .distantPast) {
+                LogStore.shared.log("[library] \(entry.title): an older copy was saved; its last-played time stays \(stored.ISO8601Format())")
+                entry.lastPlayed = stored
+            }
             // A details sheet may predate an asynchronous metadata refresh.
             if (next[i].metadataChecked ?? .distantPast) > (entry.metadataChecked ?? .distantPast) {
                 entry.folderBytes = next[i].folderBytes; entry.graphicsAPI = next[i].graphicsAPI
@@ -1896,6 +1902,13 @@ final class LibraryModel: ObservableObject {
         ProMotionIntent.apply(mode: entry.effectiveFPSMode)
         ThermalPacing.shared.begin()
         if remember { var played = entry; played.lastPlayed = Date(); save(played) }
+        // In the log, so a Library that shows another game first can be traced (Cameron, Nov 10).
+        if remember {
+            let stored = entries.first { $0.id == entry.id || (entry.steamAppID != nil && $0.steamAppID == entry.steamAppID) }?.lastPlayed
+            LogStore.shared.log("[library] played: \(entry.title) stamped; stored=\(stored?.ISO8601Format() ?? "none")")
+        } else {
+            LogStore.shared.log("[library] played: \(entry.title) is a session without a library entry; no last-played time")
+        }
         launchDismissLogged = false
         DockStartScreen.shared.begin(dock, at: launchStarted)
         sawProcess = false
@@ -6009,6 +6022,15 @@ extension LibraryView {
     /// Back, the edge swipe and B take it off; the tab bar stays. Opened by X on a cover it comes
     /// without the slide, so Play is in place when the game starts (LibraryDetail.autoPlayIfAsked).
     private func lookOpenGame(_ entry: LibraryEntry) {
+        // The stored entry, not the copy a list holds: the Library's list is rebuilt only when
+        // its order or covers change (NewLookGames), so its copies can hold settings from before
+        // the last change, and the page would show them and save them back.
+        // The folder is the list's: a store's game follows where the store now has it.
+        var entry = entry
+        if var stored = model.entries.first(where: { $0.id == entry.id }) {
+            stored.relativePath = entry.relativePath
+            entry = stored
+        }
         lookGames[entry.id] = entry
         let tab = lookTab
         let path = lookPath(tab)
