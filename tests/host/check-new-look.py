@@ -305,7 +305,8 @@ words = ['New look', 'Library', 'Stores', 'Downloads', 'Settings', 'Search', 'St
          'Type a name', "Steam's game list is taking a while.", 'Getting games', 'Steam and Dock',
          'Cover size', 'Small', 'Medium', 'Large', 'Loading your games…', '%@ of %@', 'about %@ left',
          'Now', 'Needs attention', 'Free space', 'Games ready', 'Step %@ of %@', 'Check files', 'Download files',
-         'Finish installing', 'In progress · %@%%', 'How the game starts.', 'Buttons on the screen while you play.']
+         'Finish installing', 'In progress · %@%%', 'How the game starts.', 'Buttons on the screen while you play.',
+         'Download speed %@ %@', 'MB/s', 'KB/s']
 missing = [w for w in words if not all(catalog.get(w, {}).get('localizations', {}).get(l, {}).get('stringUnit', {}).get('value') for l in langs)]
 check(not missing, 'the new look\'s words are translated' + (f' (missing: {missing})' if missing else ''))
 
@@ -330,6 +331,21 @@ check('NewLookStoreGameArt(game: game).frame(width: 46, height: 69)' in look
       and 'LibraryCachedArtwork(source: LibraryCoverCache.Source.steam(appID), glyph: nil)' in look
       and 'LibraryCoverCache.Source.store(game.store.rawValue, game.key, game.cover)' in look,
       'Search: a not-installed store game shows its own cover, not the store icon')
+
+# 0056: the Now card shows the download speed at the bottom right, in larger text.
+now_card = look.split('private func nowCard(')[1].split('private func list(')[0]
+rows_list = look.split('private func list(')[1].split('private func buttons(')[0]
+speed_fn = look.split('func speed(_ row: Row)')[1].split('// MARK: Actions')[0]
+check('buttons(row, speed: true)' in now_card and 'speed: true' not in rows_list
+      and 'if speed, let now = downloads.speed(row) { NewLookDownloadSpeed(number: now.number, unit: now.unit) }' in look,
+      'Downloads: the speed is on the Now card only, at the right end of the Pause and Remove row')
+check('guard row.active, !row.failed, !isPaused(row), let rate = rates[row.id], rate > 1024 else { return nil }' in speed_fn
+      and 'L("MB/s")' in speed_fn and 'L("KB/s")' in speed_fn,
+      'Downloads: no speed while paused, failed or before it is known; MB/s, KB/s under 1 MB/s')
+speed_view = look.split('struct NewLookDownloadSpeed: View {')[1].split('\n}\n')[0]
+check('Text(number).font(.title2.bold()).monospacedDigit()' in speed_view and '.lineLimit(1).minimumScaleFactor(0.6)' in speed_view
+      and '.accessibilityElement(children: .ignore)' in speed_view and 'padItem' not in speed_view and 'Button' not in speed_view,
+      'Downloads: the speed is larger text, read out as one item, never a button or a highlight stop')
 
 # 8. Markers.
 check('[pad-highlight] on' in pad and '[pad-highlight] layer \\(name) opened' in pad, 'log lines (markers)')

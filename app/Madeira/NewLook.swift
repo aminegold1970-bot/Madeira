@@ -470,6 +470,16 @@ struct NewLookHints: View {
         return text
     }
 
+    /// The running download's speed for the Now card: ("12.4", "MB/s"), or ("640", "KB/s") under 1 MB/s.
+    /// Nothing while it is paused, failed, not downloading or before the speed is known.
+    func speed(_ row: Row) -> (number: String, unit: String)? {
+        guard row.active, !row.failed, !isPaused(row), let rate = rates[row.id], rate > 1024 else { return nil }
+        if rate >= 1_000_000 {
+            return ((rate / 1_000_000).formatted(.number.precision(.fractionLength(1))), L("MB/s"))
+        }
+        return (String(Int((rate / 1000).rounded())), L("KB/s"))
+    }
+
     // MARK: Actions (the same calls as each store's own game sheet)
 
     /// The last button press on a row, so a quick second tap or A press does not undo the first.
@@ -597,7 +607,7 @@ struct NewLookDownloadsPage: View {
             }
             .accessibilityElement(children: .combine)
             VStack(spacing: 8) { ForEach(steps) { NewLookStepTile(step: $0) } }
-            buttons(row)
+            buttons(row, speed: true)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -632,19 +642,24 @@ struct NewLookDownloadsPage: View {
         }
     }
 
-    private func buttons(_ row: NewLookDownloads.Row) -> some View {
+    /// Pause or Resume, and Remove. On the Now card (`speed`) the download speed sits at the right end.
+    private func buttons(_ row: NewLookDownloads.Row, speed: Bool = false) -> some View {
         HStack(spacing: 12) {
-            if row.failed {
-                NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Try again"), symbol: "arrow.clockwise", filled: true) { downloads.resume(row) }
-            } else if downloads.isPaused(row) {
-                NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Resume"), symbol: "arrow.down.circle.fill", filled: true) { downloads.resume(row) }
-            } else {
-                NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Pause"), symbol: "pause.fill") { downloads.pause(row) }
+            Group {
+                if row.failed {
+                    NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Try again"), symbol: "arrow.clockwise", filled: true) { downloads.resume(row) }
+                } else if downloads.isPaused(row) {
+                    NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Resume"), symbol: "arrow.down.circle.fill", filled: true) { downloads.resume(row) }
+                } else {
+                    NewLookSmallButton(id: "dl-go-\(row.id)", title: L("Pause"), symbol: "pause.fill") { downloads.pause(row) }
+                }
+                NewLookSmallButton(id: "dl-remove-\(row.id)", title: L("Remove"), symbol: nil) {
+                    withAnimation(.easeOut(duration: 0.15)) { downloads.confirm = row }
+                }
             }
-            NewLookSmallButton(id: "dl-remove-\(row.id)", title: L("Remove"), symbol: nil) {
-                withAnimation(.easeOut(duration: 0.15)) { downloads.confirm = row }
-            }
+            .layoutPriority(1)
             Spacer(minLength: 0)
+            if speed, let now = downloads.speed(row) { NewLookDownloadSpeed(number: now.number, unit: now.unit) }
         }
     }
 
@@ -687,6 +702,21 @@ struct NewLookSmallButton: View {
         }
         .buttonStyle(.plain)
         .padItem(id, capsule: true, press: action)
+    }
+}
+
+/// The Now card's download speed: a larger number with its unit, read out as one item. Not a button.
+struct NewLookDownloadSpeed: View {
+    let number: String
+    let unit: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(number).font(.title2.bold()).monospacedDigit()
+            Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .lineLimit(1).minimumScaleFactor(0.6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(String(format: L("Download speed %@ %@"), number, unit)))
     }
 }
 
