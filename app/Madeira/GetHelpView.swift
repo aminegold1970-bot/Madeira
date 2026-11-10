@@ -541,21 +541,6 @@ struct GetHelpStartScreen: ViewModifier {
     }
 }
 
-/// Game details: the Get Help row. LibraryDetail presents the sheet (getHelpSheet).
-struct GetHelpRow: View {
-    var open: () -> Void
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 8) {
-                Label { Text("Get Help").foregroundStyle(.primary) } icon: { Image(systemName: "lifepreserver").foregroundStyle(Color.accentColor) }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
-        }
-    }
-}
-
 extension View {
     /// The Get Help sheet for one game (Game details); `closed` runs when it goes away.
     func getHelpSheet(_ open: Binding<Bool>, entry: LibraryEntry, closed: @escaping () -> Void) -> some View {

@@ -9,25 +9,21 @@ import GameController
 import PhotosUI
 import UniformTypeIdentifiers
 
-// The new look (Settings › Appearance › New look, on by default): Apple's structure (a tab
-// bar, large titles, grouped rows) with the Madeira island behind it, and one controller
-// highlight on every screen (PadHighlight.swift).
+// Madeira's own screens: Apple's structure (a tab bar, large titles, grouped rows) with the
+// Madeira island behind it, and one controller highlight on every screen (PadHighlight.swift).
 //
 // Tabs: Library (every installed game, last played first), Stores, Downloads (a % badge
 // while something downloads), Settings, and Search. On an iPhone held upright the tab bar
 // floats at the bottom; sideways and on iPad it sits at the top.
-// Off (the switch, or env.MADEIRA_NEW_LOOK = 0): the library as it was before.
 
 enum NewLook {
-    static let key = "madeiraNewLook"
-    /// madeira.cfg env.MADEIRA_NEW_LOOK = 0 keeps the old look whatever the switch says.
-    static var allowed: Bool { MadeiraConfig.flag("MADEIRA_NEW_LOOK") }
-    static var enabled: Bool { allowed && (UserDefaults.standard.object(forKey: key) as? Bool ?? true) }
     /// A game whose page opens to start it at once (X on a cover): LibraryDetail reads and clears it.
     @MainActor static var autoPlay: UUID?
     /// The Library's cover width in points on a phone (a pinch sets any width between; Settings
     /// › Appearance › Cover size picks Small, Medium or Large). Wide screens use it × 1.27.
     static let coverWidthKey = "madeiraNewLookCoverWidth"
+    /// Settings › Appearance › Zoom haptics: a click as a pinch on the covers crosses a size.
+    static let zoomHapticsKey = "madeiraLibraryZoomHaptics"
     /// The shape scale (tests/host/audit-new-look-shapes.py): small badges 10, covers 16, cards 22;
     /// buttons, pills, chips and bars are capsules.
     static let badgeRadius: CGFloat = 8
@@ -1298,7 +1294,7 @@ struct NewLookLibraryPage: View {
     @AppStorage("madeiraNewLookStore") private var store = ""
     /// Cover width (a pinch on the covers, or Settings › Appearance › Cover size).
     @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
-    @AppStorage(GridZoomHapticPlayer.key) private var zoomHaptics = true
+    @AppStorage(NewLook.zoomHapticsKey) private var zoomHaptics = true
     /// The pinch in progress: the grid follows the fingers live.
     @State private var pinch: CGFloat?
     /// When a pinch ended: lifting the fingers must not open the cover under them.
@@ -1849,13 +1845,12 @@ struct NewLookSettingsList: View {
     let enableJIT: () -> Void
     let open: (SettingsPages.Page) -> Void
     @ObservedObject private var jitState = LibraryJITState.shared
-    @ObservedObject private var liquidMetal = LiquidMetalSetting.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             NewLookTitle(title: L("Settings")) { NewLookStatusPill(enableJIT: enableJIT) }
             // How things stand, in four tiles (the mock-up's Settings; Cameron, Nov 9: follow the mock-up).
             NewLookStatusTiles()
-            ForEach(Array(SettingsPages.newLookGroups.enumerated()), id: \.offset) { _, group in
+            ForEach(Array(SettingsPages.groups.enumerated()), id: \.offset) { _, group in
                 let pages = group.1.filter(\.shown)
                 if !pages.isEmpty {
                     NewLookSection(title: group.0.map { L($0) }) {
@@ -1890,7 +1885,6 @@ struct NewLookSettingsList: View {
     private func summary(_ page: SettingsPages.Page) -> String? {
         switch page {
         case .jit: return jitState.enabled ? L("On") : L("Off")
-        case .appearance: return NewLook.enabled ? L("New look") : (liquidMetal.on ? L("Liquid metal") : L("Liquid Glass"))
         default: return nil
         }
     }
@@ -1932,18 +1926,14 @@ struct NewLookStatusTiles: View {
     }
 }
 
-/// A Settings page in the new look: the island behind it, and B goes back.
+/// A Settings page: the island behind it, and B goes back.
 struct NewLookSettingsChrome: ViewModifier {
     @Environment(\.dismiss) private var dismiss
-    @ViewBuilder func body(content: Content) -> some View {
-        if NewLook.enabled {
-            content
-                .scrollContentBackground(.hidden)
-                .background { NewLookBackground().ignoresSafeArea() }
-                .padLayer("settings-page", back: { dismiss() }, page: true)
-        } else {
-            content
-        }
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(.hidden)
+            .background { NewLookBackground().ignoresSafeArea() }
+            .padLayer("settings-page", back: { dismiss() }, page: true)
     }
 }
 
