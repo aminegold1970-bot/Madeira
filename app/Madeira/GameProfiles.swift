@@ -157,6 +157,15 @@ enum DebugLogging {
         text.split(whereSeparator: \.isNewline).filter { pair(String($0)) != nil }.count
     }
 
+    /// The stamp for a run's log: nil unless this is the test bundle and Debug logging is not Off.
+    static func stamp(windowsPath: String) -> String? {
+        guard available else { return nil }
+        let text = GameProfile(windowsPath: windowsPath).text
+        let level = level(of: text)
+        guard level != .off else { return nil }
+        return "Debug logging \(level.title) · game config \(configHash(text)) (\(lineCount(text)) lines)"
+    }
+
     /// The Copy debug info text: game, build, level and the game's own config.
     static func debugInfo(title: String, windowsPath: String) -> String {
         let text = GameProfile(windowsPath: windowsPath).text

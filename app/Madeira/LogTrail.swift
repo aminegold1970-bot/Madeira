@@ -685,6 +685,8 @@ enum LogRuns {
         var title: String
         var store: String
         var config: String
+        /// (debug-logging) "Debug logging Medium · game config 3fa81c2e (14 lines)", test bundle with a level only.
+        var debug: String?
         var started: Date
         var began = false
         var lastStep: String?
@@ -716,9 +718,11 @@ enum LogRuns {
         }
         count += 1
         let number = count
-        runs.append(Run(number: number, title: title, store: store, config: config, started: Date()))
+        let debug = DebugLogging.stamp(windowsPath: windowsPath)
+        runs.append(Run(number: number, title: title, store: store, config: config, debug: debug, started: Date()))
         lock.unlock()
         LogStore.shared.log("[run-start] #\(number) \(title)")
+        if let debug { LogStore.shared.log("[debug-log] #\(number) \(debug)") }
         writeHeader()
     }
 
@@ -786,6 +790,7 @@ enum LogRuns {
             }
             lines.append(LogTrail.clip(line, 400))
             lines.append("     its config: " + LogTrail.clip(run.config, 400))
+            if let debug = run.debug { lines.append("     " + LogTrail.clip(debug, 200)) }
         }
         let end = [lastLine, "(The full log follows.)"]
         func joined(_ body: [String]) -> String { (top + body + end).joined(separator: "\n") + "\n" }
