@@ -1549,6 +1549,8 @@ extension GameRecommendations {
                    programs: [], steamPrograms: ["subnautica2-win64-shipping.exe"], list: subnautica2),
         SteamTitle(appIDs: [962130], folders: ["grounded"],
                    programs: [], steamPrograms: ["maine-win64-shipping.exe"], list: grounded),
+        SteamTitle(appIDs: [526870], folders: ["satisfactory"],
+                   programs: [], steamPrograms: [], list: satisfactorySteam),
         SteamTitle(appIDs: [2668510], folders: ["red dead redemption"],
                    programs: [], steamPrograms: ["playrdr.exe"], list: rdr1Steam),
         SteamTitle(appIDs: [3764200], folders: ["resident evil requiem biohazard requiem"],
@@ -2265,6 +2267,38 @@ extension GameRecommendations {
         env.MADEIRA_JIT_DUMP = 0
         """,
         nvidia: true)
+
+    /// Satisfactory from Steam (App ID 526870, Unreal Engine 5, Direct3D 12). The owner's device-tested list for the
+    /// Epic copy (Wave 5, 2026-11-06: past the logo and in game, ~29 FPS on Low): the split JIT pool and uncopied
+    /// images make room for its ~300 module DLLs (the pool ran out without them), the ec-hook reporter is off, and
+    /// rp-carry/rp-discard skip the render-pass loads and stores it never uses. It was tested without the community
+    /// build's defaults, so none are added. A device with less than 10 GB of RAM also gets `satisfactorySmallRAMLines`:
+    /// a Test 8 report (Get Help, 2026-11-10, a 6 GB iPad, iOS's limit 4096 MB) reached the game window, then the
+    /// footprint climbed to 4053 MB and iOS ended Madeira. NOT device-tested from Steam or on a small device.
+    static let satisfactorySteam = GameRecommendation(
+        id: "satisfactory-steam", title: "Satisfactory (Steam)", version: 1,
+        config: """
+        # Madeira's recommended settings for Satisfactory (Steam).
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        pool-split = 1
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        rp-carry = 1
+        rp-discard = 1
+        """,
+        smallRAMConfig: satisfactorySmallRAMLines)
+
+    /// Satisfactory on a device with less than 10 GB of RAM: the swap file (broad coverage, down to Unreal's 64 KB
+    /// reservations) takes the game's data and its pure-x64 images out of the memory iOS counts, and the game is
+    /// told it has 768 MB of video memory (the automatic budget was 1024 MB on the 6 GB iPad and trimmed itself
+    /// to 768 MB before the end), so Unreal's texture pool starts smaller. The lines Grounded's tested list uses.
+    static let satisfactorySmallRAMLines = """
+        swap-mb = 8192
+        swap-mode = 2
+        swap-images = 1
+        vram-mb = 768
+        env.MADEIRA_SWAP_MIN_KB = 64
+        """
 
     /// Red Dead Redemption (Steam) (Steam App ID 2668510). Ported on 2026-10-26 from thebcd69's (BCD) tested list for
     /// it (its version 1); not device-tested here.
