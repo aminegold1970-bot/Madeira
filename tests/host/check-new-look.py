@@ -215,7 +215,7 @@ check('if let back = top.back { back() } else if layers.count == 1 { rootBack?()
       'B on Search goes back to the tab it came from')
 check('.background(Color.clear.contentShape(Rectangle()).onTapGesture { field = false })' in look
       and '.scrollDismissesKeyboard(.immediately)' in look, 'Search: a tap or a drag puts the keyboard away')
-check('.searchable(text: $lookSearch' in library and 'content.searchFocused(field)' in look and '"search-field"' in look,
+check('.searchable(text: $lookSearch, placement: .navigationBarDrawer(displayMode: .always)' in library and 'content.searchFocused(field)' in look and '"search-field"' in look,
       "Search: Apple's own field; the controller puts the keyboard up from a button")
 check('ContentUnavailableView.search(text: query)' in look and look.count('ContentUnavailableView {') == 2,
       "Apple's empty screens: no results, nothing downloading, nothing installed")

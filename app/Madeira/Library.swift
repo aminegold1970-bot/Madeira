@@ -7910,7 +7910,8 @@ extension LibraryView {
                 }
             case .search:
                 // A result opens inside the Search tab (as in the App Store), and Back or a swipe
-                // returns to the results. The field is Apple's own (.searchable).
+                // returns to the results. The field is Apple's own (.searchable), always shown
+                // under the title (Cameron, Test 6: it hid until you pulled the page down).
                 NavigationStack(path: $searchPath) {
                     NewLookScrollPage(top: lookTop[.search, default: 0]) { _ in
                         NewLookSearchPage(text: $lookSearch, open: { selected = $0 },
@@ -7919,7 +7920,7 @@ extension LibraryView {
                                           setting: { searchPath.append(NewLookRoute.settings($0)) })
                     }
                     .modifier(NewLookTabRoot(title: item.title))
-                    .searchable(text: $lookSearch, prompt: Text(L("Games, stores and settings")))
+                    .searchable(text: $lookSearch, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(L("Games, stores and settings")))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
