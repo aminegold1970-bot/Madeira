@@ -1161,7 +1161,7 @@ struct NewLookLibraryPage: View {
                     Text("Sign in to a store and install a game, or add a game you copied in.")
                 } actions: {
                     Button(action: stores) {
-                        Text("Go to Stores").font(.headline).frame(maxWidth: 320, minHeight: 50)
+                        Text("Go to Stores").font(.headline).padding(.horizontal, 24).frame(maxWidth: 320, minHeight: 50)
                             .background(NewLookColor.button, in: Capsule()).foregroundStyle(.white)
                     }
                     .buttonStyle(.plain)
@@ -1400,6 +1400,9 @@ struct NewLookSheetButton: View {
                 Text(title).fontWeight(.semibold)
             }
             .font(.body)
+            // Room around the words: inside Apple's empty screen the button is only as wide as
+            // its label (Cameron, Test 5: "the text is right up next to the blue").
+            .padding(.horizontal, 24)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(filled || destructive ? Color.white : NewLookColor.link)
             .background {
