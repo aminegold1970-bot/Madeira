@@ -82,8 +82,9 @@ check('!model.menu else { return }' in handle and 'model.current == nil || model
 check('window.addGestureRecognizer(PadTouchWatch { PadHighlight.shared.hide() })' in pad, 'touch hides the highlight')
 check('GamepadEventClaim.install(on: window)' in pad, "iOS's own focus never gets the pad")
 pop = pad[pad.index('    func pop(_ name: String'):pad.index('    /// A tab became the root page')]
-check('layers.remove(at: i)' in pop and 'guard wasTop else { return }' in pop and 'returnTo' in pop,
-      'Back restores the highlight; closing a layer under another leaves the top one alone')
+check('layers.remove(at: i)' in pop and 'guard wasTop else {' in pop and 'returnTo' in pop
+      and "if let back, items[back]?.layer == top.name { move(to: back, scroll: true) }" in pop,
+      'Back restores the highlight; closing a layer under another leaves the top one alone (unless its row is on top again)')
 
 # 4. Sheets trap focus and start on the safe choice.
 check('.padLayer("options", start: "op-cancel"' in library or '.padLayer("options", start: "op-cancel"' in look,
@@ -99,7 +100,12 @@ check('LibraryReadyGame.all(search: "")' in look and 'static func all(search: St
       'the Library lists every installed game, last played first')
 check('struct NewLookTabBar' not in look and 'case library, stores, downloads, settings, search' in look,
       "tabs: Library, Stores, Downloads, Settings and Search, on Apple's tab bar only (the game page has no copy of it)")
-check('.fullScreenCover(item: NewLook.enabled ? $selected : .constant(nil))' in library, 'the game page fills the screen')
+check('cover: false))' in library and 'lookOpenGame(entry)' in library and 'case .game(let id, let tab, let depth):' in library
+      and 'LibraryDetailNavigation(own: stack == nil, path: $path)' in library,
+      "the game page is pushed inside its tab like any iPhone page (system Back, swipe, tab bar stays)")
+check("withTransaction(instant) { path.wrappedValue.append(route) }" in library and 'autoPlayIfAsked()' in library
+      and 'DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { start() }' not in library,
+      'X on a cover: the page opens without the slide and Play starts once it is laid out (no timer)')
 detail = library[library.index('extension LibraryDetail {'):library.index('// MARK: - New look: the starting screen')]
 play_style = library[library.index('struct LookPlayStyle'):library.index('struct NewLookPadHints')]
 check(detail.count('LookPlayStyle(') == 1 and 'NewLookColor.button' not in detail and play_style.count('NewLookColor.button') == 2
@@ -107,7 +113,8 @@ check(detail.count('LookPlayStyle(') == 1 and 'NewLookColor.button' not in detai
       and '"gp-play"' in detail, 'Play is the only filled button on the game page')
 helpers = detail[detail.index('@ViewBuilder private var lookHelp'):]
 check(helpers.index('"gp-help"') < helpers.index('"gp-uninstall"'), 'Uninstall at the bottom')
-check('.padLayer("game", start: "gp-play"' in library, 'the game page starts on Play')
+check('.padLayer("game", start: lookReturn ?? "gp-play"' in library and 'lookReturn = "gp-page-\\(page)"' in library,
+      'the game page starts on Play; back from one of its pages, on that page\'s row')
 
 # 6. The starting screen.
 start = library[library.index('// MARK: - New look: the starting screen'):]
@@ -135,11 +142,11 @@ check('TabView(selection: lookSelection)' in library and library.count('Navigati
 check('Tab(value: NewLookTab.search, role: .search)' in library, "iOS 18: Search is the system's search tab")
 check('ContentNavigation(stack: !(library.enabled && library.current == nil && NewLook.allowed && newLookOn))' in (app / 'ContentView.swift').read_text(encoding='utf-8'),
       'the new-look library is not inside a second NavigationStack (it breaks Back)')
-check('NewLookStoresPage(open: { storesPath.append(.store($0)) })' in library and 'case .store(let store):' in library,
+check('NewLookStoresPage(open: { storesPath.append(NewLookRoute.store($0)) })' in library and 'case .store(let store):' in library,
       'the Stores tab: the list of stores; a store\'s page is pushed inside the tab')
 check('// The store sections as before, until the Stores redesign (stage 2).' not in library, 'the old store sections are gone from the Stores tab')
 check('if new == lookTab { lookReselect(new) } else { lookTab = new }' in library
-      and 'if !path.wrappedValue.isEmpty { path.wrappedValue = []; return }' in library and 'lookTop[item, default: 0] += 1' in library,
+      and 'if !path.wrappedValue.isEmpty { path.wrappedValue = NavigationPath(); return }' in library and 'lookTop[item, default: 0] += 1' in library,
       'tapping the open tab goes back to its first page, then to the top')
 for store, section in [('steam', 'SteamGamesSection('), ('epic', 'EpicGamesSection('), ('gog', 'GOGGamesSection('),
                        ('itch', 'ItchGamesSection('), ('ea', 'EAGamesSection(')]:
@@ -177,7 +184,7 @@ check('NewLookOverlays()' in library, 'the questions sit over every tab')
 # 6c. Stage 3: Settings and Search.
 pages_src = pages
 grid = (app / 'LibraryGridPage.swift').read_text(encoding='utf-8')
-check('NewLookSettingsList(enableJIT: enableJIT, open: { settingsPath.append(.settings($0)) })' in library,
+check('NewLookSettingsList(enableJIT: enableJIT, open: { settingsPath.append(NewLookRoute.settings($0)) })' in library,
       'the Settings tab is the new-look list of pages')
 check('SettingsPagesList(startDock: startDock).scrollContentBackground(.hidden)' not in library, 'the old Settings list is gone from the new look')
 check('case .settings(let page):\n            SettingsPageView(page: page, startDock: startDock)' in library,
@@ -196,9 +203,9 @@ check('L("Installed")' in srch and 'L("In your stores")' in srch and 'L("Stores"
 check('sheets.epicGame = .init(id: game.key)' in srch and 'sheets.steamGame = .init(id: id)' in srch
       and '@Published var steamGame: Game<Int>?' in grid and '.onReceive(LibraryStoreSheets.shared.$steamGame)' in steamgames,
       "Search: a store game opens its store's page and its own sheet")
-check('setting: { searchPath.append(.settings($0)) }' in library and 'store: { searchPath.append(.store($0)) }' in library,
+check('setting: { searchPath.append(NewLookRoute.settings($0)) }' in library and 'store: { searchPath.append(NewLookRoute.store($0)) }' in library,
       'Search: a store or a Settings page opens inside the Search tab')
-check('storeGame: { game in lookPendingGame = game; searchPath.append(.store(game.store)) }' in library
+check('storeGame: { game in lookPendingGame = game; searchPath.append(NewLookRoute.store(game.store)) }' in library
       and '.task { shown() }' in look and 'asyncAfter' not in srch,
       "Search: a store game's sheet opens once its store's page is up (no timer)")
 

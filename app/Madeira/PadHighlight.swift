@@ -148,7 +148,12 @@ import Combine
         layers.remove(at: i)
         layerName = top.name
         LogStore.shared.log("[pad-highlight] layer \(name) closed")
-        guard wasTop else { return }
+        guard wasTop else {
+            // The page under it came back on top first (a game's own page closed inside a tab: the
+            // game's page appeared again before this one went): the highlight goes back to its row.
+            if let back, items[back]?.layer == top.name { move(to: back, scroll: true) }
+            return
+        }
         // A tab was picked while this page was open on the old tab: the highlight goes to the
         // new tab's place, not back to the old tab's row.
         if layers.count == 1, let name = entering { entering = nil; land(on: name); return }

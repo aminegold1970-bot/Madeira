@@ -3588,11 +3588,14 @@ struct LibraryView: View {
     /// Each tab's own page stack (Apple's tab bar, one NavigationStack per tab): a store's page
     /// and a Settings page are pushed inside their tab, so Back and the edge swipe work, the tab
     /// bar stays, and every tab keeps its own place (ux-review-0044 #1, #2).
-    @State private var libraryPath: [NewLookRoute] = []
-    @State private var storesPath: [NewLookRoute] = []
-    @State private var downloadsPath: [NewLookRoute] = []
-    @State private var settingsPath: [NewLookRoute] = []
-    @State private var searchPath: [NewLookRoute] = []
+    @State private var libraryPath = NavigationPath()
+    @State private var storesPath = NavigationPath()
+    @State private var downloadsPath = NavigationPath()
+    @State private var settingsPath = NavigationPath()
+    @State private var searchPath = NavigationPath()
+    /// The games whose pages are pushed in the tabs, by id (a store's game may not be in the
+    /// library's list yet: its page is a new entry until it is saved).
+    @State private var lookGames: [UUID: LibraryEntry] = [:]
     /// Tapping the open tab: back to its first page, then to the top (each tap counts up).
     @State private var lookTop: [NewLookTab: Int] = [:]
     /// A store's game picked in Search: its sheet opens once the store's page is up (no timer).
@@ -4148,6 +4151,8 @@ private struct LibrarySheets: ViewModifier {
     @Binding var selected: LibraryEntry?
     var play: (LibraryEntry) -> Void
     @ObservedObject var jit: JITCoordinator
+    /// (new look) false: the game page is pushed inside a tab (LibraryView.lookOpenGame), not a cover.
+    var cover = true
     private func detail(_ entry: LibraryEntry) -> some View {
         // The details page stays up until the session's starting screen takes over (or an error needs the library's alert).
         LibraryDetail(entry: entry, play: { profile in
@@ -4176,9 +4181,10 @@ private struct LibrarySheets: ViewModifier {
                 .modifier(ClaimGamepadEvents())
                 .logScreen("add a game")
             }
-            // The new look's game page covers the screen, with the tab bar on it (NewLook.swift).
+            // The game page: a sheet in the original look, a page pushed inside a tab in the new look
+            // (LibraryView.lookOpenGame; cover: false). A cover only where a caller still asks for one.
             .sheet(item: NewLook.enabled ? .constant(nil) : $selected) { entry in detail(entry) }
-            .fullScreenCover(item: NewLook.enabled ? $selected : .constant(nil)) { entry in detail(entry) }
+            .fullScreenCover(item: NewLook.enabled && cover ? $selected : .constant(nil)) { entry in detail(entry) }
             .onChange(of: model.current) { _, current in if current != nil { selected = nil } }
             .onChange(of: model.error) { _, error in if error != nil { selected = nil } }
             .onChange(of: model.restartNotice) { _, notice in if notice != nil { selected = nil } }
@@ -4245,6 +4251,10 @@ private struct LibraryPlayStyle: ButtonStyle {
 struct LibraryDetail: View {
     @State internal var entry: LibraryEntry
     var play: (LibraryEntry) -> Void
+    /// (new look) The page is pushed inside a tab's page stack, like any iPhone page (ux-review-0044
+    /// #1), instead of covering the screen: its own pages are pushed on that stack too. nil: the
+    /// page is a sheet or cover with its own stack.
+    var stack: LibraryDetailStack? = nil
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var model = LibraryModel.shared
     @State private var importCover = false
@@ -4475,6 +4485,8 @@ struct LibraryDetail: View {
         case epic, ea
     }
     @State private var path: [Page] = []
+    /// (new look, pushed) The row to come back to when one of this page's own pages closes.
+    @State private var lookReturn: String?
     /// The controller's ring on this page (Cameron, Wave 11: A on a row played the game and the
     /// iPad's own focus could not get back up to Play): Play, the two switches under it, then
     /// each page's row, top to bottom. Up and down move it, A presses what it is on.
@@ -4556,6 +4568,9 @@ struct LibraryDetail: View {
     /// Opens a page at once, without the slide (Cameron, Nov 7: "Yes, instant"). In the new look
     /// it slides in again (Cameron, Nov 9: "I want it back").
     private func open(_ page: Page) {
+        // Pushed, this page goes off screen under its own page (its layer closes): back, the
+        // highlight returns to the row that opened it, not to Play.
+        if let stack { lookReturn = "gp-page-\(page)"; stack.push(page); return }
         if NewLook.enabled { path.append(page); return }
         var instant = Transaction(); instant.disablesAnimations = true
         withTransaction(instant) { path.append(page) }
@@ -4634,18 +4649,18 @@ struct LibraryDetail: View {
                 if let appID = entry.steamAppID, appID > 0, appID <= Int(UInt32.max) {
                     SteamWorkshopSections(appID: UInt32(appID), title: entry.title)
                 }
-            case .gog: GOGEntrySection(entry: $entry) { leaving = true; dismiss() }
-            case .itch: ItchEntrySection(entry: $entry) { leaving = true; dismiss() }
+            case .gog: GOGEntrySection(entry: $entry) { leaving = true; closePage() }
+            case .itch: ItchEntrySection(entry: $entry) { leaving = true; closePage() }
             case .achievements: if let appID = entry.steamAppID { SteamAchievementsSection(appID: appID) }
             case .library: libraryPage
             case .iniFiles: GameIniFilesSection(windowsPath: entry.windowsPath, gameFolder: iniGameFolder)
             case .advanced: advancedPage
             case .epic:
                 if let appName = entry.epicAppName {
-                    EpicEntrySection(entry: $entry) { leaving = true; dismiss() }
+                    EpicEntrySection(entry: $entry) { leaving = true; closePage() }
                     EpicCloudSection(appName: appName)
                 }
-            case .ea: EAEntrySection(entry: $entry) { leaving = true; dismiss() }
+            case .ea: EAEntrySection(entry: $entry) { leaving = true; closePage() }
             case .binds:
                 ControllerBindsPage(binds: $entry.controllerBinds, mouseVertical: $entry.padMouseVertical)
                     .toolbar {
@@ -4905,7 +4920,7 @@ struct LibraryDetail: View {
     @ViewBuilder private var steamPage: some View {
         // A Steam game's start, update, repair and Uninstall (SteamGames.swift).
         if entry.steamAppID != nil {
-            SteamEntrySection(entry: $entry) { leaving = true; dismiss() }
+            SteamEntrySection(entry: $entry) { leaving = true; closePage() }
             Section {
                 Text(entry.launchWindowsPath).font(.caption.monospaced()).textSelection(.enabled)
                 if entry.startsSteamGameDirectly, !entry.launchArguments.isEmpty {
@@ -5038,7 +5053,7 @@ struct LibraryDetail: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        LibraryDetailNavigation(own: stack == nil, path: $path) {
           Group {
           if NewLook.enabled {
             newLookPage
@@ -5143,7 +5158,7 @@ struct LibraryDetail: View {
                                                 isPresented: $confirmSteamUninstall, titleVisibility: .visible) {
                                 Button("Uninstall", role: .destructive) {
                                     if let installed = steamUninstallable { steam.uninstall(installed) }
-                                    leaving = true; dismiss()
+                                    leaving = true; closePage()
                                 }
                             }
                         }
@@ -5163,14 +5178,18 @@ struct LibraryDetail: View {
           }
           }
           }
-            .navigationTitle("Game details").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(stack == nil ? L("Game details") : entry.title).navigationBarTitleDisplayMode(.inline)
             .menuPadNoSystemFocus()
             .navigationDestination(for: Page.self) { item in page(item) }
             .toolbarBackground(.regularMaterial, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.save(entry); dismiss() } } }
-            // The new look draws its own back button over the page.
-            .toolbar(NewLook.enabled ? .hidden : .automatic, for: .navigationBar)
+            .toolbarBackground(stack == nil ? .visible : .automatic, for: .navigationBar)
+            .toolbar {
+                // A pushed page has the system's Back button instead.
+                if stack == nil { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.save(entry); closePage() } } }
+            }
+            // The new look's full-screen page draws its own back button over the page; pushed, it
+            // has the system's.
+            .toolbar(NewLook.enabled && stack == nil ? .hidden : .automatic, for: .navigationBar)
             .task {
                 if entry.graphicsAPI == nil, entry.desktop != true, let url = try? LibraryModel.executable(entry.relativePath) { entry.graphicsAPI = LibraryModel.graphicsImports(url) }
             }
@@ -5186,7 +5205,7 @@ struct LibraryDetail: View {
         }
         // The new look's controller: the page is a layer over the library; B goes back a page or
         // closes it, X is Play (PadHighlight.swift).
-        .padLayer("game", start: "gp-play", back: { lookBack() }, play: { if path.isEmpty { start() } })
+        .padLayer("game", start: lookReturn ?? "gp-play", back: { lookBack() }, play: { if path.isEmpty { start() } })
         .sheet(isPresented: $shareSetup) { GameSetupShareSheet(entry: entry) }
         // (get-help) Apply writes the game's config: the page reads it again when the sheet goes.
         .getHelpSheet($getHelp, entry: entry) { reloadBCD() }
@@ -5222,7 +5241,7 @@ struct LibraryDetail: View {
             } catch { self.error = error.localizedDescription }
         }
         .confirmationDialog("Remove this library entry? Your executable and saves stay in drive_c.", isPresented: $remove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { leaving = true; model.remove(entry.id); dismiss() }
+            Button("Remove", role: .destructive) { leaving = true; model.remove(entry.id); closePage() }
         }
         .onDisappear { if !leaving { model.save(entry) } }
         // Madeira's commands never open a page here (B goes back, A plays): a page that opens
@@ -5238,7 +5257,7 @@ struct LibraryDetail: View {
         .onReceive(LibraryController.shared.commands) { command in
             guard !NewLook.enabled, !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset else { return }
             if command == "back" {
-                if path.isEmpty { model.save(entry); dismiss() }
+                if path.isEmpty { model.save(entry); closePage() }
                 else { var instant = Transaction(); instant.disablesAnimations = true; withTransaction(instant) { path.removeLast() } }
             }
             // A presses what the ring is on: Play, a switch, or a page's row.
@@ -5246,6 +5265,27 @@ struct LibraryDetail: View {
                 if MenuPad.enabled { if !pad.show() { padPress() } } else { start() }
             }
         }
+    }
+}
+
+/// (new look) How a game page pushed inside a tab moves on its tab's page stack (LibraryView.lookRoute).
+struct LibraryDetailStack {
+    /// One of the game page's own pages (Display, Controls...), pushed over it.
+    let push: (LibraryDetail.Page) -> Void
+    /// The top page off the stack (Back, B).
+    let back: () -> Void
+    /// The game page and any of its pages off the stack (uninstalled, removed).
+    let close: () -> Void
+}
+
+/// The game page's own NavigationStack when it is a sheet or a cover; none when it is pushed
+/// inside a tab's stack (a stack inside a stack breaks Back).
+private struct LibraryDetailNavigation<Content: View>: View {
+    let own: Bool
+    @Binding var path: [LibraryDetail.Page]
+    @ViewBuilder var content: Content
+    var body: some View {
+        if own { NavigationStack(path: $path) { content } } else { content }
     }
 }
 
@@ -7762,7 +7802,14 @@ extension LibraryView {
     /// at the top on an iPad, as the system places it. Re-tapping a tab goes back to its first page.
     var newLookBody: some View {
         lookTabView
-        .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit))
+        .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit, cover: false))
+        // A game's page: every way of opening one (a cover, the banner, Search, a store's game,
+        // Add a game) sets `selected`; in the new look it is pushed on the open tab instead.
+        .onChange(of: selected?.id) { _, id in
+            guard id != nil, let entry = selected else { return }
+            selected = nil
+            lookOpenGame(entry)
+        }
         // The new look's own questions (the controller can answer them; Apple's cannot be
         // reached by the pad here): a cover's options, Remove a download, a store's icon.
         .overlay {
@@ -7843,7 +7890,7 @@ extension LibraryView {
                 }
             case .stores:
                 NavigationStack(path: $storesPath) {
-                    NewLookScrollPage(top: lookTop[.stores, default: 0]) { _ in NewLookStoresPage(open: { storesPath.append(.store($0)) }) }
+                    NewLookScrollPage(top: lookTop[.stores, default: 0]) { _ in NewLookStoresPage(open: { storesPath.append(NewLookRoute.store($0)) }) }
                         .modifier(NewLookTabRoot(title: item.title))
                         .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                 }
@@ -7856,7 +7903,7 @@ extension LibraryView {
             case .settings:
                 NavigationStack(path: $settingsPath) {
                     NewLookScrollPage(top: lookTop[.settings, default: 0]) { _ in
-                        NewLookSettingsList(enableJIT: enableJIT, open: { settingsPath.append(.settings($0)) })
+                        NewLookSettingsList(enableJIT: enableJIT, open: { settingsPath.append(NewLookRoute.settings($0)) })
                     }
                     .modifier(NewLookTabRoot(title: item.title))
                     .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
@@ -7867,9 +7914,9 @@ extension LibraryView {
                 NavigationStack(path: $searchPath) {
                     NewLookScrollPage(top: lookTop[.search, default: 0]) { _ in
                         NewLookSearchPage(text: $lookSearch, open: { selected = $0 },
-                                          store: { searchPath.append(.store($0)) },
-                                          storeGame: { game in lookPendingGame = game; searchPath.append(.store(game.store)) },
-                                          setting: { searchPath.append(.settings($0)) })
+                                          store: { searchPath.append(NewLookRoute.store($0)) },
+                                          storeGame: { game in lookPendingGame = game; searchPath.append(NewLookRoute.store(game.store)) },
+                                          setting: { searchPath.append(NewLookRoute.settings($0)) })
                     }
                     .modifier(NewLookTabRoot(title: item.title))
                     .searchable(text: $lookSearch, prompt: Text(L("Games, stores and settings")))
@@ -7891,16 +7938,52 @@ extension LibraryView {
     /// The open tab tapped again, as on every iPhone app: a pushed page goes back to the tab's
     /// first page; on the first page it scrolls to the top (Search also empties its field).
     private func lookReselect(_ item: NewLookTab) {
-        let path: Binding<[NewLookRoute]> = switch item {
+        let path = lookPath(item)
+        if !path.wrappedValue.isEmpty { path.wrappedValue = NavigationPath(); return }
+        lookTop[item, default: 0] += 1
+        if item == .search { lookSearch = "" }
+    }
+
+    /// A tab's page stack.
+    private func lookPath(_ item: NewLookTab) -> Binding<NavigationPath> {
+        switch item {
         case .library: $libraryPath
         case .stores: $storesPath
         case .downloads: $downloadsPath
         case .settings: $settingsPath
         case .search: $searchPath
         }
-        if !path.wrappedValue.isEmpty { path.wrappedValue = []; return }
-        lookTop[item, default: 0] += 1
-        if item == .search { lookSearch = "" }
+    }
+
+    /// A game's page, pushed on the open tab's stack like any iPhone page (ux-review-0044 #1):
+    /// Back, the edge swipe and B take it off; the tab bar stays. Opened by X on a cover it comes
+    /// without the slide, so Play is in place when the game starts (LibraryDetail.autoPlayIfAsked).
+    private func lookOpenGame(_ entry: LibraryEntry) {
+        lookGames[entry.id] = entry
+        let tab = lookTab
+        let path = lookPath(tab)
+        let route = NewLookRoute.game(entry.id, tab: tab, depth: path.wrappedValue.count)
+        if NewLook.autoPlay == entry.id {
+            var instant = Transaction(); instant.disablesAnimations = true
+            withTransaction(instant) { path.wrappedValue.append(route) }
+        } else {
+            path.wrappedValue.append(route)
+        }
+        LogStore.shared.log("[new-look] game page pushed: \(entry.title) on \(String(describing: tab))")
+    }
+
+    /// The moves a pushed game page makes on its own tab's stack (LibraryDetail.stack). The tab
+    /// and the depth come with the page (NewLookRoute.game), never from the tab open now.
+    private func lookGameStack(tab: NewLookTab, depth: Int) -> LibraryDetailStack {
+        LibraryDetailStack(
+            push: { page in lookPath(tab).wrappedValue.append(page) },
+            back: { let path = lookPath(tab); if !path.wrappedValue.isEmpty { path.wrappedValue.removeLast() } },
+            close: {
+                // The game's page and everything over it.
+                let path = lookPath(tab)
+                let over = path.wrappedValue.count - depth
+                if over > 0 { path.wrappedValue.removeLast(over) }
+            })
     }
 
     /// X on a cover, or Play in its options: its page opens and starts it (all of Play's checks run there).
@@ -7921,6 +8004,13 @@ extension LibraryView {
             .navigationBarTitleDisplayMode(.inline)
         case .settings(let page):
             SettingsPageView(page: page, startDock: startDock)
+        case .game(let id, let tab, let depth):
+            if let entry = lookGames[id] ?? model.entries.first(where: { $0.id == id }) {
+                LibraryDetail(entry: entry, play: { play($0) }, stack: lookGameStack(tab: tab, depth: depth))
+                    // MenuPad and PadHighlight own the pad: the system's focus must not also press rows.
+                    .modifier(ClaimGamepadEvents())
+                    .logScreen("game page: \(entry.title)")
+            }
         }
     }
 
@@ -7936,6 +8026,8 @@ extension LibraryView {
 enum NewLookRoute: Hashable {
     case store(NewLookStore)
     case settings(SettingsPages.Page)
+    /// A game's page: the tab it is on and how many pages were under it when it opened.
+    case game(UUID, tab: NewLookTab, depth: Int)
 }
 
 /// A tab's first page: Apple's large title, which shrinks into the bar as the page scrolls.
@@ -7993,8 +8085,16 @@ extension LibraryDetail {
     /// B on the game page: back a page, else close it (not while one of its sheets is up).
     fileprivate func lookBack() {
         guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmSteamUninstall else { return }
+        // Pushed: B takes the top page off the tab's stack (this page, or one of its pages over it).
+        if let stack { if path.isEmpty { model.save(entry) }; stack.back(); return }
         if path.isEmpty { model.save(entry); dismiss() }
         else { path.removeLast() }   // slides back (Cameron, Nov 9)
+    }
+
+    /// Closes the game page: off the tab's stack with any of its pages over it (pushed), else
+    /// the sheet or cover it is in.
+    func closePage() {
+        if let stack { stack.close() } else { dismiss() }
     }
 
     /// The new look's game page: the cover, the name and Play at the top; the game's
@@ -8020,8 +8120,9 @@ extension LibraryDetail {
                             }
                         }
                         .padding(.horizontal, top ? 28 : 16)
-                        .padding(.top, top ? 84 : 64)
-                        .padding(.bottom, top ? 48 : 150)
+                        // Pushed, the system's bar and tab bar hold Back and the hints (NewLookTabChrome).
+                        .padding(.top, stack != nil ? 12 : top ? 84 : 64)
+                        .padding(.bottom, stack != nil ? 32 : top ? 48 : 150)
                         .frame(maxWidth: 1180).frame(maxWidth: .infinity)
                         // The page's very top: the highlight on Play scrolls up to it, cover and all.
                         .overlay(alignment: .top) { Color.clear.frame(height: 1).id("pad-top") }
@@ -8029,8 +8130,9 @@ extension LibraryDetail {
                     .scrollIndicators(.hidden)
                     .padScrollFollow(reader, toTop: ["gp-play"])
                 }
-                // Back. (No copy of the tab bar: a page over the whole screen has none in Apple's
-                // apps, and Apple's own tab bar is under it: ux-review-0044 #1.)
+                // Back, only on the full-screen page (pushed, it is the system's). (No copy of the
+                // tab bar: a page over the whole screen has none in Apple's apps: ux-review-0044 #1.)
+                if stack == nil {
                 ZStack(alignment: .topLeading) {
                     Button { lookBack() } label: {
                         Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold))
@@ -8050,15 +8152,21 @@ extension LibraryDetail {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
+                }
             }
         }
-        .onAppear {
-            // X on a cover: start once Play is laid out (the starting screen grows out of it).
-            if NewLook.autoPlay == entry.id {
-                NewLook.autoPlay = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { start() }
-            }
-        }
+        // X on a cover: start once Play is laid out, where it ends up (the starting screen grows
+        // out of it). The page opens without the slide then (LibraryView.lookOpenGame), so Play's
+        // first place on screen is its last; no timer (ux-review-0044 #4).
+        .onAppear { if playFrame != .zero { autoPlayIfAsked() } }
+        .onChange(of: playFrame) { old, new in if old == .zero, new != .zero { autoPlayIfAsked() } }
+    }
+
+    /// Starts the game when the page was opened by X on its cover (NewLook.autoPlay).
+    private func autoPlayIfAsked() {
+        guard NewLook.autoPlay == entry.id else { return }
+        NewLook.autoPlay = nil
+        start()
     }
 
     /// Cover, name, where it is from and when it was played, and Play (the only filled button).
@@ -8196,7 +8304,7 @@ extension LibraryDetail {
                                 isPresented: $confirmSteamUninstall, titleVisibility: .visible) {
                 Button("Uninstall", role: .destructive) {
                     if let installed = steamUninstallable { steam.uninstall(installed) }
-                    leaving = true; dismiss()
+                    leaving = true; closePage()
                 }
             }
         }
