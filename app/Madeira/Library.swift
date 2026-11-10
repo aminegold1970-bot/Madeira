@@ -5097,8 +5097,9 @@ struct LibraryDetail: View {
                     Label { Text(verbatim: debugCopied ? "Copied" : "Copy debug info") }
                         icon: { Image(systemName: debugCopied ? "checkmark" : "doc.on.clipboard") }
                 }
+                DebugShareGameLogsButton(entry: entry)
             } footer: {
-                Text(verbatim: "Test build only. A level adds plain env lines to This game's config (never madeira.cfg); changing it or choosing Off removes exactly those lines. Applies at the next start. Copy debug info copies the game, build, level and this game's config.")
+                Text(verbatim: "Test build only. A level adds plain env lines to This game's config (never madeira.cfg); changing it or choosing Off removes exactly those lines. Applies at the next start. Copy debug info copies the game, build, level and this game's config. Share this game's logs zips only this game's last run and its config.")
             }
         }
         // (get-help) While lines Get Help added are in this game's config (GetHelpView.swift).

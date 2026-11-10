@@ -180,4 +180,27 @@ enum DebugLogging {
         \(text.isEmpty ? "(empty)" : text)
         """
     }
+
+    // MARK: Share this game's logs
+
+    /// One .zip of this game's last run (scrubbed) and its own config (scrubbed). Off the main thread.
+    static func shareZip(title: String, windowsPath: String) -> URL? {
+        let run = LogRuns.lastRunText(game: title, maxBytes: 1_500_000)
+        let config = GameProfile(windowsPath: windowsPath).text
+        let safe = String(title.map { "/\\:?*\"<>|".contains($0) ? "-" : $0 }.prefix(60)).trimmingCharacters(in: .whitespaces)
+        let url = LogFiles.shareFolder.appendingPathComponent((safe.isEmpty ? "Game" : safe) + " logs.zip")
+        try? FileManager.default.removeItem(at: url)
+        do {
+            let zip = try LogZip(url: url)
+            try zip.add(name: "game-run.txt", data: Data(PrivacyScrub.text(run ?? "(No run of \(title) found in Madeira's logs.)").utf8))
+            try zip.add(name: "game-config.txt", data: Data(PrivacyScrub.text(config.isEmpty ? "(empty)" : config).utf8))
+            try zip.finish()
+        } catch {
+            LogStore.shared.log("[debug-log] could not write \(url.lastPathComponent): \(error)", level: .error)
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        LogStore.shared.log("[debug-log] share \(url.lastPathComponent): game-run.txt (\(run?.utf8.count ?? 0) bytes) + game-config.txt, scrubbed")
+        return url
+    }
 }

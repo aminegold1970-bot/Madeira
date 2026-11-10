@@ -245,6 +245,38 @@ struct ShareLogsButton: View {
     }
 }
 
+/// (debug-logging) Game details › Advanced, test bundle only: this game's last run and its own config as one scrubbed .zip.
+struct DebugShareGameLogsButton: View {
+    let entry: LibraryEntry
+    @State private var shared: SharedLogs?
+    @State private var busy = false
+    @State private var failed = false
+    var body: some View {
+        Button {
+            guard !busy else { return }
+            busy = true
+            let title = entry.title, path = entry.windowsPath
+            DispatchQueue.global(qos: .userInitiated).async {
+                let url = DebugLogging.shareZip(title: title, windowsPath: path)
+                DispatchQueue.main.async {
+                    busy = false
+                    if let url { shared = SharedLogs(urls: [url]) } else { failed = true }
+                }
+            }
+        } label: {
+            HStack {
+                Label { Text(verbatim: "Share this game's logs") } icon: { Image(systemName: "doc.zipper") }
+                if busy { Spacer(); ProgressView() }
+            }
+        }
+        .disabled(busy)
+        .sheet(item: $shared) { ActivitySheet(items: $0.urls) }
+        .alert(Text(verbatim: "Could not make the logs file"), isPresented: $failed) {
+            Button(role: .cancel) {} label: { Text(verbatim: "OK") }
+        } message: { Text(verbatim: "Madeira couldn't write the zip. Try again.") }
+    }
+}
+
 /// Settings › Logs.
 struct LogsSection: View {
     @State private var main: [LogFiles.Item] = []
