@@ -19620,6 +19620,63 @@ static void ios_wow_note_image( const void *base, const UNICODE_STRING *nt_name 
                                       : "still pool-aliased (MADEIRA_WOW_RWX_PLAIN=0)" );
 }
 
+/* x64 Unity Mono: the 64-bit counterpart of the window rule above. A 64-bit Unity game loads
+ * its own mono-2.0-bdwgc.dll; its JIT chunks and Boehm GC heap are anonymous RWX memory that
+ * only FEX ever executes, so, as in a 32-bit window, they are plain read/write to the host
+ * instead of pool-aliased (every store a Mach fault). Automatic: the flag is set when
+ * mono-2.0-bdwgc.dll is mapped outside a 32-bit window. MADEIRA_X64_RWX_PLAIN=0 never turns
+ * it on, =1 turns it on for every 64-bit process. Log tag [x64-rwx]. */
+static unsigned ios_x64_unity_mono;
+
+static int ios_x64_rwx_plain_mode(void)
+{
+    static int cached = -2;
+    if (cached == -2)
+    {
+        const char *s = getenv( "MADEIRA_X64_RWX_PLAIN" );
+        cached = !s || !*s ? -1 : (*s == '0') ? 0 : 1;
+        dprintf( 2, "[x64-rwx] MADEIRA_X64_RWX_PLAIN=%s -> 64-bit guest RWX memory is %s\n",
+                 s ? s : "(unset)",
+                 cached == 1 ? "plain read/write in every 64-bit process" :
+                 cached == 0 ? "pool-aliased (stores emulated)" :
+                               "plain read/write once Unity's mono-2.0-bdwgc.dll is mapped" );
+    }
+    return cached;
+}
+
+static int ios_x64_rwx_plain_active(void)
+{
+    int mode = ios_x64_rwx_plain_mode();
+    if (!mode) return 0;
+    return mode == 1 || __atomic_load_n( &ios_x64_unity_mono, __ATOMIC_ACQUIRE );
+}
+
+/* Called for every image mapping: notice Unity's 64-bit Mono runtime. */
+static void ios_x64_note_image( const void *base, const UNICODE_STRING *nt_name )
+{
+    static const WCHAR mono[] = {'m','o','n','o','-','2','.','0','-','b','d','w','g','c','.','d','l','l'};
+    const size_t n = ARRAY_SIZE( mono );
+    const WCHAR *name;
+    size_t len, i;
+
+    if (!nt_name || !nt_name->Buffer) return;
+    len = nt_name->Length / sizeof(WCHAR);
+    if (len < n) return;
+    name = nt_name->Buffer + len - n;
+    if (len > n && name[-1] != '\\' && name[-1] != '/') return;
+    for (i = 0; i < n; i++)
+    {
+        WCHAR c = name[i];
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (c != mono[i]) return;
+    }
+    if (ios_wow_live_slot_for_addr( base )) return;   /* 32-bit window: its own rule */
+    if (__atomic_exchange_n( &ios_x64_unity_mono, 1, __ATOMIC_ACQ_REL )) return;
+    dprintf( 2, "[x64-rwx] Unity Mono mapped at %p: 64-bit RWX memory is %s\n", base,
+             ios_x64_rwx_plain_mode() ? "plain read/write from now on"
+                                      : "still pool-aliased (MADEIRA_X64_RWX_PLAIN=0)" );
+}
+
 static int ios_wow_rwx_view_ok( const struct file_view *view )
 {
     if (!is_view_valloc( view )) return 0;
@@ -19642,6 +19699,22 @@ static int ios_guest_anon_rwx_is_host_data( const void *base, size_t size )
     struct ios_wow_window *plain_w = (!ios_alloc_ec_code && e > b) ? ios_wow_rwx_plain_window( base ) : NULL;
 
     if (plain_w && e - 1 < plain_w->base + IOS_WOW_WINDOW_SIZE &&
+        !(rx && e > rx && b < rx + ios_jit_pool_size_global) &&
+        !ios_jit_anon_alias_find_cover( (void *)base, size, &cov_rw, &cov_rx ))
+    {
+        for (a = b; a < e; )
+        {
+            struct file_view *view = find_view( (const void *)a, 1 );
+            if (!view) { a = (a + 0x1000) & ~(uintptr_t)0xfff; continue; }   /* rounding gap */
+            if (!ios_wow_rwx_view_ok( view )) { any = -1; break; }
+            any = 1;
+            a = (uintptr_t)view->base + view->size;
+        }
+        if (any == 1) return 1;
+        any = 0;
+    }
+
+    if (ios_x64_rwx_plain_active() && !ios_alloc_ec_code && arm64ec_view && e > b &&
         !(rx && e > rx && b < rx + ios_jit_pool_size_global) &&
         !ios_jit_anon_alias_find_cover( (void *)base, size, &cov_rw, &cov_rx ))
     {
@@ -27594,6 +27667,7 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
 
 #ifdef WINE_IOS
     ios_wow_note_image( view->base, nt_name );   /* ml1282 */
+    ios_x64_note_image( view->base, nt_name );
 #endif
 
     TRACE_(module)( "mapping PE file %s at %p-%p\n", debugstr_us(nt_name), ptr, ptr + total_size );
