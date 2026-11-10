@@ -112,6 +112,57 @@ extension View {
     func newLookGlass() -> some View { modifier(NewLookGlass()) }
 }
 
+// MARK: - Pages
+
+/// One new-look page: its own scroll view on the island (each tab and each pushed page has
+/// its own, so a tab keeps its place and opens where you left it: ux-review-0044 #2).
+/// `refresh`: pull to refresh, only on a page it refreshes something on. `top`: when it
+/// changes the page scrolls back to the top (tapping the open tab, as on every iPhone app).
+struct NewLookScrollPage<Content: View>: View {
+    var refresh: (() async -> Void)? = nil
+    var top = 0
+    @ViewBuilder var content: (CGFloat) -> Content
+    var body: some View {
+        GeometryReader { geo in
+            let side: CGFloat = geo.size.width >= 700 ? 28 : 16
+            let width = min(geo.size.width, 1100) - side * 2
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Color.clear.frame(height: 0).id(Self.topID)
+                        content(width)
+                    }
+                    .padding(.horizontal, side)
+                    .padding(.top, 12)
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: 1100, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollIndicators(.hidden)
+                // Search: dragging the page puts the keyboard away.
+                .scrollDismissesKeyboard(.immediately)
+                .modifier(NewLookRefresh(refresh: refresh))
+                .padScrollFollow(reader)
+                .onChange(of: top) { _, _ in
+                    withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) {
+                        reader.scrollTo(Self.topID, anchor: .top)
+                    }
+                }
+            }
+        }
+        .background { NewLookBackground().ignoresSafeArea() }
+    }
+    private static var topID: String { "page-top" }
+}
+
+/// Pull to refresh, only where the page has something to refresh.
+private struct NewLookRefresh: ViewModifier {
+    let refresh: (() async -> Void)?
+    @ViewBuilder func body(content: Content) -> some View {
+        if let refresh { content.refreshable { await refresh() } } else { content }
+    }
+}
+
 // MARK: - Background
 
 /// The Madeira island (the banner art from the Madeira repository, text taken out), faded at
@@ -190,94 +241,6 @@ enum NewLookTab: Int, CaseIterable {
         let ring: [NewLookTab] = [.library, .stores, .downloads, .settings]
         let index = ring.firstIndex(of: self) ?? 0
         return ring[(index + by + ring.count) % ring.count]
-    }
-}
-
-/// The tab bar: four tabs in one glass capsule and Search in its own circle. `top`: sideways
-/// and on iPad, at the top of the screen.
-struct NewLookTabBar: View {
-    @Binding var tab: NewLookTab
-    let top: Bool
-    /// Tapping the tab that is open: back to its first page.
-    var reselect: (NewLookTab) -> Void = { _ in }
-    @ObservedObject private var downloads = NewLookDownloads.shared
-    @ObservedObject private var pad = PadHighlight.shared
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 2) {
-                if pad.shown && top { shoulder("LB") }
-                ForEach([NewLookTab.library, .stores, .downloads, .settings], id: \.self) { item in
-                    tabButton(item)
-                }
-                if pad.shown && top { shoulder("RB") }
-            }
-            .padding(4)   // the tabs are capsules 4 pt inside the bar's capsule: concentric
-            .newLookGlass()
-            Button { pick(.search) } label: {
-                Image(systemName: NewLookTab.search.symbol).font(.title2.weight(.semibold))
-                    .frame(width: top ? 56 : 66, height: top ? 56 : 66)
-                    .foregroundStyle(tab == .search ? NewLookColor.link : Color.primary)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .newLookGlass()
-            .accessibilityLabel(NewLookTab.search.title)
-            .accessibilityAddTraits(tab == .search ? .isSelected : [])
-            .padItem("tab-search", capsule: true) { pick(.search) }
-        }
-        .modifier(NewLookGlassGroup())
-        // The labels follow the text size up to where four tabs still fit (XAG 101 with a cap, as Apple's bar).
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-    }
-    private func pick(_ item: NewLookTab) {
-        if item == tab { reselect(item) } else { tab = item }
-    }
-    private func shoulder(_ name: String) -> some View {
-        Text(verbatim: name).font(.caption2.weight(.heavy))
-            .padding(.horizontal, 6).frame(minWidth: 30, minHeight: 22)
-            .background(Color.primary, in: Capsule())
-            .foregroundStyle(Color(uiColor: .systemBackground))
-            .accessibilityHidden(true)
-    }
-    private func tabButton(_ item: NewLookTab) -> some View {
-        let on = tab == item
-        let label = Group {
-            if top {
-                HStack(spacing: 8) {
-                    Image(systemName: item.symbol).font(.body.weight(.semibold))
-                    Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, minHeight: 46)
-            } else {
-                VStack(spacing: 2) {
-                    Image(systemName: item.symbol).font(.title2.weight(.semibold))
-                    Text(item.title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                }
-                .frame(maxWidth: .infinity, minHeight: 56)
-            }
-        }
-        return Button { pick(item) } label: {
-            label
-                .foregroundStyle(on ? NewLookColor.link : Color.primary)
-                .background(on ? NewLookColor.link.opacity(0.18) : .clear, in: Capsule())
-                .overlay(alignment: top ? .topTrailing : .top) {
-                    if item == .downloads, let badge = downloads.badge {
-                        Text(verbatim: badge).font(.caption2.weight(.bold)).monospacedDigit()
-                            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18)
-                            .background(NewLookColor.button, in: Capsule()).foregroundStyle(.white)
-                            .offset(x: top ? 2 : 18, y: top ? -6 : 2)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.title)
-        .accessibilityValue(item == .downloads ? (downloads.badge ?? "") : "")
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .padItem("tab-\(item.rawValue)", capsule: true, inset: 0) { pick(item) }
     }
 }
 
@@ -933,9 +896,11 @@ struct NewLookStoresPage: View {
 struct NewLookStorePage: View {
     let store: NewLookStore
     let width: CGFloat
-    let back: () -> Void
     let open: (LibraryEntry) -> Void
     let add: () -> Void
+    /// Runs once the page is on screen (opens a game picked in Search).
+    var shown: () -> Void = {}
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var steam = SteamOwnedLibrary.shared
     @ObservedObject private var epic = EpicLibrary.shared
     @ObservedObject private var gog = GOGLibrary.shared
@@ -944,18 +909,6 @@ struct NewLookStorePage: View {
     @ObservedObject private var library = LibraryModel.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Button(action: back) {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
-                    Text("Stores")
-                }
-                .font(.body).foregroundStyle(NewLookColor.link)
-                .padding(.horizontal, 16).frame(minHeight: 44)
-                .background(.regularMaterial, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L("Back to Stores"))
-            .padItem("sp-back", capsule: true, press: back)
             HStack(alignment: .center, spacing: 16) {
                 Button { NewLookStoreIcons.shared.editing = store } label: {
                     NewLookStoreIcon(store: store, size: 64)
@@ -981,7 +934,8 @@ struct NewLookStorePage: View {
             }
             content
         }
-        .padLayer("store", back: back)
+        .padLayer("store", back: { dismiss() })
+        .task { shown() }
     }
 
     @ViewBuilder private var content: some View {
@@ -1517,20 +1471,19 @@ struct NewLookSheetButton: View {
         }
     }
 
-    /// Opens a store game's own sheet once its store's page is on screen (the section owns the sheet).
+    /// Opens a store game's own sheet. The store page calls it from its own .task, so the
+    /// section that owns the sheet is already on screen (no timer).
     static func openSheet(_ game: StoreGame) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            let sheets = LibraryStoreSheets.shared
-            switch game.store {
-            case .steam: if let id = Int(game.key) { sheets.steamGame = .init(id: id) }
-            case .epic: sheets.epicGame = .init(id: game.key)
-            case .gog: sheets.gogGame = .init(id: game.key)
-            case .itch: if let id = Int(game.key) { sheets.itchGame = .init(id: id) }
-            case .ea: sheets.eaGame = .init(id: game.key)
-            case .other: break
-            }
-            LogStore.shared.log("[new-look] search: opened \(game.id)")
+        let sheets = LibraryStoreSheets.shared
+        switch game.store {
+        case .steam: if let id = Int(game.key) { sheets.steamGame = .init(id: id) }
+        case .epic: sheets.epicGame = .init(id: game.key)
+        case .gog: sheets.gogGame = .init(id: game.key)
+        case .itch: if let id = Int(game.key) { sheets.itchGame = .init(id: id) }
+        case .ea: sheets.eaGame = .init(id: game.key)
+        case .other: break
         }
+        LogStore.shared.log("[new-look] search: opened \(game.id)")
     }
 }
 

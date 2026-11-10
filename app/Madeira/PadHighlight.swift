@@ -46,6 +46,8 @@ import Combine
         var menu: Bool
         /// The grid the item belongs to, for moving through covers that are not drawn yet.
         var grid: String?
+        /// The view that registered it: a hidden tab's item with the same id never takes it away.
+        var owner: ObjectIdentifier? = nil
     }
     private var items: [String: Item] = [:]
 
@@ -63,6 +65,9 @@ import Combine
         let returnTo: String?
         /// A on a layer with nothing to highlight (a store game's sheet): its Install or Open.
         var accept: (() -> Void)? = nil
+        /// The view that opened it (PadLayerModifier). With a page stack per tab two layers can
+        /// share a name (a store's page in Stores and in Search): each closes only its own.
+        var token: UUID? = nil
     }
     private var layers: [Layer] = [Layer(name: PadLayer.root, back: nil, play: nil, start: nil, returnTo: nil)]
     var top: Layer { layers[layers.count - 1] }
@@ -70,8 +75,9 @@ import Combine
     /// What the tab bar does: LB/RB, Y, and the tab's own first item.
     var tabs: ((Int) -> Void)?
     var search: (() -> Void)?
-    /// B on a tab with no layer over it: Search goes back to the tab you came from, a store's
-    /// page to the list of stores (LibraryView.newLookBody).
+    /// B on a tab with no layer over it: Search goes back to the tab you came from
+    /// (LibraryView.newLookBody). A pushed page (a store's, a Settings page) is a layer of its
+    /// own, and its B goes back a page.
     var rootBack: (() -> Void)?
     /// The highlight's last place on each root page (a tab), for coming back to it.
     private var remembered: [String: String] = [:]
@@ -104,13 +110,18 @@ import Combine
             move(to: id, scroll: false)
         }
     }
-    func unregister(_ id: String) { items[id] = nil }
+    func unregister(_ id: String, owner: ObjectIdentifier? = nil) {
+        if owner == nil || items[id]?.owner == owner { items[id] = nil }
+    }
     func setGrid(_ id: String, ids: [String], columns: Int) { grids[id] = Grid(ids: ids, columns: max(1, columns)) }
     func removeGrid(_ id: String) { grids[id] = nil }
 
-    func push(_ name: String, start: String?, back: (() -> Void)?, play: (() -> Void)?, accept: (() -> Void)? = nil) {
-        if let i = layers.firstIndex(where: { $0.name == name }) { layers.removeSubrange(i...) }
-        layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: focus, accept: accept))
+    func push(_ name: String, start: String?, back: (() -> Void)?, play: (() -> Void)?, accept: (() -> Void)? = nil,
+              token: UUID? = nil) {
+        if let i = layers.firstIndex(where: { token != nil ? $0.token == token : $0.name == name }), i > 0 {
+            layers.removeSubrange(i...)
+        }
+        layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: focus, accept: accept, token: token))
         layerName = name
         if shown { move(to: start.flatMap { items[$0] != nil ? $0 : nil } ?? first(in: name), scroll: false) }
         // No start item: once the layer is laid out, its top-left row (items register in no set
@@ -122,8 +133,8 @@ import Combine
         guard let i = layers.firstIndex(where: { $0.name == name }) else { return }
         layers[i].back = back; layers[i].play = play
     }
-    func pop(_ name: String) {
-        guard let i = layers.firstIndex(where: { $0.name == name }), i > 0 else { return }
+    func pop(_ name: String, token: UUID? = nil) {
+        guard let i = layers.lastIndex(where: { token != nil ? $0.token == token : $0.name == name }), i > 0 else { return }
         // Only this layer goes: a layer over it (the starting screen over a game page that the
         // session replaced) stays, and the highlight moves back only when this one was on top.
         let wasTop = i == layers.count - 1
@@ -378,8 +389,10 @@ final class PadTouchWatch: UIGestureRecognizer {
     }
 }
 
-/// A PadItem's last frame on screen.
-final class PadLastFrame { var frame: CGRect = .zero }
+/// A PadItem's last frame on screen, and whether it is on screen now. (Apple's tab bar keeps
+/// the other tabs' pages alive while they are hidden: their items must not register again or
+/// take a press meant for an item with the same id on the open tab.)
+final class PadLastFrame { var frame: CGRect = .zero; var visible = false }
 
 /// An item the highlight can reach: its ring, its place on screen, and what A, X and Menu do.
 struct PadItem: ViewModifier {
@@ -423,17 +436,24 @@ struct PadItem: ViewModifier {
             .zIndex(on ? 1 : 0)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 last.frame = frame
-                PadHighlight.shared.register(id, .init(frame: frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid))
+                guard last.visible else { return }
+                PadHighlight.shared.register(id, .init(frame: frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid,
+                                                        owner: ObjectIdentifier(last)))
             }
             .onAppear {
+                last.visible = true
                 if last.frame != .zero {
-                    PadHighlight.shared.register(id, .init(frame: last.frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid))
+                    PadHighlight.shared.register(id, .init(frame: last.frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid,
+                                                            owner: ObjectIdentifier(last)))
                 }
             }
-            .onDisappear { PadHighlight.shared.unregister(id) }
+            .onDisappear {
+                last.visible = false
+                PadHighlight.shared.unregister(id, owner: ObjectIdentifier(last))
+            }
             .id(id)
             .onReceive(pad.action) { pressed in
-                guard pressed.0 == id else { return }
+                guard pressed.0 == id, last.visible else { return }
                 switch pressed.1 {
                 case .press: press()
                 case .play: play?()
@@ -450,11 +470,13 @@ struct PadLayerModifier: ViewModifier {
     let back: (() -> Void)?
     var play: (() -> Void)? = nil
     var accept: (() -> Void)? = nil
+    /// This view's own layer (two pages with one layer name can be up in different tabs).
+    @State private var token = UUID()
     func body(content: Content) -> some View {
         content
             .environment(\.padLayer, name)
-            .onAppear { PadHighlight.shared.push(name, start: start, back: back, play: play, accept: accept) }
-            .onDisappear { PadHighlight.shared.pop(name) }
+            .onAppear { PadHighlight.shared.push(name, start: start, back: back, play: play, accept: accept, token: token) }
+            .onDisappear { PadHighlight.shared.pop(name, token: token) }
     }
 }
 

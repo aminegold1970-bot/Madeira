@@ -3583,12 +3583,22 @@ struct LibraryView: View {
     @State private var lookSearch = ""
     /// Menu on a cover: its options (NewLookOptionsSheet).
     @State private var lookOptions: LibraryEntry?
-    /// The store page open on the Stores tab (nil: the list of stores).
-    @State private var lookStore: NewLookStore?
     /// The tab Search was opened from: B on Search goes back there.
     @State private var lookBefore: NewLookTab = .library
-    /// The Settings page open over the new look (pushed, as before).
-    @State private var lookSettingsPage: SettingsPages.Page?
+    /// Each tab's own page stack (Apple's tab bar, one NavigationStack per tab): a store's page
+    /// and a Settings page are pushed inside their tab, so Back and the edge swipe work, the tab
+    /// bar stays, and every tab keeps its own place (ux-review-0044 #1, #2).
+    @State private var libraryPath: [NewLookRoute] = []
+    @State private var storesPath: [NewLookRoute] = []
+    @State private var downloadsPath: [NewLookRoute] = []
+    @State private var settingsPath: [NewLookRoute] = []
+    @State private var searchPath: [NewLookRoute] = []
+    /// Tapping the open tab: back to its first page, then to the top (each tap counts up).
+    @State private var lookTop: [NewLookTab: Int] = [:]
+    /// A store's game picked in Search: its sheet opens once the store's page is up (no timer).
+    @State private var lookPendingGame: NewLookSearch.StoreGame?
+    /// The Downloads tab's % badge.
+    @ObservedObject private var lookDownloads = NewLookDownloads.shared
     @AppStorage(LibraryGridSize.key) private var gridPosition: Double = -1
     @AppStorage("madeiraLibrarySort") private var sort = "played"
     @AppStorage("madeiraLibraryGroup") private var group = "platform"
@@ -4138,8 +4148,6 @@ private struct LibrarySheets: ViewModifier {
     @Binding var selected: LibraryEntry?
     var play: (LibraryEntry) -> Void
     @ObservedObject var jit: JITCoordinator
-    /// The new look's tab bar on the game page: picks a tab after the page closes.
-    var tab: ((NewLookTab) -> Void)? = nil
     private func detail(_ entry: LibraryEntry) -> some View {
         // The details page stays up until the session's starting screen takes over (or an error needs the library's alert).
         LibraryDetail(entry: entry, play: { profile in
@@ -4149,7 +4157,7 @@ private struct LibrarySheets: ViewModifier {
             DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
                 if selected?.id == entry.id, model.startingJIT != entry.id { selected = nil }
             }
-        }, pickTab: tab.map { pick -> (NewLookTab) -> Void in { item in selected = nil; pick(item) } })
+        })
         // The game page: A is Play and B is back (LibraryDetail); the system's own focus must
         // not also walk its rows and press them (Cameron, Wave 9: A on a game card "clicks
         // through the options"). MenuPad also claims the window.
@@ -4237,8 +4245,6 @@ private struct LibraryPlayStyle: ButtonStyle {
 struct LibraryDetail: View {
     @State internal var entry: LibraryEntry
     var play: (LibraryEntry) -> Void
-    /// The new look's tab bar on this page (LibrarySheets): closes the page, then opens the tab.
-    var pickTab: ((NewLookTab) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var model = LibraryModel.shared
     @State private var importCover = false
@@ -7751,27 +7757,77 @@ extension View {
 // MARK: - New look (NewLook.swift)
 
 extension LibraryView {
-    /// The new look: the Madeira island behind the page, the open tab, and the tab bar
-    /// (at the bottom on an upright iPhone, at the top sideways and on iPad).
+    /// The new look: Apple's own tab bar (TabView; Cameron, Nov 9: "Switch to Apple's own tab
+    /// bar") with a page stack in every tab. The tab bar floats at the bottom on an iPhone and
+    /// at the top on an iPad, as the system places it. Re-tapping a tab goes back to its first page.
     var newLookBody: some View {
-        GeometryReader { geo in
-            let top = geo.size.width > geo.size.height || geo.size.width >= 700
-            ZStack(alignment: top ? .top : .bottom) {
-                NewLookBackground()
-                lookScroll(geo, top: top)
-                    .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit,
-                                            tab: { lookPick($0) }))
-                VStack(spacing: 12) {
-                    if !top { NewLookPadHints(tab: lookTab) }
-                    NewLookTabBar(tab: Binding(get: { lookTab }, set: { lookPick($0) }), top: top,
-                                  reselect: { if $0 == .search { lookSearch = "" }; if $0 == .stores { lookStore = nil } })
-                        .frame(maxWidth: top ? 660 : .infinity)
-                        .padding(.horizontal, 12)
-                        .padding(.top, top ? 14 : 0)
-                        .padding(.bottom, top ? 0 : 6)
-                    if top { Spacer(minLength: 0); NewLookPadHints(tab: lookTab).padding(.bottom, 16) }
+        // A tap on the tab that is open comes here too (the setter runs with the same tab).
+        TabView(selection: Binding(get: { lookTab }, set: { new in
+            if new == lookTab { lookReselect(new) } else { lookTab = new }
+        })) {
+            NavigationStack(path: $libraryPath) {
+                NewLookScrollPage(refresh: { await SteamGamesSection.refresh() }, top: lookTop[.library, default: 0]) { width in
+                    NewLookLibraryPage(width: width, enableJIT: enableJIT,
+                                       open: { selected = $0 }, play: { lookPlay($0) },
+                                       options: { entry in withAnimation(.easeOut(duration: 0.15)) { lookOptions = entry } },
+                                       add: { browser = true }, stores: { lookTab = .stores })
                 }
-                .frame(maxWidth: .infinity, maxHeight: top ? .infinity : nil)
+                .modifier(NewLookTabRoot(title: NewLookTab.library.title))
+                .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
+            }
+            .modifier(NewLookTabChrome(tab: .library))
+            .tabItem { Label(NewLookTab.library.title, systemImage: NewLookTab.library.symbol) }
+            .tag(NewLookTab.library)
+
+            NavigationStack(path: $storesPath) {
+                NewLookScrollPage(top: lookTop[.stores, default: 0]) { _ in NewLookStoresPage(open: { storesPath.append(.store($0)) }) }
+                    .modifier(NewLookTabRoot(title: NewLookTab.stores.title))
+                    .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
+            }
+            .modifier(NewLookTabChrome(tab: .stores))
+            .tabItem { Label(NewLookTab.stores.title, systemImage: NewLookTab.stores.symbol) }
+            .tag(NewLookTab.stores)
+
+            NavigationStack(path: $downloadsPath) {
+                NewLookScrollPage(top: lookTop[.downloads, default: 0]) { _ in NewLookDownloadsPage(stores: { lookTab = .stores }) }
+                    .modifier(NewLookTabRoot(title: NewLookTab.downloads.title))
+                    .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
+            }
+            .modifier(NewLookTabChrome(tab: .downloads))
+            .tabItem { Label(NewLookTab.downloads.title, systemImage: NewLookTab.downloads.symbol) }
+            .badge(lookDownloads.badge.map { Text(verbatim: $0) })
+            .tag(NewLookTab.downloads)
+
+            NavigationStack(path: $settingsPath) {
+                NewLookScrollPage(top: lookTop[.settings, default: 0]) { _ in NewLookSettingsList(enableJIT: enableJIT, open: { settingsPath.append(.settings($0)) }) }
+                    .modifier(NewLookTabRoot(title: NewLookTab.settings.title))
+                    .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
+            }
+            .modifier(NewLookTabChrome(tab: .settings))
+            .tabItem { Label(NewLookTab.settings.title, systemImage: NewLookTab.settings.symbol) }
+            .tag(NewLookTab.settings)
+
+            // Search: a result opens inside the Search tab (as in the App Store), and Back or a
+            // swipe returns to the results.
+            NavigationStack(path: $searchPath) {
+                NewLookScrollPage(top: lookTop[.search, default: 0]) { _ in
+                    NewLookSearchPage(text: $lookSearch, open: { selected = $0 },
+                                      store: { searchPath.append(.store($0)) },
+                                      storeGame: { game in lookPendingGame = game; searchPath.append(.store(game.store)) },
+                                      setting: { searchPath.append(.settings($0)) })
+                }
+                .modifier(NewLookTabRoot(title: NewLookTab.search.title))
+                .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
+            }
+            .modifier(NewLookTabChrome(tab: .search))
+            .tabItem { Label(NewLookTab.search.title, systemImage: NewLookTab.search.symbol) }
+            .tag(NewLookTab.search)
+        }
+        .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, play: play, jit: jit))
+        // The new look's own questions (the controller can answer them; Apple's cannot be
+        // reached by the pad here): a cover's options, Remove a download, a store's icon.
+        .overlay {
+            ZStack {
                 if let entry = lookOptions {
                     NewLookOptionsSheet(entry: entry,
                                         play: { lookOptions = nil; lookPlay(entry) },
@@ -7779,34 +7835,45 @@ extension LibraryView {
                                         close: { lookOptions = nil })
                         .transition(.opacity)
                 }
-                // Remove a download, and a store's icon (NewLook.swift).
                 NewLookOverlays()
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
-        // A Settings page: the same page as before, with the island behind it (NewLookSettingsChrome).
-        .navigationDestination(item: $lookSettingsPage) { page in SettingsPageView(page: page, startDock: startDock) }
+        .onChange(of: lookTab) { old, new in
+            lookOptions = nil
+            if new == .search { lookBefore = old }
+            PadHighlight.shared.enterPage(String(describing: new))
+        }
         .onAppear {
             let pad = PadHighlight.shared
             pad.start()
             pad.tabs = { by in lookPick(lookTab.step(by)) }
             pad.search = { lookPick(.search) }
-            // B with nothing over the tab: Search goes back where it came from (Cameron, Nov 9), a store's page to the list.
-            pad.rootBack = {
-                if lookTab == .search { lookPick(lookBefore) }
-                else if lookTab == .stores, lookStore != nil { lookStore = nil }
-            }
+            // B with nothing over the tab: Search goes back where it came from (Cameron, Nov 9).
+            // (A pushed page is a layer of its own: its B goes back a page.)
+            pad.rootBack = { if lookTab == .search { lookPick(lookBefore) } }
             pad.enterPage(String(describing: lookTab))
         }
     }
 
-    /// A tab: Search's field is emptied when you come back to it from elsewhere.
+    /// A tab, from the controller (LB/RB, Y) or a button on a page.
     private func lookPick(_ item: NewLookTab) {
         guard item != lookTab else { return }
-        lookOptions = nil
-        if item == .search { lookBefore = lookTab }
         lookTab = item
-        PadHighlight.shared.enterPage(String(describing: item))
+    }
+
+    /// The open tab tapped again, as on every iPhone app: a pushed page goes back to the tab's
+    /// first page; on the first page it scrolls to the top (Search also empties its field).
+    private func lookReselect(_ item: NewLookTab) {
+        let path: Binding<[NewLookRoute]> = switch item {
+        case .library: $libraryPath
+        case .stores: $storesPath
+        case .downloads: $downloadsPath
+        case .settings: $settingsPath
+        case .search: $searchPath
+        }
+        if !path.wrappedValue.isEmpty { path.wrappedValue = []; return }
+        lookTop[item, default: 0] += 1
+        if item == .search { lookSearch = "" }
     }
 
     /// X on a cover, or Play in its options: its page opens and starts it (all of Play's checks run there).
@@ -7815,47 +7882,51 @@ extension LibraryView {
         selected = entry
     }
 
-    /// Every tab: one scrolling page under the tab bar.
-    private func lookScroll(_ geo: GeometryProxy, top: Bool) -> some View {
-        let side: CGFloat = top ? 28 : 16
-        let width = min(geo.size.width, 1100) - side * 2
-        return ScrollViewReader { reader in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    switch lookTab {
-                    case .downloads: NewLookDownloadsPage(stores: { lookPick(.stores) })
-                    case .stores:
-                        if let store = lookStore {
-                            NewLookStorePage(store: store, width: width, back: { lookStore = nil },
-                                             open: { selected = $0 }, add: { browser = true })
-                        } else {
-                            NewLookStoresPage(open: { lookStore = $0 })
-                        }
-                    case .settings: NewLookSettingsList(enableJIT: enableJIT, open: { lookSettingsPage = $0 })
-                    case .search:
-                        NewLookSearchPage(text: $lookSearch, open: { selected = $0 },
-                                          store: { store in lookStore = store; lookPick(.stores) },
-                                          storeGame: { game in lookStore = game.store; lookPick(.stores); NewLookSearch.openSheet(game) },
-                                          setting: { page in lookPick(.settings); lookSettingsPage = page })
-                    default:
-                        NewLookLibraryPage(width: width, enableJIT: enableJIT,
-                                           open: { selected = $0 }, play: { lookPlay($0) },
-                                           options: { entry in withAnimation(.easeOut(duration: 0.15)) { lookOptions = entry } },
-                                           add: { browser = true }, stores: { lookPick(.stores) })
-                    }
-                }
-                .padding(.horizontal, side)
-                .padding(.top, top ? 84 : 12)
-                .padding(.bottom, top ? 48 : 150)
-                .frame(maxWidth: 1100, alignment: .leading)
-                .frame(maxWidth: .infinity)
+    /// A page pushed inside a tab.
+    @ViewBuilder private func lookRoute(_ route: NewLookRoute) -> some View {
+        switch route {
+        case .store(let store):
+            NewLookScrollPage { width in
+                NewLookStorePage(store: store, width: width, open: { selected = $0 }, add: { browser = true },
+                                 shown: { lookOpenPending(store) })
             }
-            .scrollIndicators(.hidden)
-            // Search: dragging the page puts the keyboard away.
-            .scrollDismissesKeyboard(.immediately)
-            .refreshable { await SteamGamesSection.refresh() }
-            .padScrollFollow(reader)
+            .navigationTitle(store.name)
+            .navigationBarTitleDisplayMode(.inline)
+        case .settings(let page):
+            SettingsPageView(page: page, startDock: startDock)
         }
+    }
+
+    /// The store game picked in Search: its store's own sheet, now that the store's page is up.
+    private func lookOpenPending(_ store: NewLookStore) {
+        guard let game = lookPendingGame, game.store == store else { return }
+        lookPendingGame = nil
+        NewLookSearch.openSheet(game)
+    }
+}
+
+/// A page pushed inside a new-look tab (each tab has its own NavigationStack).
+enum NewLookRoute: Hashable {
+    case store(NewLookStore)
+    case settings(SettingsPages.Page)
+}
+
+/// A tab's first page: it draws its own large title, so the navigation bar is hidden there
+/// (the title is still set: it is the Back button's name on the page pushed over it).
+struct NewLookTabRoot: ViewModifier {
+    let title: String
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// Every tab's stack: the controller's button hints above the tab bar while the highlight shows.
+struct NewLookTabChrome: ViewModifier {
+    let tab: NewLookTab
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) { NewLookPadHints(tab: tab) }
     }
 }
 
@@ -7885,6 +7956,7 @@ struct NewLookPadHints: View {
                             : tab == .search ? [("A", L("Select")), ("B", L("Back")), ("LB RB", L("Tabs"))]
                                             : [("A", L("Select")), ("Y", L("Search")), ("LB RB", L("Tabs"))])
                          : [("A", L("Select")), ("B", L("Back"))])
+                .padding(.bottom, 8)
         }
     }
 }
@@ -7931,7 +8003,8 @@ extension LibraryDetail {
                     .scrollIndicators(.hidden)
                     .padScrollFollow(reader, toTop: ["gp-play"])
                 }
-                // Back, and the tab bar when the page came from the new library.
+                // Back. (No copy of the tab bar: a page over the whole screen has none in Apple's
+                // apps, and Apple's own tab bar is under it: ux-review-0044 #1.)
                 ZStack(alignment: .topLeading) {
                     Button { lookBack() } label: {
                         Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold))
@@ -7944,19 +8017,13 @@ extension LibraryDetail {
                     .padding(.leading, top ? 24 : 16).padding(.top, top ? 18 : 6)
                     Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
                 }
-                if let pickTab {
-                    VStack(spacing: 12) {
-                        if !top { NewLookPadHints(tab: .library) }
-                        NewLookTabBar(tab: Binding(get: { .library }, set: { pickTab($0) }), top: top,
-                                      reselect: { _ in lookBack() })
-                            .frame(maxWidth: top ? 560 : .infinity)
-                            .padding(.horizontal, 12).padding(.top, top ? 14 : 0).padding(.bottom, top ? 0 : 6)
-                            // Beside the back button, not over it.
-                            .padding(.leading, top ? 80 : 0)
-                        if top { Spacer(minLength: 0); NewLookPadHints(tab: .library).padding(.bottom, 16) }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: top ? .infinity : nil)
+                // The controller's buttons, at the bottom while the highlight shows.
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    NewLookPadHints(tab: .library).padding(.bottom, top ? 16 : 6)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
             }
         }
         .onAppear {
