@@ -2967,14 +2967,15 @@ struct LibraryDetail: View {
             HStack(spacing: 8) {
                 Group {
                     if icon {
-                        Label { Text(LocalizedStringKey(item.title)).foregroundStyle(.primary) } icon: { Image(systemName: item.symbol).foregroundStyle(Color.accentColor) }
+                        Label { Text(LocalizedStringKey(item.title)).foregroundStyle(Color.primary) } icon: { Image(systemName: item.symbol).foregroundStyle(Color.accentColor) }
                     } else {
-                        Text(LocalizedStringKey(item.title)).foregroundStyle(.primary)
+                        Text(LocalizedStringKey(item.title)).foregroundStyle(Color.primary)
                     }
                 }
                 Spacer(minLength: 8)
-                if let value = summary(item) { Text(value).lineLimit(1).foregroundStyle(.secondary) }
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                // Colors by name: see NewLookLinkRow.
+                if let value = summary(item) { Text(value).lineLimit(1).foregroundStyle(Color.secondary) }
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
             }
             .contentShape(Rectangle())
         }

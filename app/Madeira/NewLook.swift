@@ -177,13 +177,16 @@ struct NewLookLinkRow<Leading: View>: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 leading()
+                // Colors by name, not by level: inside a list's button, .primary and .secondary
+                // are levels of the button's tint, so the whole row came out blue. A row that
+                // opens a page reads like Settings' own rows: label color, gray details.
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary)
-                    if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary) }
+                    Text(title).foregroundStyle(Color.primary)
+                    if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(Color.secondary) }
                 }
                 Spacer(minLength: 8)
-                if let value { Text(value).foregroundStyle(.secondary).lineLimit(1) }
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                if let value { Text(value).foregroundStyle(Color.secondary).lineLimit(1) }
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())

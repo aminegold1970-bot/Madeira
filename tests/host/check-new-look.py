@@ -205,6 +205,11 @@ check('NewLookLinkRow(id: "set-" + page.key, title: L(page.title), action: { ope
       '                                NewLookBadge(symbol: page.symbol, color: page.color)' in look
       and '.padItem(id, cornerRadius: 12, inset: -6, press: action)' in look,
       "Settings rows: the page's coloured icon, a chevron, and the highlight")
+link_row = look[look.index('struct NewLookLinkRow'):look.index('extension NewLookLinkRow')]
+check('Text(title).foregroundStyle(Color.primary)' in link_row and 'foregroundStyle(Color.secondary)' in link_row
+      and 'foregroundStyle(.primary)' not in link_row and 'foregroundStyle(.secondary)' not in link_row
+      and 'foregroundStyle(.tertiary)' not in link_row,
+      "a row that opens a page: label-colour title and grey details, not levels of the button's blue tint")
 settings_list = look[look.index('struct NewLookSettingsList'):look.index('struct NewLookSettingsChrome')]
 check('LabeledContent(L("JIT"), value: L("On")).id("set-status")' in settings_list
       and '.padItem("status", cornerRadius: 12, inset: -6) { starter.start(enableJIT) }' in settings_list
