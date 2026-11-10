@@ -277,6 +277,33 @@ struct DebugShareGameLogsButton: View {
     }
 }
 
+/// (debug-logging) Game details › Advanced, test bundle only: takes the Debug logging lines and the lines Get Help
+/// added out of this game's own config (and nothing else), after a confirmation.
+struct DebugResetButton: View {
+    let entry: LibraryEntry
+    var changed: () -> Void
+    @State private var ask = false
+    @State private var counts = (debug: 0, getHelp: 0)
+    var body: some View {
+        Button(role: .destructive) {
+            counts = DebugLogging.cleanCounts(windowsPath: entry.windowsPath)
+            ask = true
+        } label: {
+            Label { Text(verbatim: "Reset to clean state") } icon: { Image(systemName: "eraser") }
+        }
+        .confirmationDialog(Text(verbatim: "Reset \(entry.title) to a clean state?"), isPresented: $ask, titleVisibility: .visible) {
+            Button(role: .destructive) {
+                DebugLogging.resetToClean(windowsPath: entry.windowsPath, title: entry.title)
+                changed()
+            } label: { Text(verbatim: "Reset") }
+            Button(role: .cancel) {} label: { Text(verbatim: "Cancel") }
+        } message: {
+            Text(verbatim: counts.debug + counts.getHelp == 0
+                 ? "This game's config has no Debug logging or Get Help lines. Nothing changes."
+                 : "Takes \(counts.debug) Debug logging line(s) and \(counts.getHelp) line(s) Get Help added out of this game's config. Every other line stays. madeira.cfg is not touched.")
+        }
+    }
+}
 /// Settings › Logs.
 struct LogsSection: View {
     @State private var main: [LogFiles.Item] = []

@@ -181,6 +181,36 @@ enum DebugLogging {
         """
     }
 
+    // MARK: Reset to clean state
+
+    /// `text` without the Debug logging lines and without the lines Get Help added (`getHelpAdded`, what Get Help's
+    /// own record holds, taken out by Get Help's own undo). Every other line and comment stays.
+    static func cleaned(_ text: String, getHelpAdded: [String]) -> String {
+        apply(.off, to: getHelpAdded.isEmpty ? text : GetHelpCore.undo(getHelpAdded, from: text))
+    }
+
+    /// How many setting lines Reset to clean state would take out: (Debug logging, Get Help).
+    static func cleanCounts(windowsPath: String) -> (debug: Int, getHelp: Int) {
+        let text = GameProfile(windowsPath: windowsPath).text
+        let added = GetHelp.record(windowsPath)?.added ?? []
+        let afterHelp = added.isEmpty ? text : GetHelpCore.undo(added, from: text)
+        return (lineCount(afterHelp) - lineCount(apply(.off, to: afterHelp)), lineCount(text) - lineCount(afterHelp))
+    }
+
+    /// Takes Get Help's added lines out through Get Help's own Undo (so its record goes the same way), then the
+    /// Debug logging lines, in this game's own config only. Returns what was removed.
+    @discardableResult
+    static func resetToClean(windowsPath: String, title: String) -> (debug: Int, getHelp: Int) {
+        let counts = cleanCounts(windowsPath: windowsPath)
+        if GetHelp.record(windowsPath) != nil { GetHelp.undo(windowsPath: windowsPath, title: title) }
+        let file = GameProfile(windowsPath: windowsPath)
+        let before = file.text
+        let after = apply(.off, to: before)
+        if after != before { file.text = after }
+        LogStore.shared.log("[debug-log] reset \(title) to a clean state: \(counts.debug) Debug logging line(s) and \(counts.getHelp) Get Help line(s) taken out of its config")
+        return counts
+    }
+
     // MARK: Share this game's logs
 
     /// One .zip of this game's last run (scrubbed) and its own config (scrubbed). Off the main thread.
