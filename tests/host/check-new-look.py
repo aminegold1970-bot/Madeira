@@ -325,6 +325,12 @@ check('private var onTabPage: Bool { layers.dropFirst().allSatisfy(\\.page) }' i
       'LB/RB and Y change tabs over a page pushed in a tab, never under a popup')
 check('Int32(value) * sign > (held & mask != 0 ? 10000 : 16000)' in library, 'the stick has an in/out gap (no flicker moving two rows)')
 
+# 0055: Search's not-installed store games show the game's picture.
+check('NewLookStoreGameArt(game: game).frame(width: 46, height: 69)' in look
+      and 'LibraryCachedArtwork(source: LibraryCoverCache.Source.steam(appID), glyph: nil)' in look
+      and 'LibraryCoverCache.Source.store(game.store.rawValue, game.key, game.cover)' in look,
+      'Search: a not-installed store game shows its own cover, not the store icon')
+
 # 8. Markers.
 check('[pad-highlight] on' in pad and '[pad-highlight] layer \\(name) opened' in pad, 'log lines (markers)')
 check('[new-look] downloads: remove' in look and '[new-look] store icon: ' in look, 'log lines for Remove and a store icon (markers)')

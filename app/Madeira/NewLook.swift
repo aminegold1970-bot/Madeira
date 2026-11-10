@@ -1551,6 +1551,8 @@ struct NewLookSheetButton: View {
         let store: NewLookStore
         let key: String
         let title: String
+        /// The store's own picture of the game (Steam's comes from its app id).
+        var cover: URL? = nil
         var id: String { store.rawValue + ":" + key }
     }
 
@@ -1566,22 +1568,22 @@ struct NewLookSheetButton: View {
         }
         if EpicLibrary.enabled, EpicLibrary.shared.signedIn {
             for item in EpicGamesRules.items(EpicLibrary.shared, search: query) where item.installed == nil && item.owned != nil {
-                found.append(.init(store: .epic, key: item.id, title: item.title))
+                found.append(.init(store: .epic, key: item.id, title: item.title, cover: item.cover))
             }
         }
         if GOGLibrary.enabled, GOGLibrary.shared.signedIn {
             for item in GOGGamesRules.items(GOGLibrary.shared, search: query) where item.installed == nil && item.owned != nil {
-                found.append(.init(store: .gog, key: item.id, title: item.title))
+                found.append(.init(store: .gog, key: item.id, title: item.title, cover: item.cover))
             }
         }
         if ItchLibrary.enabled, ItchLibrary.shared.signedIn {
             for item in ItchGamesRules.items(ItchLibrary.shared, search: query) where item.installed == nil && item.owned != nil {
-                found.append(.init(store: .itch, key: String(item.id), title: item.title))
+                found.append(.init(store: .itch, key: String(item.id), title: item.title, cover: item.cover))
             }
         }
         if EALibrary.enabled, EALibrary.shared.signedIn {
             for item in EAGamesRules.items(EALibrary.shared, search: query) where item.installed == nil && item.owned != nil {
-                found.append(.init(store: .ea, key: item.id, title: item.title))
+                found.append(.init(store: .ea, key: item.id, title: item.title, cover: item.cover))
             }
         }
         let sorted = found.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -1660,7 +1662,10 @@ struct NewLookSearchPage: View {
                         ForEach(Array(others.enumerated()), id: \.element.id) { index, game in
                             NewLookSearchRow(id: "so-" + game.id, last: index == others.count - 1, title: game.title,
                                              note: game.store.name + " · " + L("Not installed"), action: { storeGame(game) }) {
-                                NewLookStoreIcon(store: game.store, size: 40)
+                                // The game's own picture, as an installed game's row shows its cover
+                                // (Cameron, Test 6: these showed the store's icon).
+                                NewLookStoreGameArt(game: game).frame(width: 46, height: 69)
+                                    .clipShape(RoundedRectangle(cornerRadius: NewLook.badgeRadius, style: .continuous))
                             }
                         }
                     }
@@ -1695,6 +1700,21 @@ struct NewLookSearchPage: View {
         .modifier(NewLookSearchFocus(field: $field))
         .onAppear { if text.isEmpty, !PadHighlight.shared.shown { field = true } }
         .onDisappear { field = false }
+    }
+}
+
+/// A not-installed store game's picture in Search: the same cached cover its store's page shows.
+/// Without one (the cover cache is off, or the store gave no picture) the store's icon.
+struct NewLookStoreGameArt: View {
+    let game: NewLookSearch.StoreGame
+    var body: some View {
+        if LibraryCachedArtwork.enabled, game.store == .steam, let appID = Int(game.key) {
+            LibraryCachedArtwork(source: LibraryCoverCache.Source.steam(appID), glyph: nil)
+        } else if LibraryCachedArtwork.enabled, let source = LibraryCoverCache.Source.store(game.store.rawValue, game.key, game.cover) {
+            LibraryCachedArtwork(source: source, glyph: nil)
+        } else {
+            NewLookStoreIcon(store: game.store, size: 40)
+        }
     }
 }
 
