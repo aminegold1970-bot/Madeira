@@ -4535,6 +4535,7 @@ struct LibraryDetail: View {
             case .assist: return L("Gyro aiming and turbo buttons.")
             case .library: return L("Cover art, and removing it from the library.")
             case .iniFiles: return L("The game's .ini and .cfg files.")
+            case .mods: return L("Mods for this game.")
             case .advanced: return L("Logs, sharing its setup, and reset.")
             }
         }
@@ -8519,7 +8520,7 @@ extension LibraryDetail {
         case .itch: return Color(red: 0.72, green: 0.26, blue: 0.23)
         case .epic: return Color(red: 0.29, green: 0.29, blue: 0.32)
         case .ea: return Color(red: 0.69, green: 0.45, blue: 0.16)
-        case .library, .iniFiles, .advanced: return Color(uiColor: .systemGray)
+        case .library, .iniFiles, .mods, .advanced: return Color(uiColor: .systemGray)
         }
     }
 }
