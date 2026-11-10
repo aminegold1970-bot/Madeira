@@ -1130,10 +1130,17 @@ struct NewLookTitle<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
         if !note.isEmpty || Trailing.self != EmptyView.self {
-            HStack(alignment: .center, spacing: 12) {
-                if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary) }
-                Spacer(minLength: 8)
-                trailing()
+            // Side by side when both fit on one line; else the pills go under the note.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary).fixedSize() }
+                    Spacer(minLength: 8)
+                    trailing()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary) }
+                    trailing()
+                }
             }
         }
     }
@@ -1142,32 +1149,67 @@ extension NewLookTitle where Trailing == EmptyView {
     init(title: String, note: String = "") { self.init(title: title, note: note) { EmptyView() } }
 }
 
-/// "Ready · 212 GB free" (green) when JIT is on; "JIT is off" (orange) opens Enable JIT.
+/// Two small pills: JIT (green "JIT" when on; orange "JIT is off" starts Enable JIT, with a
+/// spinner while it starts) and Memory+ (green or orange; it only shows how things are, as the
+/// signed copy of Madeira decides it). Cameron, Test 6: "wherever it says JIT, it should also
+/// have the Memory+ thing", and only JIT is selectable.
 struct NewLookStatusPill: View {
     let enableJIT: () -> Void
     @ObservedObject private var jit = LibraryJITState.shared
-    @State private var free: Int64?
+    @State private var memory: Bool?
+    /// Enable JIT was pressed and JIT is not on yet: the pill says so and takes no second press
+    /// (Cameron, Test 6: no sign anything happened, three presses started JIT three times).
+    @State private var starting = false
     var body: some View {
         let on = jit.enabled
-        let text = on ? (free.map { L("Ready") + " · " + String(format: L("%@ free"), ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)) } ?? L("Ready"))
-                      : L("JIT is off")
-        Button { if !on { enableJIT() } } label: {
-            HStack(spacing: 8) {
-                Circle().fill(on ? NewLookColor.green : NewLookColor.orange).frame(width: 9, height: 9)
-                Text(text).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        let text = on ? L("JIT") : starting ? L("Enabling JIT…") : L("JIT is off")
+        HStack(spacing: 8) {
+            Button { start() } label: {
+                pill(text, color: on ? NewLookColor.green : NewLookColor.orange, busy: starting && !on)
             }
-            .padding(.horizontal, 16).frame(minHeight: 36)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+            .buttonStyle(.plain)
+            .disabled(on)
+            .accessibilityHint(on ? "" : L("Enable JIT"))
+            // Only while JIT is off: on, it only says how things are (Cameron, Nov 9).
+            .padItem("status", when: !on, capsule: true) { start() }
+            // Not a button and never highlighted: Memory+ cannot be turned on from here.
+            if let memory {
+                pill(L("Memory+"), color: memory ? NewLookColor.green : NewLookColor.orange, busy: false)
+                    .accessibilityLabel(L("Memory+") + ", " + (memory ? L("On") : L("Off")))
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(on)
-        .accessibilityHint(on ? "" : L("Enable JIT"))
-        // Only while JIT is off: Ready only says how things are (Cameron, Nov 9: it should not be selectable).
-        .padItem("status", when: !on, capsule: true) { enableJIT() }
-        .task {
-            free = (try? LibraryModel.documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-                .volumeAvailableCapacityForImportantUsage
+        .onChange(of: on) { _, now in if now { starting = false } }
+        // A request that never comes back frees the pill again (a time limit, not a wait for the screen).
+        .task(id: starting) {
+            guard starting else { return }
+            try? await Task.sleep(for: .seconds(15))
+            if !Task.isCancelled { starting = false }
+        }
+        .task { memory = EntitlementStatus.check().increasedMemory }
+    }
+
+    private func pill(_ text: String, color: Color, busy: Bool) -> some View {
+        HStack(spacing: 8) {
+            if busy { ProgressView().controlSize(.mini) } else { Circle().fill(color).frame(width: 8, height: 8) }
+            Text(text).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 12).frame(minHeight: 32)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+    }
+
+    private func start() {
+        guard !jit.enabled, !starting else { return }
+        starting = true
+        LogStore.shared.log("[new-look] status pill: Enable JIT")
+        enableJIT()
+        // Look at JIT's state again soon after, not at the next 2 s poll.
+        Task { @MainActor in
+            for _ in 0..<12 {
+                try? await Task.sleep(for: .milliseconds(500))
+                LibraryJITState.shared.refresh()
+                if LibraryJITState.shared.enabled { return }
+            }
         }
     }
 }
@@ -1766,24 +1808,18 @@ struct NewLookSettingsList: View {
     }
 }
 
-/// JIT, Memory+, free space and games ready, each a big number in a tile, at the top of Settings.
-/// They only show how things are: the status pill beside the title is what turns JIT on.
+/// Free space and games ready, each a big number in a tile, at the top of Settings. JIT and
+/// Memory+ are the pills beside the title (Cameron, Test 6: JIT twice in Settings was redundant).
 struct NewLookStatusTiles: View {
-    @ObservedObject private var jit = LibraryJITState.shared
     @ObservedObject private var games = NewLookGames.shared
-    @State private var memory: Bool?
     @State private var free: Int64?
     var body: some View {
         let ready = games.all.count
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
-            tile(L("JIT"), jit.enabled ? L("On") : L("Off"), color: jit.enabled ? NewLookColor.green : NewLookColor.orange)
-            tile(L("Memory+"), memory.map { $0 ? L("On") : L("Off") } ?? "–",
-                 color: memory == true ? NewLookColor.green : memory == false ? NewLookColor.orange : .primary)
             tile(L("Free space"), free.map { Self.gigabytes($0) } ?? "–", unit: free == nil ? nil : "GB")
             tile(L("Games ready"), "\(ready)")
         }
         .task {
-            memory = EntitlementStatus.check().increasedMemory
             free = (try? LibraryModel.documents.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
                 .volumeAvailableCapacityForImportantUsage
         }

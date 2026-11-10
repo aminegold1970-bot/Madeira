@@ -4715,11 +4715,11 @@ struct LibraryDetail: View {
                 }
             }
             // (new-look) The controller: A steps to the next choice (Cameron, Nov 9: nothing worked in here).
-            .padItem("gd-resolution", cornerRadius: 12) { entry.resolution = padNext(groups.flatMap { $0.choices.map(\.value) }, after: entry.resolution) }
+            .padItem("gd-resolution", cornerRadius: 12, inset: -6) { entry.resolution = padNext(groups.flatMap { $0.choices.map(\.value) }, after: entry.resolution) }
             Picker("Aspect & scaling", selection: Binding(get: { entry.displayMode.rawValue }, set: { entry.display = $0 })) {
                 ForEach(DisplayMode.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
             }
-            .padItem("gd-aspect", cornerRadius: 12) { entry.display = padNext(DisplayMode.allCases.map(\.rawValue), after: entry.displayMode.rawValue) }
+            .padItem("gd-aspect", cornerRadius: 12, inset: -6) { entry.display = padNext(DisplayMode.allCases.map(\.rawValue), after: entry.displayMode.rawValue) }
             // Every setting here is the Desktop's too: its programs present through
             // the same path, and its launch applies them like a game's
             // (applyEnvironment, gameConfigText). check-frontend holds the parity.
@@ -4728,9 +4728,9 @@ struct LibraryDetail: View {
                 Text("1.5×").tag(Double?.some(1.5))
                 Text("2×").tag(Double?.some(2))
             }
-            .padItem("gd-metalfx", cornerRadius: 12) { entry.metalFXUpscale = padNext([nil, 1.5, 2] as [Double?], after: entry.metalFXUpscale) }
+            .padItem("gd-metalfx", cornerRadius: 12, inset: -6) { entry.metalFXUpscale = padNext([nil, 1.5, 2] as [Double?], after: entry.metalFXUpscale) }
             Toggle("Frame generation (experimental)", isOn: Binding(get: { entry.frameGeneration ?? false }, set: { entry.frameGeneration = $0 ? true : nil }))
-                .padItem("gd-framegen", cornerRadius: 12) { entry.frameGeneration = entry.frameGeneration == true ? nil : true }
+                .padItem("gd-framegen", cornerRadius: 12, inset: -6) { entry.frameGeneration = entry.frameGeneration == true ? nil : true }
             if entry.frameGeneration == true {
                 Text("Adds a generated frame between real ones. More latency; the FPS limit is ignored.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -4744,30 +4744,30 @@ struct LibraryDetail: View {
         Section("On screen") {
             if GamepadInput.keyboardMouseAvailable {
                 ControllerModeChoice(mode: $entry.controllerMode)
-                    .padItem("gc-mode", cornerRadius: 12) { entry.controllerMode = padNext([nil, "dinput", "keys"] as [String?], after: entry.controllerMode) }
+                    .padItem("gc-mode", cornerRadius: 12, inset: -6) { entry.controllerMode = padNext([nil, "dinput", "keys"] as [String?], after: entry.controllerMode) }
                 if entry.controllerMode == "dinput" {
                     Text("For older games that read the pad through DirectInput.").font(.caption).foregroundStyle(.secondary)
                 }
                 if entry.controllerMode == "keys" {
                     Text("The pad acts as keyboard and mouse. Change keys in Controller binds.").font(.caption).foregroundStyle(.secondary)
                     pageRow(.binds, icon: false)
-                        .padItem("gc-binds", cornerRadius: 12) { open(.binds) }
+                        .padItem("gc-binds", cornerRadius: 12, inset: -6) { open(.binds) }
                 }
             }
             if GamepadInput.enabled {
                 pageRow(.assist, icon: false)
-                    .padItem("gc-assist", cornerRadius: 12) { open(.assist) }
+                    .padItem("gc-assist", cornerRadius: 12, inset: -6) { open(.assist) }
             }
             LabeledContent("Control opacity") {
                 Slider(value: Binding(get: { entry.controlOpacity ?? 0.7 }, set: { entry.controlOpacity = $0 }), in: 0.15...1)
             }
-            .padItem("gc-opacity", cornerRadius: 12) {
+            .padItem("gc-opacity", cornerRadius: 12, inset: -6) {
                 entry.controlOpacity = padNext([0.25, 0.4, 0.55, 0.7, 0.85, 1.0], after: ((entry.controlOpacity ?? 0.7) * 20).rounded() / 20)
             }
             LabeledContent("Control size") {
                 Slider(value: Binding(get: { entry.controlSize ?? 1 }, set: { entry.controlSize = $0 }), in: 0.5...2)
             }
-            .padItem("gc-size", cornerRadius: 12) {
+            .padItem("gc-size", cornerRadius: 12, inset: -6) {
                 entry.controlSize = padNext([0.75, 1.0, 1.25, 1.5, 2.0], after: ((entry.controlSize ?? 1) * 4).rounded() / 4)
             }
             Text("Edit buttons from the in-game menu.").font(.caption).foregroundStyle(.secondary)
@@ -4786,14 +4786,14 @@ struct LibraryDetail: View {
                     Text("Directly").tag("direct")
                     Text("In the Wine desktop").tag("desktop")
                 }
-                .padItem("gl-start", cornerRadius: 12) { entry.launchMode = entry.runsInDesktop ? nil : "desktop" }
+                .padItem("gl-start", cornerRadius: 12, inset: -6) { entry.launchMode = entry.runsInDesktop ? nil : "desktop" }
                 TextField("Working folder (default: the program's folder)", text: Binding(get: { entry.workingDirectory ?? "" }, set: {
                     entry.workingDirectory = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0
                 })).autocorrectionDisabled().textInputAutocapitalization(.never).font(.body.monospaced())
                 Toggle("Start Windows services first", isOn: Binding(get: { entry.startServices == true }, set: {
                     entry.startServices = $0 ? true : nil
                 }))
-                .padItem("gl-services", cornerRadius: 12) { entry.startServices = entry.startServices == true ? nil : true }
+                .padItem("gl-services", cornerRadius: 12, inset: -6) { entry.startServices = entry.startServices == true ? nil : true }
             } header: { Text("Launch") } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("The working folder is a C:\\ path. Services are for launchers that need them.")
@@ -4831,23 +4831,23 @@ struct LibraryDetail: View {
             } label: {
                 compatLabel(L("x87 precision"), L("Automatic is fast for 32-bit games and accurate for 64-bit ones. Full can halve a 32-bit game's frame rate."))
             }
-            .padItem("gx-x87", cornerRadius: 12) { entry.x87Precision = padNext(LibraryEntry.X87Precision.allCases, after: entry.x87Precision) }
+            .padItem("gx-x87", cornerRadius: 12, inset: -6) { entry.x87Precision = padNext(LibraryEntry.X87Precision.allCases, after: entry.x87Precision) }
             Toggle(isOn: Binding(get: { entry.largeReservations ?? false }, set: { entry.largeReservations = $0 ? true : nil })) {
                 compatLabel(L("Large memory reservations"), L("For requests of 64 GB or more. Backs up to 16 GB by default."))
             }
-            .padItem("gx-large", cornerRadius: 12) { entry.largeReservations = entry.largeReservations == true ? nil : true }
+            .padItem("gx-large", cornerRadius: 12, inset: -6) { entry.largeReservations = entry.largeReservations == true ? nil : true }
             // madeira-bcd: AVX, NVIDIA and Wine's C++ runtime are LibraryPrefs, which
             // BCDLaunch exports at every launch (reloadBCD / migrateEntryOptions).
             Toggle(isOn: Binding(get: { bcd.avx }, set: { on in bcd.avx = on; LibraryPrefs.setAVX(on, for: entry.windowsPath) })) {
                 compatLabel(L("AVX and AVX2"), L("For games that quit with c000001d"))
             }
-            .padItem("gx-avx", cornerRadius: 12) { let on = !bcd.avx; bcd.avx = on; LibraryPrefs.setAVX(on, for: entry.windowsPath) }
+            .padItem("gx-avx", cornerRadius: 12, inset: -6) { let on = !bcd.avx; bcd.avx = on; LibraryPrefs.setAVX(on, for: entry.windowsPath) }
             // Exported for this game only when chosen (applyEnvironment).
             Picker("CPU cores reported", selection: Binding(get: { entry.cpuCount ?? 0 }, set: { entry.cpuCount = $0 == 0 ? nil : $0 })) {
                 Text("Automatic").tag(0)
                 ForEach([1, 2, 4, 6], id: \.self) { Text("\($0)").tag($0) }
             }
-            .padItem("gx-cpus", cornerRadius: 12) { let n = padNext([0, 1, 2, 4, 6], after: entry.cpuCount ?? 0); entry.cpuCount = n == 0 ? nil : n }
+            .padItem("gx-cpus", cornerRadius: 12, inset: -6) { let n = padNext([0, 1, 2, 4, 6], after: entry.cpuCount ?? 0); entry.cpuCount = n == 0 ? nil : n }
             // Hidden: an old build's switch the D3D9 path no longer needs. A game that has a limit still exports it, and
             // keeps the picker so it can go back to Application default.
             if entry.anisotropyLimit != nil {
@@ -4855,7 +4855,7 @@ struct LibraryDetail: View {
                     Text("Application default").tag(0)
                     ForEach([1, 2, 4, 8], id: \.self) { Text("Up to \($0)×").tag($0) }
                 }
-                .padItem("gx-aniso", cornerRadius: 12) { let n = padNext([0, 1, 2, 4, 8], after: entry.anisotropyLimit ?? 0); entry.anisotropyLimit = n == 0 ? nil : n }
+                .padItem("gx-aniso", cornerRadius: 12, inset: -6) { let n = padNext([0, 1, 2, 4, 8], after: entry.anisotropyLimit ?? 0); entry.anisotropyLimit = n == 0 ? nil : n }
             }
             // GPUCards.swift: a chosen card replaces the two NVIDIA switches below.
             Picker(selection: Binding(get: { bcd.gpuCard }, set: { id in bcd.gpuCard = id; LibraryPrefs.setGPUCard(id, for: entry.windowsPath) })) {
@@ -4864,20 +4864,20 @@ struct LibraryDetail: View {
             } label: {
                 compatLabel("Graphics card the game sees", "For games that refuse this GPU or only run on cards they know")
             }
-            .padItem("gx-gpu", cornerRadius: 12) {
+            .padItem("gx-gpu", cornerRadius: 12, inset: -6) {
                 let id = padNext([""] + GPUCards.all.map(\.id), after: bcd.gpuCard); bcd.gpuCard = id; LibraryPrefs.setGPUCard(id, for: entry.windowsPath)
             }
             Group {
                 Toggle(isOn: Binding(get: { bcd.nvidia }, set: { on in bcd.nvidia = on; LibraryPrefs.setNvidia(on, for: entry.windowsPath) })) {
                     compatLabel("Report an NVIDIA GPU", "For \"no graphics card\" errors")
                 }
-                .padItem("gx-nvidia", cornerRadius: 12, when: GPUCards.card(bcd.gpuCard) == nil) {
+                .padItem("gx-nvidia", cornerRadius: 12, when: GPUCards.card(bcd.gpuCard) == nil, inset: -6) {
                     let on = !bcd.nvidia; bcd.nvidia = on; LibraryPrefs.setNvidia(on, for: entry.windowsPath)
                 }
                 Toggle(isOn: Binding(get: { bcd.olderNvidia }, set: { on in bcd.olderNvidia = on; LibraryPrefs.setOlderNvidia(on, for: entry.windowsPath) })) {
                     compatLabel("Older NVIDIA card (Direct3D 9)", "For older games that crash with this GPU, like Fallout 3 and New Vegas")
                 }
-                .padItem("gx-oldnvidia", cornerRadius: 12, when: GPUCards.card(bcd.gpuCard) == nil) {
+                .padItem("gx-oldnvidia", cornerRadius: 12, when: GPUCards.card(bcd.gpuCard) == nil, inset: -6) {
                     let on = !bcd.olderNvidia; bcd.olderNvidia = on; LibraryPrefs.setOlderNvidia(on, for: entry.windowsPath)
                 }
             }
@@ -4885,12 +4885,12 @@ struct LibraryDetail: View {
             Toggle(isOn: Binding(get: { bcd.wineVCRT }, set: { on in bcd.wineVCRT = on; LibraryPrefs.setWineVCRT(on, for: entry.windowsPath) })) {
                 compatLabel(L("Wine's C++ runtime"), L("Instead of the game's msvcp/vcruntime"))
             }
-            .padItem("gx-vcrt", cornerRadius: 12) { let on = !bcd.wineVCRT; bcd.wineVCRT = on; LibraryPrefs.setWineVCRT(on, for: entry.windowsPath) }
+            .padItem("gx-vcrt", cornerRadius: 12, inset: -6) { let on = !bcd.wineVCRT; bcd.wineVCRT = on; LibraryPrefs.setWineVCRT(on, for: entry.windowsPath) }
             // Japanese locale (LibraryPrefs.japanese, BCDLaunch.applyExtras, WineProcessBridge.m).
             Toggle(isOn: Binding(get: { bcd.japanese }, set: { on in bcd.japanese = on; LibraryPrefs.setJapanese(on, for: entry.windowsPath) })) {
                 compatLabel(L("Japanese locale"), L("For Japanese games and visual novels whose text shows as squares or gibberish, or that do not start"))
             }
-            .padItem("gx-japanese", cornerRadius: 12) { let on = !bcd.japanese; bcd.japanese = on; LibraryPrefs.setJapanese(on, for: entry.windowsPath) }
+            .padItem("gx-japanese", cornerRadius: 12, inset: -6) { let on = !bcd.japanese; bcd.japanese = on; LibraryPrefs.setJapanese(on, for: entry.windowsPath) }
             // madeira-bcd: MADEIRA_REAL_SUSPEND for this game (BCDLaunch.realSuspend).
             Picker(selection: Binding(get: { bcd.realSuspend.map { $0 ? 1 : 2 } ?? 0 },
                                       set: { v in bcd.realSuspend = v == 0 ? nil : v == 1; LibraryPrefs.setRealSuspend(bcd.realSuspend, for: entry.windowsPath) })) {
@@ -4900,7 +4900,7 @@ struct LibraryDetail: View {
             } label: {
                 compatLabel(L("Pause threads fully"), L("For Unity games that crash while loading, like Megabonk. Can make other games freeze"))
             }
-            .padItem("gx-suspend", cornerRadius: 12) {
+            .padItem("gx-suspend", cornerRadius: 12, inset: -6) {
                 let v = padNext([0, 1, 2], after: bcd.realSuspend.map { $0 ? 1 : 2 } ?? 0)
                 bcd.realSuspend = v == 0 ? nil : v == 1; LibraryPrefs.setRealSuspend(bcd.realSuspend, for: entry.windowsPath)
             }
@@ -4908,10 +4908,10 @@ struct LibraryDetail: View {
             // Settings › Sync engine is Fastsync.
             Group {
                 Toggle("Fast synchronization", isOn: Binding(get: { entry.fastSync ?? true }, set: { entry.fastSync = $0 }))
-                    .padItem("gx-fastsync", cornerRadius: 12, when: syncEngine == .fastsync) { entry.fastSync = !(entry.fastSync ?? true) }
+                    .padItem("gx-fastsync", cornerRadius: 12, when: syncEngine == .fastsync, inset: -6) { entry.fastSync = !(entry.fastSync ?? true) }
                 Toggle("Fast semaphore waits (experimental)",
                        isOn: Binding(get: { entry.semaphoreFastPath ?? false }, set: { entry.semaphoreFastPath = $0 }))
-                    .padItem("gx-semaphore", cornerRadius: 12, when: syncEngine == .fastsync) { entry.semaphoreFastPath = !(entry.semaphoreFastPath ?? false) }
+                    .padItem("gx-semaphore", cornerRadius: 12, when: syncEngine == .fastsync, inset: -6) { entry.semaphoreFastPath = !(entry.semaphoreFastPath ?? false) }
             }
             .disabled(syncEngine != .fastsync)
             if syncEngine != .fastsync {
@@ -4947,12 +4947,12 @@ struct LibraryDetail: View {
         if entry.desktop != true { Section("Library details") {
             TextField("Title", text: $entry.title)
             Button("Find on Steam", systemImage: "magnifyingglass") { findCover = true }
-                .padItem("gb-find", cornerRadius: 12) { findCover = true }
+                .padItem("gb-find", cornerRadius: 12, inset: -6) { findCover = true }
             Button("Choose cover image", systemImage: "photo") { importCover = true }
-                .padItem("gb-cover", cornerRadius: 12) { importCover = true }
+                .padItem("gb-cover", cornerRadius: 12, inset: -6) { importCover = true }
             if entry.coverFile != nil {
                 Button((entry.steamAppID ?? entry.steamID) != nil ? L("Use Steam artwork") : L("Remove cover image")) { entry.coverFile = nil }
-                    .padItem("gb-art", cornerRadius: 12) { entry.coverFile = nil }
+                    .padItem("gb-art", cornerRadius: 12, inset: -6) { entry.coverFile = nil }
             }
         } }
         // A link that starts this game from a Home Screen icon (SavesAndShortcuts.swift).
@@ -4972,7 +4972,7 @@ struct LibraryDetail: View {
         if entry.steamAppID == nil && entry.desktop != true {
             Section("Executable") { Text(entry.windowsPath).font(.caption.monospaced()).textSelection(.enabled) }
             if model.entries.contains(where: { $0.id == entry.id }) { GameMoveSection(entry: $entry) }
-            Section { Button("Remove from library", role: .destructive) { remove = true }.padItem("gb-remove", cornerRadius: 12) { remove = true } }
+            Section { Button("Remove from library", role: .destructive) { remove = true }.padItem("gb-remove", cornerRadius: 12, inset: -6) { remove = true } }
         }
         if let error { Section { Text(error).foregroundStyle(.red) } }
     }
@@ -4987,7 +4987,7 @@ struct LibraryDetail: View {
     @ViewBuilder private var advancedPage: some View {
         Section {
             Toggle("Live logs", isOn: $entry.liveLogs)
-                .padItem("ga-live", cornerRadius: 12) { entry.liveLogs.toggle() }
+                .padItem("ga-live", cornerRadius: 12, inset: -6) { entry.liveLogs.toggle() }
             // madeira-bcd: this game's config is its own GameProfiles.swift file
             // (Application Support/GameConfigs/<hash>.cfg), the file every launch of
             // the game exports as MADEIRA_CFG_GAME. Lines an entry saved in upstream's
@@ -5034,9 +5034,9 @@ struct LibraryDetail: View {
         // ends with Uninstall on its own.
         Section {
             Button("Share Setup", systemImage: "square.and.arrow.up") { model.save(entry); shareSetup = true }
-                .padItem("ga-share", cornerRadius: 12) { model.save(entry); shareSetup = true }
+                .padItem("ga-share", cornerRadius: 12, inset: -6) { model.save(entry); shareSetup = true }
             Button("Apply Shared Setup", systemImage: "square.and.arrow.down") { askSetupSource = true }
-                .padItem("ga-apply", cornerRadius: 12) { askSetupSource = true }
+                .padItem("ga-apply", cornerRadius: 12, inset: -6) { askSetupSource = true }
                 .confirmationDialog("Apply a shared setup", isPresented: $askSetupSource, titleVisibility: .visible) {
                     Button("Choose a File") { importSetup = true }
                     Button("Paste from Clipboard") { readSetup { try GameSetup(text: UIPasteboard.general.string ?? "") } }
@@ -5050,7 +5050,7 @@ struct LibraryDetail: View {
             // LogsView.swift (get-help-auto): one scrubbed "<game> log.txt", Get Help's short report.
             ShareLogsButton(entry: entry)
             Button("Reset to Recommended", systemImage: "arrow.counterclockwise") { confirmReset = true }
-                .padItem("ga-reset", cornerRadius: 12) { confirmReset = true }
+                .padItem("ga-reset", cornerRadius: 12, inset: -6) { confirmReset = true }
                 .confirmationDialog(GameRecommendations.question(recommended, desktop: entry.desktop == true),
                                     isPresented: $confirmReset, titleVisibility: .visible) {
                     Button("Reset", role: .destructive) { resetToRecommended() }
@@ -8336,6 +8336,9 @@ extension LibraryDetail {
                                         @ViewBuilder _ content: () -> Content) -> some View {
         Button(action: press) {
             HStack(spacing: 12) { content() }
+                // Room above and below the words, so the highlight (4 pt inside the row) never
+                // crosses a two-line row's text (Cameron, Test 6: Display, Get Help).
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 .padding(.horizontal, 16)
                 .contentShape(Rectangle())

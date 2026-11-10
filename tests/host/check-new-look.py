@@ -229,7 +229,14 @@ check('if command == "accept" || command == "menu", onGhost {' in pad and 'UIScr
 check('ForEach(games, id: \\.padID)' in look and 'var padID: String { "g-" + id }' in look
       and 'grids.first(where: { $0.value.ids.contains(focus) })?.key' in pad,
       'Library: the page scrolls with the highlight down the covers')
-check('.padItem("status", when: !on, capsule: true) { enableJIT() }' in look, 'Ready is not selectable; Enable JIT is')
+pill = look[look.index('struct NewLookStatusPill'):]
+pill = pill[:pill.index('\n}\n')]
+check('.padItem("status", when: !on, capsule: true) { start() }' in pill and pill.count('.padItem(') == 1
+      and 'guard !jit.enabled, !starting else { return }' in pill and 'pill(L("Memory+")' in pill,
+      'JIT on is not selectable; JIT off starts JIT once (busy while starting); Memory+ is shown, never selectable')
+tiles = look[look.index('struct NewLookStatusTiles'):]
+tiles = tiles[:tiles.index('private func tile(')]
+check('tile(L("JIT")' not in tiles and 'tile(L("Memory+")' not in tiles, 'Settings shows JIT and Memory+ once (the pills), not again in tiles')
 check('.padLayer("game-\\(page)", back: { lookBack() }, page: stack != nil)' in library and '.padScrollFollow(reader)\n        .padLayer("game-' in library,
       'game pages: their own layer, following the highlight')
 for item in ['gd-resolution', 'gd-aspect', 'gd-metalfx', 'gd-framegen', 'gc-mode', 'gc-opacity', 'gc-size', 'gl-start', 'gl-services',
