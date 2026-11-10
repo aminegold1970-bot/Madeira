@@ -862,7 +862,7 @@ check(id(pvz + #"\UnityCrashHandler64.exe"#, files: [pvz + #"\version.dll"#, pvz
 check(id(#"C:\Program Files\Epic Games\InnerSpace\InnerSpace.exe"#,
          files: [#"C:\Program Files\Epic Games\InnerSpace\version.dll"#, #"C:\Program Files\Epic Games\InnerSpace\MelonLoader"#]) == "innerspace",
       "a game's own list wins over the MelonLoader list")
-check(R.melonLoader.config.contains("\noversize-reserve = 1\n"), "the MelonLoader list serves large reservations in part")
+check(R.melonLoader.fileText.contains("\noversize-reserve = 1\n"), "the MelonLoader list serves large reservations in part")
 check(R.steamTitles.count == 56 && R.all.count == 85, "56 titles in the Steam table, 85 lists")
 check(id(#"C:\Games\Foo\foo.exe"#) == "none" && id(steam + #"\Portal 2"#, 620) == "none", "other games")
 check(id("") == "none" && id("C:\\") == "none", "no path")
