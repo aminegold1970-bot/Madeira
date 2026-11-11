@@ -211,6 +211,15 @@ check("let banner = picked.isEmpty ? all.first.flatMap { $0.played != nil ? $0 :
 check("case let (a?, b?): return max(a, b)" in look and "$0.played != $1.played" in look
       and "SteamOwnedLibrary.shared.$playtime.map { $0.mapValues(\\.lastPlayed) }" in look,
       "last played = the later of Madeira's own start time and Steam's own record; the order follows both")
+owned_lib = (app / 'SteamOwnedLibrary.swift').read_text(encoding='utf-8')
+check('@Published private(set) var libraryUnreachable: Date?' in owned_lib
+      and 'libraryUnreachable = Date()' in owned_lib and 'libraryUnreachable = nil' in owned_lib,
+      "Steam: a failed request for the account's games is remembered until one works again")
+notice = look[look.index('struct NewLookSearchSteamNotice'):look.index('struct NewLookStoreGameArt')]
+check('if steamDown { NewLookSearchSteamNotice() }' in look and '&& !steamDown' in look
+      and 'L("Steam Can\'t Be Reached")' in notice and 'L("Try Again")' in notice
+      and '.padItem("search-steam-retry"' in notice and 'refreshLibrary(interactive: false)' in notice,
+      "Search says when Steam can't be reached, in place, with Try Again (not an alert; the controller reaches it)")
 save_entry = library[library.index('    func save(_ entry: LibraryEntry, metadata: Bool = false) {'):library.index('    func remove(_ id: UUID) {')]
 check('if let stored = next[i].lastPlayed, stored > (entry.lastPlayed ?? .distantPast) {' in save_entry
       and 'entry.lastPlayed = stored' in save_entry

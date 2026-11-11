@@ -1653,9 +1653,11 @@ struct NewLookSearchPage: View {
         let others = NewLookSearch.storeGames(query)
         let stores = NewLookSearch.stores(query)
         let pages = NewLookSearch.settings(query)
-        let nothing = games.isEmpty && others.isEmpty && stores.isEmpty && pages.isEmpty
+        let steamDown = !query.isEmpty && NewLookSearchSteamNotice.shows
+        let nothing = games.isEmpty && others.isEmpty && stores.isEmpty && pages.isEmpty && !steamDown
         NewLookListPage(top: top, topID: games.first.map { "sr-" + $0.id }) {
             if text.isEmpty { NewLookTypeRow(field: $field) }
+            if steamDown { NewLookSearchSteamNotice() }
             if !games.isEmpty {
                 Section {
                     ForEach(games) { game in
@@ -1711,6 +1713,58 @@ struct NewLookSearchPage: View {
             if text.isEmpty, !PadHighlight.shared.shown, !waits { field = true }
         }
         .onDisappear { field = false }
+    }
+}
+
+/// Search, when Steam could not be asked for the account's games: says so in place, quietly
+/// (not an alert: Apple rulebook 10.21, 16.17), says what the results are based on and how to
+/// fix it (16.25), with Try Again (16.18). Without it, a Steam game you own but have not
+/// installed just does not show, which reads as "you don't own it" (Cameron, Nov 11 2026; the
+/// idea is from Madeira's own PR 594, written here from scratch).
+struct NewLookSearchSteamNotice: View {
+    @ObservedObject private var steam = SteamOwnedLibrary.shared
+    /// Steam is on, signed in, and its last request for the account's games failed.
+    @MainActor static var shows: Bool {
+        NewLookStore.steam.enabled && SteamOwnedLibrary.enabled && SteamOwnedLibrary.shared.signedIn
+            && SteamOwnedLibrary.shared.libraryUnreachable != nil
+    }
+    var body: some View {
+        Section {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Steam Can't Be Reached")).foregroundStyle(Color.primary)
+                    Text(detail).font(.subheadline).foregroundStyle(Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } icon: {
+                Image(systemName: "wifi.exclamationmark").foregroundStyle(.orange)
+            }
+            .accessibilityElement(children: .combine)
+            Button {
+                retry()
+            } label: {
+                if steam.refreshing {
+                    HStack(spacing: 8) { ProgressView(); Text(L("Checking Steam…")) }
+                } else {
+                    Text(L("Try Again"))
+                }
+            }
+            .disabled(steam.refreshing)
+            .padItem("search-steam-retry", cornerRadius: 12, inset: -6) { retry() }
+        }
+        .onAppear { LogStore.shared.log("[new-look] search: Steam can't be reached notice shown (cached games=\(steam.owned.count))") }
+    }
+    private var detail: String {
+        if let saved = steam.libraryUpdated, !steam.owned.isEmpty {
+            return String(format: L("Steam results use the list saved on this device on %@."),
+                          saved.formatted(date: .abbreviated, time: .shortened))
+        }
+        return L("Your Steam games that are not installed can't be searched until Steam can be reached. Check your internet connection.")
+    }
+    private func retry() {
+        guard !steam.refreshing else { return }
+        LogStore.shared.log("[new-look] search: Try Again asks Steam for the account's games")
+        Task { await SteamOwnedLibrary.shared.refreshLibrary(interactive: false) }
     }
 }
 
