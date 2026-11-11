@@ -1339,12 +1339,14 @@ struct NewLookLibraryPage: View {
                 .padding(.vertical, 12)
             } else {
                 // The game you played last, big, with Play (Apple Arcade's look; Cameron, Nov 9: banner on
-                // top, then the grid). Only under All: one store's games show just the grid.
-                if picked.isEmpty, let last = all.first, last.entry.lastPlayed != nil {
-                    NewLookBanner(game: last, wide: width >= 600, play: { play(last.entry) }, open: { open(last.entry) })
+                // top, then the grid). Only under All: one store's games show just the grid. The top
+                // card's game is not in the grid below it (Cameron, Nov 11: it showed twice).
+                let banner = picked.isEmpty ? all.first.flatMap { $0.played != nil ? $0 : nil } : nil
+                if let banner {
+                    NewLookBanner(game: banner, wide: width >= 600, play: { play(banner.entry) }, open: { open(banner.entry) })
                 }
                 if storeNames.count > 1 { storePicker(storeNames, picked: picked) }
-                grid(games)
+                grid(banner.map { top in games.filter { $0.id != top.id } } ?? games)
             }
         }
         // The Library reads every store's installed games when it opens, and again after a game
@@ -1854,12 +1856,28 @@ struct LibraryReadyGame: Identifiable {
     let id: String
     let entry: LibraryEntry
     let store: String
+    /// When it was last played: the later of Madeira's own record (LibraryModel.begin stamps it
+    /// at every start) and, for a Steam game, Steam's own (the account's playtime record, which
+    /// Valve's client updates when the game runs). The Library's order and its top card follow it
+    /// (Cameron, Nov 11: the top card "should be last played"; on Nov 10 it showed a game from
+    /// Nov 8 after he had played Borderlands 2).
+    var played: Date? = nil
     /// Its id in the Library grid's highlight (and the grid's ForEach, for scrolling to it).
     var padID: String { "g-" + id }
 
+    /// The later of the two records (see `played`).
+    static func lastPlayed(_ entry: LibraryEntry, steam: [Int: SteamPlaytime]) -> Date? {
+        let own = entry.lastPlayed
+        let theirs = entry.steamAppID.flatMap { steam[$0] }.flatMap { $0.lastPlayed > 0 ? Date(timeIntervalSince1970: TimeInterval($0.lastPlayed)) : nil }
+        switch (own, theirs) {
+        case let (a?, b?): return max(a, b)
+        default: return own ?? theirs
+        }
+    }
+
     /// "Steam · Played yesterday", "Epic Games · Not played yet".
     var note: String {
-        guard let played = entry.lastPlayed else { return store + " · " + L("Not played yet") }
+        guard let played else { return store + " · " + L("Not played yet") }
         let calendar = Calendar.current
         if calendar.isDateInToday(played) { return store + " · " + L("Played today") }
         if calendar.isDateInYesterday(played) { return store + " · " + L("Played yesterday") }
@@ -1908,10 +1926,12 @@ struct LibraryReadyGame: Identifiable {
             games.append(.init(id: "entry:" + entry.id.uuidString, entry: entry, store: L("Other games")))
         }
         let query = search.trimmingCharacters(in: .whitespaces)
+        let steam = SteamOwnedLibrary.shared.playtime
+        for i in games.indices { games[i].played = lastPlayed(games[i].entry, steam: steam) }
         return games
             .filter { query.isEmpty || $0.entry.title.localizedCaseInsensitiveContains(query) }
             .sorted {
-                if $0.entry.lastPlayed != $1.entry.lastPlayed { return ($0.entry.lastPlayed ?? .distantPast) > ($1.entry.lastPlayed ?? .distantPast) }
+                if $0.played != $1.played { return ($0.played ?? .distantPast) > ($1.played ?? .distantPast) }
                 return $0.entry.title.localizedStandardCompare($1.entry.title) == .orderedAscending
             }
     }
@@ -1937,6 +1957,8 @@ struct LibraryReadyGame: Identifiable {
             SteamGamesModel.shared.$games.map { $0.filter(\.installed).map(\.id) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             SteamGamesModel.shared.$scanned.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             SteamOwnedLibrary.shared.$downloads.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            // Steam's own last-played times (the order follows them too; minutes alone change nothing here).
+            SteamOwnedLibrary.shared.$playtime.map { $0.mapValues(\.lastPlayed) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
         ]
         changes.append(EpicLibrary.shared.$installed.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
         changes.append(EpicLibrary.shared.$downloads.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher())
@@ -1968,12 +1990,12 @@ struct LibraryReadyGame: Identifiable {
 
     private func rebuild() {
         let games = LibraryReadyGame.all(search: "")
-        if games.map(\.id) != all.map(\.id) || games.map(\.entry.lastPlayed) != all.map(\.entry.lastPlayed)
+        if games.map(\.id) != all.map(\.id) || games.map(\.played) != all.map(\.played)
             || games.map(\.entry.title) != all.map(\.entry.title) || games.map(\.entry.coverFile) != all.map(\.entry.coverFile) {
             all = games
             // In the log: which game the Library puts first, and when it was played.
             if let first = games.first {
-                LogStore.shared.log("[new-look] library order: first=\(first.entry.title) played=\(first.entry.lastPlayed?.ISO8601Format() ?? "never") games=\(games.count)")
+                LogStore.shared.log("[new-look] library order: first=\(first.entry.title) played=\(first.played?.ISO8601Format() ?? "never") (Madeira \(first.entry.lastPlayed?.ISO8601Format() ?? "never")) games=\(games.count)")
             }
         }
         let scanned = SteamGamesModel.shared.scanned

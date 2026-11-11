@@ -205,6 +205,12 @@ check('NewLookLinkRow(id: "set-" + page.key, title: L(page.title), action: { ope
       '                                NewLookBadge(symbol: page.symbol, color: page.color)' in look
       and '.padItem(id, cornerRadius: 12, inset: -6, press: action)' in look,
       "Settings rows: the page's coloured icon, a chevron, and the highlight")
+check("let banner = picked.isEmpty ? all.first.flatMap { $0.played != nil ? $0 : nil } : nil" in look
+      and "grid(banner.map { top in games.filter { $0.id != top.id } } ?? games)" in look,
+      "the Library's top card is the game played last, and that game is not in the grid below it (no game twice)")
+check("case let (a?, b?): return max(a, b)" in look and "$0.played != $1.played" in look
+      and "SteamOwnedLibrary.shared.$playtime.map { $0.mapValues(\\.lastPlayed) }" in look,
+      "last played = the later of Madeira's own start time and Steam's own record; the order follows both")
 save_entry = library[library.index('    func save(_ entry: LibraryEntry, metadata: Bool = false) {'):library.index('    func remove(_ id: UUID) {')]
 check('if let stored = next[i].lastPlayed, stored > (entry.lastPlayed ?? .distantPast) {' in save_entry
       and 'entry.lastPlayed = stored' in save_entry
@@ -327,7 +333,7 @@ check('static func steps(_ row: NewLookDownloads.Row) -> [NewLookStep]' in look 
       and look.count('phase: d.progress.phase.rawValue') == 5, "Downloads: the running one shows its store's real steps")
 check('var blurb: String' in library and 'NewLookLinkRow(id: "gp-page-\\(item)", title: L(item.title), note: item.blurb, value: summary(item),' in library,
       'game page: a line under each row saying what it does')
-check('struct NewLookBanner' in look and 'if picked.isEmpty, let last = all.first, last.entry.lastPlayed != nil' in look
+check('struct NewLookBanner' in look and 'let banner = picked.isEmpty ? all.first.flatMap { $0.played != nil ? $0 : nil } : nil' in look
       and '"banner-play"' in look and '"banner-open"' in look and 'LibraryArtwork(entry: game.entry, backdrop: true)' in look,
       'Library: the last-played game in a banner on top (Play, Game page), then the grid')
 check('button.sfSymbolsName' in look and '.GCControllerDidBecomeCurrent' in look, 'button hints use the controller in hand\'s own symbols')
