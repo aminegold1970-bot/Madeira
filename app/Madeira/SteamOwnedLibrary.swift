@@ -1319,9 +1319,18 @@ final class SteamOwnedLibrary: ObservableObject {
         item.state = .queued
         downloads[appID] = item
         queue.append(appID)
+        // A game ran earlier in this app run: what it leaves behind keeps Madeira busy, and menus and
+        // downloads crawl until Madeira is reopened (Test 12 logs, Nov 11). Said once per app run.
+        if LibraryModel.sessionsThisRun > 0, !Self.restartHintShown {
+            Self.restartHintShown = true
+            LibraryModel.shared.restartEntry = nil
+            LibraryModel.shared.restartNotice = L("A game ran since Madeira was opened. Downloads and menus can be slow until Madeira is reopened. Tap Close Madeira, then open Madeira again. The download keeps what it has so far.")
+            SteamLog.event("[restart-hint] a download started after a game ran in this app run")
+        }
         startTimer()
         pump()
     }
+    private static var restartHintShown = false
 
     func pause(_ appID: Int) {
         if let current = active, current.id == appID {
