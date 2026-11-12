@@ -27,9 +27,9 @@ enum MadeiraConfig {
         "jumbo-mb", "jumbo-keep-mb", "iat-noexec", "vmwatch", "no-local-read", "vsps-fill",
     ]
 
-    static var documents: URL? {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-    }
+    /// Looked up once: FileManager.urls(for:in:) touches the file system on every call, and the
+    /// library asked for it (through all()) many times per redraw on the main thread.
+    static let documents: URL? = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     static var url: URL? { documents?.appendingPathComponent(fileName) }
     static var present: Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
@@ -38,8 +38,23 @@ enum MadeiraConfig {
     /// Cached: the library reads switches while it builds a page, which is the main thread in the middle
     /// of a scroll, and reading and parsing the file each time cost frames. Each call stats the file (a change by
     /// anyone is seen at once) and parses it again only when its modification time or size moved.
+    /// The stat itself is skipped when the last one was under a second ago: during a download the
+    /// library redraws several times a second and every card read switches, so the main thread spent
+    /// most of its time in stat (Test 12 log, Nov 11). Madeira's own writes call invalidate().
     static func all() -> [String: String] {
         guard let u = url else { return [:] }
+        let now = ProcessInfo.processInfo.systemUptime
+        cache.lock.lock()
+        // [cfg-calls]: says in the log when the cache is read hundreds of times a second (a screen
+        // redrawing in a loop), once per 10 s at most.
+        cache.calls += 1
+        if now - cache.windowStart >= 10 {
+            let rate = Double(cache.calls) / (now - cache.windowStart)
+            if cache.windowStart > 0, rate > 200 { fputs("[cfg-calls] madeira.cfg read \(Int(rate)) times a second\n", stderr) }
+            cache.calls = 0; cache.windowStart = now
+        }
+        if let hit = cache.value, now - cache.checkedAt < 1.0 { cache.lock.unlock(); return hit }
+        cache.lock.unlock()
         var info = stat()
         #if os(Linux)   // the host checks compile this file on Linux, where stat has st_mtim
         let stamp: String = stat(u.path, &info) == 0 ? "\(info.st_mtim.tv_sec).\(info.st_mtim.tv_nsec).\(info.st_size)" : ""
@@ -48,6 +63,7 @@ enum MadeiraConfig {
         #endif
         cache.lock.lock()
         defer { cache.lock.unlock() }
+        cache.checkedAt = now
         if let hit = cache.value, cache.stamp == stamp { return hit }
         let parsed = stamp.isEmpty ? [:] : ((try? String(contentsOf: u, encoding: .utf8)).map(parse) ?? [:])
         cache.value = parsed; cache.stamp = stamp; cache.exists = !stamp.isEmpty
@@ -59,6 +75,9 @@ enum MadeiraConfig {
         var value: [String: String]?
         var stamp = ""
         var exists = false
+        var checkedAt: TimeInterval = -1_000
+        var calls = 0
+        var windowStart: TimeInterval = 0
     }
     private static let cache = Cache()
     /// `present`, from the same cache as `all()`: no file system call per read.
