@@ -3196,6 +3196,9 @@ struct LibraryDetail: View {
                 TextField("Launch arguments", text: $entry.arguments.plainLaunchArguments, axis: .vertical)
                     .font(.body.monospaced()).lineLimit(1...4)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).smartPunctuationOff()
+                    // Saved as it changes: this page is pushed on the game page, which saves only when it
+                    // goes away (and not at all after a Play, `leaving`), so cleared arguments came back.
+                    .onChange(of: entry.arguments) { _, _ in model.save(entry) }
                 LaunchFlagChips(arguments: $entry.arguments)
                 // [battle-net] Battle.net: one button per Blizzard game.
                 if BattleNet.enabled, BattleNet.isBattleNet(entry) { BattleNetGameChips(arguments: $entry.arguments) }
