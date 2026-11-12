@@ -2112,19 +2112,24 @@ final class LibraryModel: ObservableObject {
         LogStore.shared.log("[frontend] Quit game: back to the library; the game closes behind it")
         LogTrail.ending("Quit game")
         let dock = DockStartScreen.shared.active
+        // Quit is silent at once: the game's sound stops now (endpoint muted and halted),
+        // while the game keeps its grace period below to save and close.
+        _ = madeira_audio_background(0, 1, 1)
         requestQuit()
         finish()
         MainActor.assumeIsolated { EndedSessionSurface.hide(reason: "quit", whileClosing: true) }   // a button action: main thread
         let asked = Date()
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { timer in
             MainActor.assumeIsolated {
-                if wine_process_is_running() == 0 && wineserver_is_running() == 0 { timer.invalidate(); return }
+                // The game is gone: lift the Quit mute so the next game has sound.
+                if wine_process_is_running() == 0 && wineserver_is_running() == 0 { timer.invalidate(); _ = madeira_audio_background(0, 0, 0); return }
                 let ended = dock && MadeiraDock.pollReport().result == 0
                 let late = Date().timeIntervalSince(asked) > Self.forceCloseAfter
                 guard ended || late else { return }
                 timer.invalidate()
                 winios_close_desktop()
                 wine_session_quit_asked()   // quit-ends-children
+                _ = madeira_audio_background(0, 0, 0)   // lift the Quit mute for the next game
                 LogStore.shared.log("[frontend] Quit game: closing the desktop behind the library (\(ended ? "the Dock game ended" : "\(Int(Self.forceCloseAfter)) s after Quit"))")
             }
         }
