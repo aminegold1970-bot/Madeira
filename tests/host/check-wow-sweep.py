@@ -70,9 +70,9 @@ print("PASS: syscalls never return into a block, thunk call/re-dispatch, park/un
 
 # ---- Part B: behaviour of the production parking code
 td = mod[mod.index("struct FrontendThreadData {"):mod.index("class WowSyscallHandler;")]
-park = mod[mod.index("static bool IosWowSweepEnabled()"):mod.index("// Returns the HOST address of the 32-bit TEB")]
-park = park[:park.rindex("#endif")]
-entry = function(mod, 'extern "C" void IosWowSyscallC(')
+# Since the FEX pin of #461 the parking code ends an #ifdef FEX_IOS_HOST block: leave its #endif out.
+park = mod[mod.index("static bool IosWowSweepEnabled()"):mod.index("// Returns the HOST address of the 32-bit TEB")].replace("\n#endif\n", "\n")
+resume = mod[mod.index("struct IosSyscallResume {"):mod.index("// Same arguments as SyscallHandler::HandleSyscall")]
 code = r"""
 #include <atomic>
 #include <cstdint>
