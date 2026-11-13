@@ -8690,6 +8690,8 @@ static int ios_sc2_rdr2;
  * On a 512 GB map nothing changes: the band stays [0x7000000000, 0x8000000000) and the floor is the
  * one below. env.MADEIRA_SMALL_MAP_FIX = 0 keeps the 512 GB numbers on every map. */
 #define IOS_SMALL_MAP_FLOOR   0x400000000ULL   /* 16 GB: above the image, malloc zones, shared cache, JIT RW alias */
+#define IOS_TINY_MAP_FLOOR    0x200000000ULL   /* 8 GB on a map that ends below 32 GB (iPad8,11: 0x458000000), as ios_wow_band's tiny-map branch */
+static ULONG_PTR ios_small_map_floor = IOS_SMALL_MAP_FLOOR;   /* set with ios_small_map in virtual_init */
 #define IOS_SMALL_MAP_ADDR_LO 0x100000000ULL   /* 4 GB: lowest guest data address (TEBs at 0x13ffe0000) */
 int ios_small_map;
 uintptr_t ios_guest_band_lo = 0x7000000000ULL, ios_guest_band_hi = 0x8000000000ULL;      /* fault addresses */
@@ -8713,7 +8715,7 @@ static inline ULONG_PTR ios_usable_va_floor_big(void)
 static inline ULONG_PTR ios_usable_va_floor_get(void)
 {
     /* ios26-small-map: 0x7000000000 + pool is past the end of a 63 GB map */
-    if (ios_small_map) return (ULONG_PTR)IOS_SMALL_MAP_FLOOR;
+    if (ios_small_map) return ios_small_map_floor;
     return ios_usable_va_floor_big();
 }
 #define ios_usable_va_floor (ios_usable_va_floor_get())
@@ -9028,11 +9030,14 @@ static int   ios_scan_fail_errno;
  * problem is placement, if it is tiny the window is genuinely full. */
 static void ios_furniture_census( void )
 {
-    const mach_vm_address_t LO = 0x7000000000ULL, HI = 0x73ffff0000ULL;
+    mach_vm_address_t LO = 0x7000000000ULL, HI = 0x73ffff0000ULL;
     struct { unsigned long long base, size; unsigned prot; } top[16];
     unsigned ntop = 0, nregions = 0, k;
-    unsigned long long mapped = 0, biggest_gap = 0, gap_at = 0, prev_end = LO;
-    mach_vm_address_t a = LO;
+    unsigned long long mapped = 0, biggest_gap = 0, gap_at = 0, prev_end;
+    mach_vm_address_t a;
+
+    if (ios_small_map) { LO = ios_small_map_floor; HI = ios_guest_band_hi; }   /* small-map-end: the map's own furniture range */
+    prev_end = LO; a = LO;
 
     for (;;)
     {
@@ -27084,6 +27089,7 @@ static void *get_host_addr_space_limit(void)
          * real top between the two powers of two anyway, so a device log shows that
          * the whole map is reachable. Log only; one fixed 16 KB allocation per step,
          * given back at once, before anything else maps. */
+        UINT_PTR probed = 0;   /* small-map-end: the ml1310 probe's answer */
         {
             UINT_PTR lo = addr, hi = addr << 1;
 
@@ -27100,6 +27106,24 @@ static void *get_host_addr_space_limit(void)
             dprintf( 2, "[va-limit] ml1310 probed top=%p (64 KB steps) walk=%p: %s\n", (void *)lo, walked,
                      (void *)lo <= walked ? "the walk covers the whole map"
                                           : "the walk UNDER-reads the map (kernel max decides below)" );
+            probed = lo;
+        }
+
+        /* small-map-end: the walk can only over-read. When the probed top is well below it
+         * (iPad8,11 on iPadOS 26: walk 0x800000000, map end 0x458000000), use the probe:
+         * otherwise user_space_limit lies past the map and every top-down placement lands in a
+         * range iOS refuses ("iOS REFUSED A FREE ADDRESS" at 0x7ffe00000). On a 512 GB map the
+         * whole probed range is mappable, the probe ends within 64 KB of the walk and nothing
+         * changes. Off with env.MADEIRA_SMALL_MAP_FIX = 0. */
+        {
+            const char *e = getenv( "MADEIRA_SMALL_MAP_FIX" );
+            probed &= ~(UINT_PTR)0xffff;
+            if (!(e && e[0] == '0') && probed >= 0x100000000ULL && (UINT_PTR)walked > probed &&
+                (UINT_PTR)walked - probed > (256ULL << 20))
+            {
+                dprintf( 2, "[va-limit] using the probed top %p: the walk %p over-reads the map\n", (void *)probed, walked );
+                return (void *)probed;
+            }
         }
 
         if (task_info( mach_task_self(), TASK_VM_INFO, (task_info_t)&vmi, &cnt ) == KERN_SUCCESS)
@@ -29000,7 +29024,8 @@ void virtual_init(void)
         {
             ios_guest_band_lo    = IOS_SMALL_MAP_ADDR_LO;
             ios_guest_band_hi    = (uintptr_t)host_addr_space_limit;
-            ios_guest_band_pc_lo = IOS_SMALL_MAP_FLOOR;
+            ios_small_map_floor  = (uintptr_t)host_addr_space_limit >= 0x800000000ULL ? IOS_SMALL_MAP_FLOOR : IOS_TINY_MAP_FLOOR;
+            ios_guest_band_pc_lo = ios_small_map_floor;
             ios_small_map = 1;
             dprintf( 2, "[small-map] the address map ends at %p (no extended VA): guest faults at [%p,%p), "
                         "guest pcs from %p, usable floor %p; off: env.MADEIRA_SMALL_MAP_FIX = 0\n",

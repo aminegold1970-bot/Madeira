@@ -20,7 +20,11 @@ i_set = V.find('host_addr_space_limit = get_host_addr_space_limit();'); i_small 
 check(0 < i_set < i_small, 'the small-map decision comes after host_addr_space_limit is known')
 check('if (ios_small_map)\n        dprintf( 2, "[small-map] cage holdback skipped' in V
       and 'else if (anon_mmap_fixed( (void *)(uintptr_t)IOS_CAGE_BASE' in V, 'the cage holdback is skipped on a small map only')
-check(V.count('if (ios_small_map) return (ULONG_PTR)IOS_SMALL_MAP_FLOOR;') == 1, 'the usable floor is 16 GB on a small map')
+check(V.count('if (ios_small_map) return ios_small_map_floor;') == 1
+      and '>= 0x800000000ULL ? IOS_SMALL_MAP_FLOOR : IOS_TINY_MAP_FLOOR' in V, 'the usable floor is 16 GB on a small map, 8 GB when it ends below 32 GB')
+check('[va-limit] using the probed top %p' in V and '(UINT_PTR)walked - probed > (256ULL << 20)' in V
+      and 'probed >= 0x100000000ULL' in V, 'the probed top replaces an over-reading walk (more than 256 MB, at least 4 GB)')
+check('if (ios_small_map) { LO = ios_small_map_floor; HI = ios_guest_band_hi; }' in V, 'the furniture census follows the map on a small map')
 check('*floor = ios_usable_va_floor_big();' in V, 'ios_wow_band still tests with the 512 GB floor (its small-map branch is unchanged)')
 check('0x7000000000ull && p < 0x8000000000ull' not in S and '0x7000000000ull && a < 0x8000000000ull' not in S,
       'ios_fault_is_foreign has no hard-coded band left')
