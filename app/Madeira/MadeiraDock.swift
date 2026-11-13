@@ -242,6 +242,10 @@ enum MadeiraDock {
                 if fields["session-unsupported-client"] == "1" || fields["session-user-method-mismatch"] != nil {
                     return "Madeira Dock does not support this Steam client build. Dock only drives client builds it has verified; the log has the client fingerprint and the failed check."
                 }
+                // [dock-code30] Steam's saved sign-in was refused as input (Sentry F9, Fallout: New Vegas).
+                if fields["session-account-input-invalid"] == "1" {
+                    return "Steam's saved sign-in has expired on this device. Sign in to Steam again in Madeira, then start the game."
+                }
                 return "Madeira Dock could not initialize the Steam session (code 30). Export the log to identify the failed check."
             }
             // The host waits 90 s after sign-in for Valve's client to count the game
