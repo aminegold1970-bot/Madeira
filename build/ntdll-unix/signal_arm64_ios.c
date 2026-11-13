@@ -11692,6 +11692,8 @@ static int ios_fault_is_foreign( const void *pc, const void *addr )
     extern void *ios_jit_rx_base_global;
     extern void *ios_jit_rw_base_global;
     extern size_t ios_jit_pool_size_global;
+    extern int ios_small_map;
+    extern uintptr_t ios_guest_band_lo, ios_guest_band_hi, ios_guest_band_pc_lo;   /* virtual_ios.c, ios26-small-map */
     uintptr_t p = (uintptr_t)pc, a = (uintptr_t)addr, tsd_base = 0;
     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
     uintptr_t rw = (uintptr_t)ios_jit_rw_base_global;
@@ -11708,7 +11710,7 @@ static int ios_fault_is_foreign( const void *pc, const void *addr )
     if (sz && rx && p >= rx && p < rx + sz) return 0;
     if (sz && rw && p >= rw && p < rw + sz) return 0;
     if (ios_jit_low_contains( p ) || ios_jit_low_rw_contains( p )) return 0;   /* madeira-bcd pool-low */
-    if (p >= 0x7000000000ull && p < 0x8000000000ull) return 0;  /* guest | PA | FEX bands */
+    if (p >= ios_guest_band_pc_lo && p < ios_guest_band_hi) return 0;  /* guest | PA | FEX bands (ios26-small-map: the map's own on a small map) */
 
     /* host code, but touching emulator-managed memory (guard page, pool alias,
      * guest buffer handed to Metal): the repair paths below are still correct */
@@ -11717,7 +11719,19 @@ static int ios_fault_is_foreign( const void *pc, const void *addr )
         if (sz && rx && a >= rx && a < rx + sz) return 0;
         if (sz && rw && a >= rw && a < rw + sz) return 0;
         if (ios_jit_low_contains( a ) || ios_jit_low_rw_contains( a )) return 0;   /* madeira-bcd pool-low */
-        if (a >= 0x7000000000ull && a < 0x8000000000ull) return 0;
+        if (a >= ios_guest_band_lo && a < ios_guest_band_hi) return 0;
+    }
+    if (ios_small_map)
+    {
+        /* ios26-small-map: say which range the declined fault was tested against (capped) */
+        static int said;
+        if (said < 8)
+        {
+            said++;
+            dprintf( 2, "[small-map] declined fault pc=%p addr=%p: outside guest faults [%p,%p) and guest pcs from %p, "
+                        "thread %u has no TEB\n", pc, addr, (void *)ios_guest_band_lo, (void *)ios_guest_band_hi,
+                     (void *)ios_guest_band_pc_lo, (unsigned)pthread_mach_thread_np( pthread_self() ) );
+        }
     }
     return 1;
 }

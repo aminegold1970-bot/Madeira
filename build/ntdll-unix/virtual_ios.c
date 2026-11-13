@@ -8682,7 +8682,21 @@ static int ios_sc_layout_mode = -1;
  * it moves the floor down to the end of libcef.dll's smaller pools. */
 static int ios_sc2_rdr2;
 
-static inline ULONG_PTR ios_usable_va_floor_get(void)
+/* ios26-small-map: a device whose address map ends at or below 0x7000000000 (iOS 26 without the
+ * extended-virtual-addressing entitlement: TASK_VM_INFO.max_address 0xfc0000000, 63 GB) has no
+ * [0x7000000000, 0x8000000000) guest band at all; Wine puts its TEBs, PEB and furniture in the low
+ * part of the map (0x13ffe0000, 0x3fffe0000, 0xfbffe0000 in iOS 26 logs). Set once in virtual_init,
+ * right after host_addr_space_limit, and read lock-free by the signal path (ios_fault_is_foreign).
+ * On a 512 GB map nothing changes: the band stays [0x7000000000, 0x8000000000) and the floor is the
+ * one below. env.MADEIRA_SMALL_MAP_FIX = 0 keeps the 512 GB numbers on every map. */
+#define IOS_SMALL_MAP_FLOOR   0x400000000ULL   /* 16 GB: above the image, malloc zones, shared cache, JIT RW alias */
+#define IOS_SMALL_MAP_ADDR_LO 0x100000000ULL   /* 4 GB: lowest guest data address (TEBs at 0x13ffe0000) */
+int ios_small_map;
+uintptr_t ios_guest_band_lo = 0x7000000000ULL, ios_guest_band_hi = 0x8000000000ULL;      /* fault addresses */
+uintptr_t ios_guest_band_pc_lo = 0x7000000000ULL;                                         /* fault pcs */
+
+/* The floor as on a 512 GB map (ios_wow_band uses it to detect a small map). */
+static inline ULONG_PTR ios_usable_va_floor_big(void)
 {
     size_t sz = ios_jit_pool_size_global;
     if (ios_sc_layout_mode == 2 && ios_sc2_rdr2) return (ULONG_PTR)0x7010000000ULL;   /* IOS_SC2_RDR2_FLOOR */
@@ -8695,6 +8709,12 @@ static inline ULONG_PTR ios_usable_va_floor_get(void)
         if (end > (ULONG_PTR)0x7000000000ULL + sz && end < (ULONG_PTR)0x7400000000ULL) return end;
     }
     return (ULONG_PTR)0x7000000000ULL + (ULONG_PTR)(sz ? sz : (896ULL << 20));
+}
+static inline ULONG_PTR ios_usable_va_floor_get(void)
+{
+    /* ios26-small-map: 0x7000000000 + pool is past the end of a 63 GB map */
+    if (ios_small_map) return (ULONG_PTR)IOS_SMALL_MAP_FLOOR;
+    return ios_usable_va_floor_big();
 }
 #define ios_usable_va_floor (ios_usable_va_floor_get())
 
@@ -11738,7 +11758,7 @@ static void ios_wow_band( ULONG_PTR *floor, ULONG_PTR *ceil )
     static int announced;
     ULONG_PTR kern_max = ios_wow_map_end();
 
-    *floor = ios_usable_va_floor;
+    *floor = ios_usable_va_floor_big();   /* ios26-small-map: its small-map test below needs the 512 GB floor */
     *ceil  = ios_furniture_ceiling ? ios_furniture_ceiling : (ULONG_PTR)user_space_limit;
     if (*ceil > IOS_WOW_CEF_POOLS_START) *ceil = IOS_WOW_CEF_POOLS_START;
 
@@ -28973,9 +28993,28 @@ void virtual_init(void)
     ios_sc2_boot_holds();
     if (ios_sc_layout_mode == 2) ios_cage_base = IOS_SC2_CAGE_BASE;
 
+    /* ios26-small-map: a map that ends at or below 0x7000000000 has no high guest band */
+    {
+        const char *e = getenv( "MADEIRA_SMALL_MAP_FIX" );
+        if (!(e && e[0] == '0') && host_addr_space_limit && (uintptr_t)host_addr_space_limit <= 0x7000000000ULL)
+        {
+            ios_guest_band_lo    = IOS_SMALL_MAP_ADDR_LO;
+            ios_guest_band_hi    = (uintptr_t)host_addr_space_limit;
+            ios_guest_band_pc_lo = IOS_SMALL_MAP_FLOOR;
+            ios_small_map = 1;
+            dprintf( 2, "[small-map] the address map ends at %p (no extended VA): guest faults at [%p,%p), "
+                        "guest pcs from %p, usable floor %p; off: env.MADEIRA_SMALL_MAP_FIX = 0\n",
+                     host_addr_space_limit, (void *)ios_guest_band_lo, (void *)ios_guest_band_hi,
+                     (void *)ios_guest_band_pc_lo, (void *)ios_usable_va_floor );
+        }
+    }
+
     /* ml433 (#72): hold back the only 8GB-aligned stretch in the guest band
      * before top-down placement can put furniture in it — see IOS_CAGE_BASE. */
-    if (anon_mmap_fixed( (void *)(uintptr_t)IOS_CAGE_BASE, IOS_CAGE_REAL_SIZE, PROT_NONE, 0 ) != MAP_FAILED)
+    if (ios_small_map)
+        dprintf( 2, "[small-map] cage holdback skipped: 0x%llx is past the end of the map (%p)\n",
+                 (unsigned long long)IOS_CAGE_BASE, host_addr_space_limit );
+    else if (anon_mmap_fixed( (void *)(uintptr_t)IOS_CAGE_BASE, IOS_CAGE_REAL_SIZE, PROT_NONE, 0 ) != MAP_FAILED)
     {
         ios_cage_holdback_live = 1;
         dprintf( 2, "[cage] holdback reserved 0x%llx+0x%llx rev=ml433\n",
