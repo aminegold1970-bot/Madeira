@@ -967,6 +967,39 @@ __attribute__((constructor(101), used)) static void madeira_early_va_claim(void)
             madeira_early_intruder_tag = info.user_tag; madeira_early_intruder_prot = (unsigned)info.protection;
         }
     }
+    /* [early-pool] when the run directly above the window is shorter than 256MB because a
+     * mapping was already there before this constructor (Sentry 8A, iOS 27: a VM tag 1 malloc
+     * region at 0x14bd00000, the pool SHRINKING from 1152MB to 592MB), hold the largest run ABOVE
+     * that mapping instead of none: StikJITHelper releases the placeholder before the debugger's
+     * first-fit RX request and plugs the lower holes, so the pool lands there. Below 0x190000000,
+     * like the intruder scan; up to 1152MB (the default pool), 16MB steps, at most 8 regions
+     * skipped. Nothing changes when the run above the window was obtained.
+     * Off: madeira.cfg early-pool-above = 0. */
+    if (!madeira_early_pool_size && madeira_cfg_bool("early-pool-above", 1)) {
+        vm_address_t probe = win + winsz;
+        int hop;
+        for (hop = 0; hop < 8 && !madeira_early_pool_size; hop++) {
+            vm_address_t ra = probe, start;
+            vm_size_t rs = 0;
+            natural_t depth = 0;
+            vm_region_submap_info_data_64_t info;
+            mach_msg_type_number_t cnt = VM_REGION_SUBMAP_INFO_COUNT_64;
+            if (vm_region_recurse_64(mach_task_self(), &ra, &rs, &depth, (vm_region_recurse_info_t)&info, &cnt) != KERN_SUCCESS)
+                break;
+            start = (ra + rs + (16ul << 20) - 1) & ~(vm_address_t)((16ul << 20) - 1);
+            if (start >= 0x190000000ul) break;
+            for (sz = 1152ul << 20; sz >= (256ul << 20); sz -= (16ul << 20)) {
+                if (start + sz > 0x190000000ul) continue;
+                a = start;
+                if (vm_allocate(mach_task_self(), &a, sz, VM_FLAGS_FIXED) == KERN_SUCCESS && a == start) {
+                    vm_protect(mach_task_self(), a, sz, 0, VM_PROT_NONE);
+                    madeira_early_pool_base = a; madeira_early_pool_size = sz;
+                    break;
+                }
+            }
+            probe = start;
+        }
+    }
 }
 
 /* ml1249: METAL API VALIDATION ON DEMAND.
