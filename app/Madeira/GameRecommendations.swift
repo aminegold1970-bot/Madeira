@@ -1532,6 +1532,8 @@ extension GameRecommendations {
                    programs: [], steamPrograms: [], list: minecraftDungeons2),
         SteamTitle(appIDs: [2524850], folders: ["denshattack"],
                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
+        SteamTitle(appIDs: [2679460], folders: ["metaphor refantazio", "metaphor: refantazio"],
+                   programs: ["metaphor.exe"], steamPrograms: [], list: metaphorReFantazio),
         SteamTitle(appIDs: [3259780], folders: ["final fantasy resonance"],
                    programs: [], steamPrograms: [], list: finalFantasyResonance),
         SteamTitle(appIDs: [4474710], folders: ["final fantasy resonance demo"],
@@ -1890,6 +1892,18 @@ extension GameRecommendations {
 
     /// The full game's captured runs exhaust the image pool loading AVRT for XAudio2.
     /// Keep code buffers in the existing lower region; inferred from logs, not device-tested.
+    /// Metaphor: ReFantazio (Steam): the exe stopped at its first instructions with "Unhandled illegal
+    /// instruction at 0x14000129B" while the library had AVX off ([bcd] ... avx=0, Sentry ER). The standard
+    /// line with the game's AVX switch on (Game details). Not device-tested; App ID 2679460 not checked here.
+    static let metaphorReFantazio = GameRecommendation(
+        id: "metaphor-refantazio", title: "Metaphor: ReFantazio", version: 1,
+        config: """
+        # Madeira's recommended settings for Metaphor: ReFantazio.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        """,
+        avx: true)
+
     static let finalFantasyResonance = GameRecommendation(
         id: "final-fantasy-resonance", title: "FINAL FANTASY RESONANCE", version: 1,
         config: """
