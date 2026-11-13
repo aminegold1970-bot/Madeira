@@ -358,8 +358,12 @@ enum LogTrail {
     private static var warnings = 0
 
     static func clock(_ date: Date) -> String {
+        // [plain-time] HH:mm:ss in local time from localtime_r: a new DateFormatter per call crashed
+        // inside ICU (Sentry 9J/9N/AX/E3). Same text. Off: env.MADEIRA_PLAIN_TIME = 0.
+        if plainTime { return PlainTime.text(date, utc: false, withDate: false) }
         let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f.string(from: date)
     }
+    private static let plainTime = MadeiraConfig.flag("MADEIRA_PLAIN_TIME", fallback: true)
 
     /// The last run ended while a game ran: say so, with the steps it got to.
     private static func reportLastRun() {
@@ -890,5 +894,18 @@ enum LogRuns {
             result = head + "\n--- (cut here: the run's lines were over \(maxBytes / 1000) KB) ---\n" + tail
         }
         return result
+    }
+}
+
+/// [plain-time] Clock text without Foundation's DateFormatter (ICU), for LogTrail.clock and
+/// CrashReports.stamp: "HH:mm:ss" or "yyyy-MM-dd HH:mm:ss", local time or UTC.
+enum PlainTime {
+    static func text(_ date: Date, utc: Bool, withDate: Bool) -> String {
+        var t = time_t(date.timeIntervalSince1970.rounded(.down))
+        var parts = tm()
+        if utc { gmtime_r(&t, &parts) } else { localtime_r(&t, &parts) }
+        let hms = String(format: "%02d:%02d:%02d", parts.tm_hour, parts.tm_min, parts.tm_sec)
+        guard withDate else { return hms }
+        return String(format: "%04d-%02d-%02d ", parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday) + hms
     }
 }

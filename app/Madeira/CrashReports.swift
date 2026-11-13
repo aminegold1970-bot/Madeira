@@ -178,12 +178,16 @@ enum CrashReports {
     // MARK: The log trail
 
     private static func stamp(_ date: Date) -> String {
+        // [plain-time] the same "yyyy-MM-dd HH:mm:ss" UTC text without a DateFormatter (Sentry E2 crashed in it).
+        if plainTime { return PlainTime.text(date, utc: true, withDate: true) }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")
         f.dateFormat = "yyyy-MM-dd HH:mm:ss"
         return f.string(from: date)
     }
+
+    private static let plainTime = MadeiraConfig.flag("MADEIRA_PLAIN_TIME", fallback: true)
 
     private static func tailFiles() -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
