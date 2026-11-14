@@ -363,7 +363,7 @@ enum LogTrail {
         if plainTime { return PlainTime.text(date, utc: false, withDate: false) }
         let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f.string(from: date)
     }
-    private static let plainTime = MadeiraConfig.flag("MADEIRA_PLAIN_TIME", fallback: true)
+    static let plainTime = MadeiraConfig.flag("MADEIRA_PLAIN_TIME", fallback: true)
 
     /// The last run ended while a game ran: say so, with the steps it got to.
     private static func reportLastRun() {
