@@ -1404,6 +1404,9 @@ func steamActionLabel(_ title: String, symbol: String) -> some View {
 /// The session menu's "Upload saves and close Madeira" (SteamOwnedLibrary.uploadForQuit).
 struct SteamCloudQuitRow: View {
     let appID: Int
+    /// The Session menu's Quit game button: drawn beside Upload saves, or alone when
+    /// the upload is not offered (not signed in).
+    var beside: AnyView? = nil
     @ObservedObject private var steam = SteamOwnedLibrary.shared
     @State private var confirmReplace = false
 
@@ -1422,8 +1425,20 @@ struct SteamCloudQuitRow: View {
     var body: some View {
         if SteamOwnedLibrary.cloudQuitEnabled, steam.signedIn {
             VStack(alignment: .leading, spacing: 8) {
-                Button("Upload saves and close Madeira", systemImage: "icloud.and.arrow.up") { run(replaceCloud: false) }
-                    .disabled(working)
+                if let beside {
+                    HStack(spacing: 10) {
+                        Button { run(replaceCloud: false) } label: {
+                            VStack(spacing: 2) {
+                                Label("Upload saves", systemImage: "icloud.and.arrow.up")
+                                Text("and close").font(.caption2).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity)
+                        }.buttonStyle(.bordered).disabled(working)
+                        beside
+                    }
+                } else {
+                    Button("Upload saves and close Madeira", systemImage: "icloud.and.arrow.up") { run(replaceCloud: false) }
+                        .disabled(working)
+                }
                 switch steam.cloudQuit {
                 case .working(let text):
                     HStack(spacing: 10) { ProgressView(); Text(text).font(.callout) }
@@ -1446,6 +1461,8 @@ struct SteamCloudQuitRow: View {
                 Text("Save in the game first. Uploads this game's saves to Steam Cloud, then closes Madeira; Steam in this session is signed out when the upload starts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+        } else if let beside {
+            beside
         }
     }
 }
