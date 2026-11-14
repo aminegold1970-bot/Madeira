@@ -478,6 +478,55 @@ final class SteamOwnedLibrary: ObservableObject {
         }
     }
 
+    // MARK: Add a free game
+
+    /// The app ID in what the player typed: the number itself, or a store or
+    /// SteamDB link with `/app/<id>` in it. nil when there is none.
+    nonisolated static func freeGameAppID(_ text: String) -> UInt32? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let id = UInt32(text), id > 0 { return id }
+        guard let range = text.range(of: "/app/") else { return nil }
+        let digits = text[range.upperBound...].prefix { $0.isASCII && $0.isNumber }
+        guard let id = UInt32(digits), id > 0 else { return nil }
+        return id
+    }
+
+    /// Adds a free Steam game to the signed-in account (Steam's free license, as
+    /// its "Add to Library" button does), then rereads the library so the game
+    /// shows. A free game the account never added has no license, so it is not
+    /// in the license list the library is built from. Returns what to tell the player.
+    func addFreeGame(_ text: String) async -> String {
+        guard let appID = Self.freeGameAppID(text) else {
+            return L("Type the game's Steam app ID (the number in its store link), or paste the store link.")
+        }
+        guard Self.enabled, signedIn else { return L("Sign in to Steam first.") }
+        guard !inSession else { return L("Quit the game that is running, then try again.") }
+        if let game = game(Int(appID)) {
+            return String(format: L("%@ is already in your Steam library."), game.name)
+        }
+        do {
+            let answer = try await fetcher.requestFreeLicense(appID: appID)
+            guard answer.eresult == 1, !(answer.grantedApps.isEmpty && answer.grantedPackages.isEmpty) else {
+                return L("Steam did not add this game. It may not be free, or it may not be available in your region.")
+            }
+            // Steam pushes the new license list on its own just after the grant; read the
+            // library until the game is in it (the push replaces the list the library reads).
+            for attempt in 1...4 {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                await refreshLibrary(interactive: false)
+                if let game = game(Int(appID)) {
+                    SteamLog.event("[steam-free] added app=\(appID) reads=\(attempt)")
+                    return String(format: L("%@ was added to your Steam library."), game.name)
+                }
+            }
+            SteamLog.event("[steam-free] granted app=\(appID) but not in the Windows library yet")
+            return L("Steam added the game to your account, but it has no Windows version Madeira can install, or it needs a pull down on the library to show.")
+        } catch {
+            handleSessionError(error, context: "free", report: false)
+            return SteamSignIn.message(error)
+        }
+    }
+
     private func writeCache() {
         guard let account = cachedAccount, let updated = libraryUpdated else { return }
         try? FileManager.default.createDirectory(at: Self.supportFolder, withIntermediateDirectories: true)

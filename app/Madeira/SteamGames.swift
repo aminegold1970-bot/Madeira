@@ -476,6 +476,11 @@ struct SteamGamesSection: View {
     @State private var selected: SteamGameSelection?
     @State private var showSignIn = false
     @State private var showWorkshop = false
+    /// Add a Free Game: the alert that asks for the app ID or link, and Steam's answer.
+    @State private var askingFree = false
+    @State private var freeText = ""
+    @State private var addingFree = false
+    @State private var freeResult: String?
 
     /// MADEIRA_LIBRARY_COLLAPSE=0: the section titles do not collapse.
     /// (new-look) Never in the new look: a store's page always shows its games.
@@ -626,6 +631,17 @@ struct SteamGamesSection: View {
                             }
                         }
                     }
+                    // (store page) A free game (TF2 and the like) shows only once the account has
+                    // added it on Steam; this asks Steam for its free license from here.
+                    if fold && signedIn {
+                        NewLookSheetButton(id: "steam-add-free", title: addingFree ? L("Adding…") : L("Add a Free Game"),
+                                           symbol: "plus") {
+                            guard !addingFree else { return }
+                            freeText = ""; askingFree = true
+                        }
+                        .frame(maxWidth: 360)
+                        .disabled(addingFree)
+                    }
                 }
             } else {
                 // Nothing to show yet: an empty placeholder keeps the scan below running.
@@ -657,6 +673,25 @@ struct SteamGamesSection: View {
             LibraryStoreSheets.shared.steamGame = nil
             selected = SteamGameSelection(id: game.id)
         }
+        .alert(L("Add a Free Game"), isPresented: $askingFree) {
+            TextField(L("App ID or store link"), text: $freeText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button(L("Add")) {
+                let text = freeText
+                addingFree = true
+                Task { @MainActor in
+                    freeResult = await steam.addFreeGame(text)
+                    addingFree = false
+                }
+            }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L("A free-to-play Steam game you have never added, such as Team Fortress 2 (440). Steam adds it to your account."))
+        }
+        .alert(L("Add a Free Game"), isPresented: Binding(get: { freeResult != nil }, set: { if !$0 { freeResult = nil } })) {
+            Button(L("OK"), role: .cancel) { freeResult = nil }
+        } message: { Text(freeResult ?? "") }
         .alert("Steam", isPresented: Binding(get: { steam.error != nil }, set: { if !$0 { steam.error = nil } })) {
             Button("OK", role: .cancel) { steam.error = nil }
         } message: { Text(steam.error ?? "") }
