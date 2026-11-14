@@ -98,6 +98,11 @@ PATCHED_FILES=(
     # forensics were reading three-week-old mystery code. The submodule
     # copy adds the [srv-conn]/[tcp-state]/[tcp-enum] probes.
     "sock:$WINE_SRC/server/sock.c:sock.o"
+    # [pipe-census] (log only, Battle.net freeze): the archive's named_pipe.o and
+    # completion.o were checked byte-identical to fresh compiles of the pin
+    # (Nov 14), so building them from the submodule changes nothing but the log.
+    "named_pipe:$WINE_SRC/server/named_pipe.c:named_pipe.o"
+    "completion:$WINE_SRC/server/completion.c:completion.o"
     # ml2101: the opt-in HID controller (MADEIRA_PAD_MODE = hid) and Wine's
     # hidparse.sys parser it builds its preparsed data with. New objects, not
     # replacements: both lists, as for every entry here.
@@ -194,6 +199,8 @@ REPLACEMENTS=(
     "winstation.o:winstation.o"
     "thread.o:thread.o"
     "sock.o:sock.o"
+    "named_pipe.o:named_pipe.o"   # [pipe-census]
+    "completion.o:completion.o"   # [pipe-census]
     "object.o:object.o"
     "async.o:async.o"
     # ml805: BOTH lists matter. PATCHED_FILES only compiles; REPLACEMENTS is what

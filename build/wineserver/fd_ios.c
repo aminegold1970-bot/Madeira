@@ -1903,6 +1903,18 @@ void main_loop(void)
                         ios_dump_stuck_waits();
                         /* [io-stuck]: log only, same 10 s cadence (see above main_loop) */
                         ios_dump_io_stuck( ios_client_fd_start );
+                        /* [pipe-census]: named pipes + completion ports (named_pipe.c, completion.c) */
+                        {
+                            extern void ios_pipe_census( void );
+                            extern void ios_completion_census( void );
+                            static int pc_on = -1;
+                            if (pc_on < 0)
+                            {
+                                const char *e = getenv( "MADEIRA_PIPE_CENSUS" );
+                                pc_on = !(e && *e == '0');
+                            }
+                            if (pc_on) { ios_pipe_census(); ios_completion_census(); }
+                        }
                     }
                 }
             }
