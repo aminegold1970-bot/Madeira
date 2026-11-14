@@ -4128,6 +4128,13 @@ enum ControlAction: Codable, Equatable, Hashable {
         }
     }
     var isPad: Bool { if case .pad = self { return true }; return false }
+    /// Pure mouse actions: the Mouse tab of the mapping panel lists these.
+    var isMouseAction: Bool {
+        switch self {
+        case .mouseLeft, .mouseRight, .mouseMiddle, .scrollUp, .scrollDown: return true
+        default: return false
+        }
+    }
     var padName: String? { if case .pad(let name) = self { return name }; return nil }
     var isPadStick: Bool { padName == "LS" || padName == "RS" }
 
@@ -4452,7 +4459,7 @@ struct TouchControlsOverlay: View {
                     }
                     if session && !m.editing { LibraryHUD() } else { topBar }
                     if m.editing, let i = m.index(of: m.selected) {
-                        MappingPanel(control: m.controls[i], screen: geo.size)
+                        MappingPanel(control: m.controls[i], screen: geo.size).id(m.controls[i].id)
                     } else if m.editing, let i = zones.index(of: zones.selected) {
                         GestureZonePanel(zone: zones.zones[i], screen: geo.size)
                     }
@@ -5072,8 +5079,17 @@ struct MappingPanel: View {
     let control: TouchControl
     let screen: CGSize
     @ObservedObject private var m = TouchControlsModel.shared
-    @State private var tab = 0                    // 0 keyboard, 1 controller
+    @ObservedObject private var library = LibraryModel.shared
+    @State private var tab: Int                   // 0 keyboard, 1 controller, 2 mouse
     @State private var resizeDiameter: CGFloat?
+    @State private var speedDraft: Double = 1
+    @State private var stickSpeedDraft: Double = 1
+
+    init(control: TouchControl, screen: CGSize) {
+        self.control = control
+        self.screen = screen
+        _tab = State(initialValue: control.action.isMouseAction ? 2 : 0)
+    }
 
 
     var body: some View {
@@ -5081,6 +5097,7 @@ struct MappingPanel: View {
             HStack(spacing: 0) {
                 tabButton(0, "keyboard")
                 tabButton(1, "gamecontroller")
+                tabButton(2, "computermouse", label: "Mouse")
                 Button {
                     if let i = m.index(of: control.id) { m.controls[i].locked = control.locked == true ? nil : true }
                 } label: {
@@ -5122,7 +5139,7 @@ struct MappingPanel: View {
                 .padding(.horizontal, 10)
             Rectangle().fill(.white.opacity(0.15)).frame(height: 1)
             ScrollView {
-                (tab == 0 ? AnyView(keyboardTab) : AnyView(controllerTab))
+                (tab == 0 ? AnyView(keyboardTab) : tab == 1 ? AnyView(controllerTab) : AnyView(mouseTab))
                     .padding(10)
             }
         }
@@ -5196,7 +5213,7 @@ struct MappingPanel: View {
             size: size)
     }
 
-    private func tabButton(_ i: Int, _ icon: String) -> some View {
+    private func tabButton(_ i: Int, _ icon: String, label: String? = nil) -> some View {
         Button { tab = i } label: {
             Image(systemName: icon)                       // stroke, not filled
                 .font(.system(size: 16, weight: .regular))
@@ -5204,6 +5221,7 @@ struct MappingPanel: View {
                 .frame(maxWidth: .infinity, minHeight: 36)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label ?? (i == 0 ? "Keyboard" : "Controller"))
     }
 
     // ---- catalogues ----
@@ -5227,9 +5245,7 @@ struct MappingPanel: View {
             if GamepadInput.keyboardMouseAvailable, !control.action.isPad, control.action != .none, control.action != .keyboardToggle {
                 bindingSection
             }
-            section("Pointer, sticks & special", [
-                ("L click", .mouseLeft), ("R click", .mouseRight), ("M click", .mouseMiddle),
-                ("Scroll up", .scrollUp), ("Scroll down", .scrollDown),
+            section("Sticks & special", [
                 ("WASD", .joystickWASD), ("Arrows", .joystickArrows),
                 ("Keyboard", .keyboardToggle), ("None", .none),
             ])
@@ -5253,6 +5269,60 @@ struct MappingPanel: View {
                 (".", .key(0xBE)), ("/", .key(0xBF)), ("`", .key(0xC0)),
             ])
             section("Numpad", numpad)
+        }
+    }
+
+    private var mouseTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            section("Mouse", [
+                ("L click", .mouseLeft), ("R click", .mouseRight), ("M click", .mouseMiddle),
+                ("Scroll up", .scrollUp), ("Scroll down", .scrollDown),
+            ])
+            if let game = library.activeEntry, library.current != nil {
+                mouseSettings(game)
+            }
+        }
+    }
+
+    /// The running game's Controls > Mouse settings: the same LibraryEntry fields (and so the
+    /// same env.MADEIRA_MOUSE_* lines) that Game details > Controls > Mouse writes.
+    private func mouseSettings(_ game: LibraryEntry) -> some View {
+        func store(_ change: (inout LibraryEntry) -> Void) {
+            guard var e = library.activeEntry else { return }
+            change(&e)
+            library.save(e)
+            library.activeEntry = e
+        }
+        func speedRow(_ title: String, _ draft: Binding<Double>, _ commit: @escaping (Double?) -> Void) -> some View {
+            HStack(spacing: 8) {
+                Text(title).font(.system(size: 12)).frame(width: 96, alignment: .leading)
+                Slider(value: draft, in: 0.25...3, step: 0.05) { editing in
+                    if !editing { commit(abs(draft.wrappedValue - 1) < 0.01 ? nil : draft.wrappedValue) }
+                }
+                Text("\(Int((draft.wrappedValue * 100).rounded()))%")
+                    .font(.system(size: 12).monospacedDigit()).frame(width: 42, alignment: .trailing)
+            }
+        }
+        func toggleRow(_ title: String, _ on: Bool, _ set: @escaping (Bool) -> Void) -> some View {
+            Toggle(title, isOn: Binding(get: { on }, set: set))
+                .font(.system(size: 12))
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("This game's mouse settings")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.45))
+            speedRow("Mouse speed", $speedDraft) { v in store { $0.mouseSpeed = v } }
+            speedRow("Stick speed", $stickSpeedDraft) { v in store { $0.stickMouseSpeed = v } }
+            toggleRow("Invert Y", game.mouseInvertY ?? false) { v in store { $0.mouseInvertY = v ? true : nil } }
+            toggleRow("Swap left and right", game.mouseSwapButtons ?? false) { v in store { $0.mouseSwapButtons = v ? true : nil } }
+            Text("Applies next time the game starts.")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.45))
+        }
+        .foregroundStyle(.white)
+        .onAppear {
+            speedDraft = game.mouseSpeed ?? 1
+            stickSpeedDraft = game.stickMouseSpeed ?? 1
         }
     }
 
