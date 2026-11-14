@@ -169,8 +169,8 @@ final class ProMotionIntent {
 
     private func kick() {
         if kickLayer == nil {
-            guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                .flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) ?? UIApplication.shared.connectedScenes
+            guard let window = UIApplication.shared.phoneScenes.compactMap({ $0 as? UIWindowScene })
+                .flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) ?? UIApplication.shared.phoneScenes
                 .compactMap({ $0 as? UIWindowScene }).flatMap({ $0.windows }).first else { return }
             let l = CALayer()
             l.frame = CGRect(x: 0, y: 0, width: 1, height: 1)

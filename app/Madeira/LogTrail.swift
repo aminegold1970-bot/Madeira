@@ -106,7 +106,7 @@ enum LogTrail {
     }
 
     @MainActor private static var keyWindow: UIWindow? {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        UIApplication.shared.phoneScenes.compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows).first { $0.isKeyWindow }
     }
 

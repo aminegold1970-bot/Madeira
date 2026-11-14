@@ -2375,7 +2375,7 @@ private enum LegacyPointerLock {
     }
 
     private static func keyWindow() -> UIWindow? {
-        UIApplication.shared.connectedScenes
+        UIApplication.shared.phoneScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }
             .first { $0.isKeyWindow }

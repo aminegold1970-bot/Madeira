@@ -4528,7 +4528,7 @@ struct LibraryHUD: View {
     /// be zero while the status bar is showing; the larger of the reported inset
     /// and the visible status bar's height is used.
     static func topInset(_ geo: GeometryProxy) -> CGFloat {
-        let bar = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let bar = UIApplication.shared.phoneScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }?.statusBarManager?.statusBarFrame.height ?? 0
         return max(geo.safeAreaInsets.top, bar)
     }
@@ -5390,7 +5390,7 @@ enum LibraryKeyboard {
     static func show() {
         // MADEIRA_FRONTEND_KEYBOARD=0: the game view's own keyboard instead.
         if !MadeiraConfig.flag("MADEIRA_FRONTEND_KEYBOARD") { MetalBackedView.toggleKeyboard(); return }
-        guard window == nil, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) else { return }
+        guard window == nil, let scene = UIApplication.shared.phoneScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) else { return }
         previous = scene.windows.first(where: { $0.isKeyWindow })
         let w = LibraryKeyboardWindow(windowScene: scene)
         w.windowLevel = .normal + 102; w.backgroundColor = .clear
@@ -5643,7 +5643,7 @@ private struct LaunchFloodShape: Shape {
 
     func begin(from frame: CGRect, appID: Int?, artwork: URL?) {
         guard enabled, !UIAccessibility.isReduceMotionEnabled, window == nil, !frame.isEmpty,
-              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+              let scene = UIApplication.shared.phoneScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }) else { return }
         let w = UIWindow(windowScene: scene)
         w.frame = scene.coordinateSpace.bounds

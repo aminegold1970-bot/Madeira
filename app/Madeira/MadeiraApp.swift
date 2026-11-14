@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct MadeiraApp: App {
+    @UIApplicationDelegateAdaptor(MadeiraAppDelegate.self) private var appDelegate
+
     init() {
         // Opt-in iPhone pointer experiments (PhonePointer.m): before any scene exists.
         madeira_phone_pointer_setup()
@@ -53,5 +55,84 @@ struct MadeiraApp: App {
                     ShortcutRouter.shared.handle(url)
                 }
         }
+    }
+}
+
+// MARK: External display (AirPlay, HDMI / USB-C)
+
+/// Without an external-display scene iOS only mirrors the phone, and the game's
+/// presenting layer (MetalHostView, a window-level CAMetalLayer view) did not
+/// come through mirroring: the TV stayed black or the game did not fill it.
+/// `env.MADEIRA_EXTERNAL_DISPLAY_FIX = 0` (madeira.cfg or the environment) goes
+/// back to plain mirroring. On by default.
+enum ExternalDisplay {
+    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_EXTERNAL_DISPLAY_FIX") }
+    /// A second screen holds the game's view; the phone's layout must leave it be.
+    @MainActor static var active = false
+    @MainActor private static var window: UIWindow?
+
+    @MainActor static func connect(_ scene: UIWindowScene) {
+        let w = UIWindow(windowScene: scene)
+        w.backgroundColor = .black
+        w.rootViewController = ExternalDisplayController()
+        w.isHidden = false
+        window = w
+        active = true
+        fputs("[display] external screen connected \(Int(scene.screen.bounds.width))x\(Int(scene.screen.bounds.height)): game view moved there\n", stderr)
+    }
+
+    @MainActor static func disconnect() {
+        guard active else { return }
+        active = false
+        window = nil
+        let host = MetalHostView.shared
+        host.removeFromSuperview()
+        if let phone = MetalBackedView.keyboardTarget?.window { phone.addSubview(host) }
+        MetalBackedView.refreshDisplayMode(reason: "external-gone")
+        fputs("[display] external screen gone: game view back on the phone\n", stderr)
+    }
+}
+
+/// Black screen holding the game's view, shaped like the guest display (Fit).
+final class ExternalDisplayController: UIViewController {
+    override func viewDidLoad() { view.backgroundColor = .black }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let host = MetalHostView.shared
+        if host.superview !== view { host.removeFromSuperview(); view.addSubview(host) }
+        var gw: Int32 = 0, gh: Int32 = 0
+        winios_screen_size(&gw, &gh)
+        host.frame = GameSurfaceLayout.rect(guest: CGSize(width: CGFloat(gw), height: CGFloat(gh)),
+                                            bounds: view.bounds, mode: .fit)
+    }
+}
+
+final class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let ws = scene as? UIWindowScene else { return }
+        Task { @MainActor in ExternalDisplay.connect(ws) }
+    }
+    func sceneDidDisconnect(_ scene: UIScene) {
+        Task { @MainActor in ExternalDisplay.disconnect() }
+    }
+}
+
+final class MadeiraAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        if connectingSceneSession.role == .windowExternalDisplayNonInteractive, ExternalDisplay.enabled {
+            config.delegateClass = ExternalDisplaySceneDelegate.self
+        }
+        return config
+    }
+}
+
+extension UIApplication {
+    /// The phone's own scenes: an external-display scene is not a place for
+    /// the controls, banners or overlays that look for "the" scene.
+    var phoneScenes: [UIScene] {
+        connectedScenes.filter { $0.session.role != .windowExternalDisplayNonInteractive }
     }
 }

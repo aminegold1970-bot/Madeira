@@ -220,7 +220,7 @@ import GameController
     /// The app's window, not the whole screen: in Split View and Stage Manager they differ
     /// (ux-review-0044 #9).
     private var windowSize: CGSize {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        UIApplication.shared.phoneScenes.compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows).first { $0.isKeyWindow }?.bounds.size ?? UIScreen.main.bounds.size
     }
     /// Nothing but the tab and pages pushed inside it is up (no popup or sheet).
@@ -402,7 +402,7 @@ import GameController
     private var watching = false
     private func installTouchWatch() {
         guard !watching else { return }
-        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = UIApplication.shared.phoneScenes.compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows).first { $0.isKeyWindow }
         guard let window else { return }
         watching = true

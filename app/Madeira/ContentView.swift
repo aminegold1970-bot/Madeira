@@ -249,7 +249,7 @@ final class MetalBackedView: UIView {
     private func applyDisplayMode(reason: String) {
         guard let w = window else { return }
         let r = gameRect()
-        MetalHostView.shared.frame = convert(r, to: w)
+        if !ExternalDisplay.active { MetalHostView.shared.frame = convert(r, to: w) }
         // The desktop compositor lays the guest display out in the same rect,
         // so Aspect / Fill / Stretch / Fit apply to desktop sessions as well.
         winios_set_desktop_rect(r.minX - bounds.minX, r.minY - bounds.minY, r.width, r.height, 1)
@@ -305,7 +305,7 @@ final class MetalBackedView: UIView {
         }
         installPencilMouse()
         let host = MetalHostView.shared
-        if host.superview !== w {
+        if host.superview !== w && !ExternalDisplay.active {
             host.removeFromSuperview()
             w.addSubview(host)
         }
@@ -1188,7 +1188,7 @@ struct JoystickKeyView: View {
                         center = CGPoint(x: geo.frame(in: .global).midX,
                                          y: geo.frame(in: .global).midY)
                         JoystickPadState.shared.center = center
-                        if let scene = UIApplication.shared.connectedScenes
+                        if let scene = UIApplication.shared.phoneScenes
                             .compactMap({ $0 as? UIWindowScene }).first {
                             JoystickPadHost.attach(to: scene)
                             hosted = true
@@ -1206,7 +1206,7 @@ struct JoystickKeyView: View {
                     .onChanged { g in
                         if !held {
                             held = true
-                            if let scene = UIApplication.shared.connectedScenes
+                            if let scene = UIApplication.shared.phoneScenes
                                 .compactMap({ $0 as? UIWindowScene }).first {
                                 JoystickPadHost.attach(to: scene)
                             }
@@ -4379,7 +4379,7 @@ enum TouchControlsHost {
     private static var window: ControlsWindow?
 
     static func attach() {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scenes = UIApplication.shared.phoneScenes.compactMap { $0 as? UIWindowScene }
         guard let scene = scenes.first(where: { $0.activationState == .foregroundActive })
                         ?? scenes.first else { return }
         if window == nil {
