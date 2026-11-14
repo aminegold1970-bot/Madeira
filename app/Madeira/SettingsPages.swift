@@ -114,7 +114,7 @@ enum SettingsPages {
             case .ea: return EALibrary.enabled
             case .signing: return SigningRefresh.enabled
             // One page for both (display-graphics): it shows when either part would.
-            case .displayGraphics: return GraphicsSettings.shown || LibraryView.runtimeSettingsShown
+            case .displayGraphics: return true   // the In games section (touch buttons, landscape) is always there
             case .memory: return LibraryView.runtimeSettingsShown
             default: return true
             }
@@ -187,10 +187,18 @@ struct SettingsPageView: View {
             if VCRedistModel.enabled { VCRedistSettingsSection() }
             WineGeckoSettingsSection()
         case .displayGraphics:
-            // The Direct3D and Vulkan pickers first, then the display rate in its own section.
+            // The Direct3D and Vulkan pickers first, then the display rate, then In games (moved from Appearance).
             if GraphicsSettings.shown { GraphicsSettings(refresh: refresh) }
             DefaultResolutionSection()
             if LibraryView.runtimeSettingsShown { DisplayRateSettings() }
+        Section {
+            Picker("Touch control buttons", selection: $controlStyle) {
+                ForEach(TouchControlStyle.styles, id: \.id) { Text($0.name).tag($0.id) }
+            }
+            if GameOrientation.enabled { Toggle("Landscape when a game starts", isOn: $landscapeOnStart) }
+        } header: { Text("In games") } footer: {
+            Text("Glass is the system's Liquid Glass. Solid draws each button as a plain opaque disc; a game's Opacity slider still fades them. Landscape turns the phone sideways when a game starts, even with the rotation lock on, and back to free rotation when it ends; a game's Display settings can override it.")
+        }
         case .memory: RuntimeMemorySyncSettings(open: { sheet = $0 }, refresh: refresh)
         case .pointer: Section("Pointer") { LibraryPointerSettings() }
         case .jit: JITSettingsSection()
@@ -232,14 +240,6 @@ struct SettingsPageView: View {
             Toggle("Zoom haptics", isOn: $zoomHaptics)
         } header: { Text("Library") } footer: {
             Text("Pinch the Library's covers to change how many fit across. Zoom haptics click as the pinch crosses a size.")
-        }
-        Section {
-            Picker("Touch control buttons", selection: $controlStyle) {
-                ForEach(TouchControlStyle.styles, id: \.id) { Text($0.name).tag($0.id) }
-            }
-            if GameOrientation.enabled { Toggle("Landscape when a game starts", isOn: $landscapeOnStart) }
-        } header: { Text("In games") } footer: {
-            Text("Glass is the system's Liquid Glass. Solid draws each button as a plain opaque disc; a game's Opacity slider still fades them. Landscape turns the phone sideways when a game starts, even with the rotation lock on, and back to free rotation when it ends; a game's Display settings can override it.")
         }
         Section {
             Toggle("Use developer interface", isOn: Binding(get: { developerUI }, set: { on in
