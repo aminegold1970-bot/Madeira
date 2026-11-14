@@ -6,6 +6,8 @@ struct MadeiraApp: App {
     @UIApplicationDelegateAdaptor(MadeiraAppDelegate.self) private var appDelegate
 
     init() {
+        // A TV or AirPlay screen: watch its scene directly (MadeiraApp.swift ExternalDisplay).
+        ExternalDisplay.watch()
         // Opt-in iPhone pointer experiments (PhonePointer.m): before any scene exists.
         madeira_phone_pointer_setup()
         // madeira-bcd: the Metal Performance HUD's performance insights (the
@@ -71,6 +73,32 @@ enum ExternalDisplay {
     /// A second screen holds the game's view; the phone's layout must leave it be.
     @MainActor static var active = false
     @MainActor private static var window: UIWindow?
+
+    /// Scene notices reach us whether or not iOS used ExternalDisplaySceneDelegate,
+    /// and a scene-based app never gets applicationDidBecomeActive.
+    static func watch() {
+        guard enabled else { return }
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIScreen.didConnectNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { LogStore.shared.log("[display] screen plugged in: screens \(UIScreen.screens.count), scenes \(UIApplication.shared.connectedScenes.map { $0.session.role.rawValue })") }
+        }
+        nc.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { n in
+            MainActor.assumeIsolated {
+                guard let ws = n.object as? UIWindowScene, ws.session.role == .windowExternalDisplayNonInteractive else { return }
+                LogStore.shared.log("[display] external scene notice: connecting")
+                connect(ws)
+            }
+        }
+        nc.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { adoptExisting() }
+        }
+        nc.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { n in
+            MainActor.assumeIsolated {
+                guard let ws = n.object as? UIWindowScene, ws.session.role == .windowExternalDisplayNonInteractive else { return }
+                disconnect()
+            }
+        }
+    }
 
     /// An external-display scene that connected before the delegate handled it.
     @MainActor static func adoptExisting() {
