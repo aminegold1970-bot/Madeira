@@ -144,6 +144,7 @@ struct SettingsPageView: View {
     @AppStorage(NewLook.zoomHapticsKey) private var zoomHaptics = true
     @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
     @AppStorage(TouchControlStyle.key) private var controlStyle = "glass"
+    @AppStorage(GameOrientation.key) private var landscapeOnStart = false
     @State private var developerUI = !FrontendChoice.preferNew
     @State private var restartNotice = false
 
@@ -236,8 +237,9 @@ struct SettingsPageView: View {
             Picker("Touch control buttons", selection: $controlStyle) {
                 ForEach(TouchControlStyle.styles, id: \.id) { Text($0.name).tag($0.id) }
             }
+            if GameOrientation.enabled { Toggle("Landscape when a game starts", isOn: $landscapeOnStart) }
         } header: { Text("In games") } footer: {
-            Text("Glass is the system's Liquid Glass. Solid draws each button as a plain opaque disc; a game's Opacity slider still fades them.")
+            Text("Glass is the system's Liquid Glass. Solid draws each button as a plain opaque disc; a game's Opacity slider still fades them. Landscape turns the phone sideways when a game starts, even with the rotation lock on, and back to free rotation when it ends; a game's Display settings can override it.")
         }
         Section {
             Toggle("Use developer interface", isOn: Binding(get: { developerUI }, set: { on in

@@ -331,6 +331,9 @@ struct LibraryEntry: Codable, Identifiable {
     /// nil = 1) in this game's sessions.
     var controlOpacity: Double?
     var controlSize: Double?
+    /// (landscape-on-start) "on": this game's sessions switch the phone to landscape;
+    /// "off": never; nil: the app-wide setting (GameOrientation).
+    var landscape: String?
     // ml1163: how a game starts. All optional, so older library files decode and
     // entries that never set them start as before.
     /// "desktop": the program runs inside the Wine desktop, as explorer.exe's
@@ -1869,6 +1872,7 @@ final class LibraryModel: ObservableObject {
         MainActor.assumeIsolated { InteractionFrameRate.shared.end() }   // a game owns the panel's rate (ProMotionIntent)
         if LibraryGridArm.enabled { NotificationCenter.default.post(name: LibraryGridArm.releaseMemory, object: nil) }
         activeEntry = entry; current = entry.id; menu = false; performance = entry.performance; liveLogs = entry.liveLogs
+        MainActor.assumeIsolated { GameOrientation.gameStarted(perGame: entry.landscape) }   // (landscape-on-start)
         LogStore.shared.setDisplayActive(entry.liveLogs)
         fpsMode = entry.fpsMode; sessionMessage = "Starting…"
         opacity = min(max(entry.controlOpacity ?? 0.7, 0.15), 1)
@@ -2175,6 +2179,7 @@ final class LibraryModel: ObservableObject {
         current = nil; activeEntry = nil; menu = false; sessionMessage = ""
         quitRequestedAt = nil; forceCloseOffered = false; dockGameEnded = false; dockGameEndedAt = nil
         displayMode = .fit
+        MainActor.assumeIsolated { GameOrientation.gameEnded() }   // (landscape-on-start)
         LogStore.shared.setDisplayActive(true)
         launching = false; launchLogs = false; LibraryKeyboard.hide()
         DockStartScreen.shared.finish()
@@ -3107,6 +3112,15 @@ struct LibraryDetail: View {
                 ForEach(DisplayMode.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
             }
             .padItem("gd-aspect", cornerRadius: 12, inset: -6) { entry.display = padNext(DisplayMode.allCases.map(\.rawValue), after: entry.displayMode.rawValue) }
+            if GameOrientation.enabled {
+                // (landscape-on-start) The phone turns to landscape when this game starts.
+                Picker("Landscape on start", selection: Binding(get: { entry.landscape ?? "app" }, set: { entry.landscape = $0 == "app" ? nil : $0 })) {
+                    Text("Use the app setting").tag("app")
+                    Text("On").tag("on")
+                    Text("Off").tag("off")
+                }
+                .padItem("gd-landscape", cornerRadius: 12, inset: -6) { let next = padNext(["app", "on", "off"], after: entry.landscape ?? "app"); entry.landscape = next == "app" ? nil : next }
+            }
             // Every setting here is the Desktop's too: its programs present through
             // the same path, and its launch applies them like a game's
             // (applyEnvironment, gameConfigText). check-frontend holds the parity.

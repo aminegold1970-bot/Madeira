@@ -130,6 +130,11 @@ final class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 final class MadeiraAppDelegate: NSObject, UIApplicationDelegate {
+    // (landscape-on-start) Which orientations the app allows right now: all, or landscape only while a game runs.
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        GameOrientation.mask
+    }
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let external = connectingSceneSession.role == .windowExternalDisplayNonInteractive
@@ -151,5 +156,57 @@ extension UIApplication {
     /// the controls, banners or overlays that look for "the" scene.
     var phoneScenes: [UIScene] {
         connectedScenes.filter { $0.session.role != .windowExternalDisplayNonInteractive }
+    }
+}
+
+// MARK: Landscape on game start
+
+/// (landscape-on-start) A game can switch the phone to landscape when it starts, and the
+/// phone goes back to turning freely when the game ends. The app asks iOS for the rotation
+/// (the supported-orientations mask plus a geometry update), which iOS honours even with the
+/// Portrait Orientation Lock on; iOS never rotates an app that does not ask.
+/// Settings: app-wide `madeira.landscapeOnStart` (Settings › Appearance › In games), and a
+/// per-game choice in Game details › Display (`LibraryEntry.landscape`: "on", "off", nil =
+/// follow the app-wide setting). `env.MADEIRA_LANDSCAPE_ON_START = 0` turns the feature off.
+enum GameOrientation {
+    static let key = "madeira.landscapeOnStart"
+    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_LANDSCAPE_ON_START") }
+    static var appWide: Bool { UserDefaults.standard.bool(forKey: key) }
+    /// Read by MadeiraAppDelegate on every rotation decision.
+    nonisolated(unsafe) static var mask: UIInterfaceOrientationMask = .allButUpsideDown
+
+    /// A game's choice: "on", "off", or nil for the app-wide setting.
+    static func wanted(perGame: String?) -> Bool {
+        guard enabled else { return false }
+        switch perGame {
+        case "on": return true
+        case "off": return false
+        default: return appWide
+        }
+    }
+
+    @MainActor static func gameStarted(perGame: String?) {
+        guard wanted(perGame: perGame) else { return }
+        mask = .landscape
+        apply(.landscape)
+        fputs("[orientation] landscape for this game (\(perGame ?? "app setting"))\n", stderr)
+    }
+
+    @MainActor static func gameEnded() {
+        guard mask != .allButUpsideDown else { return }
+        mask = .allButUpsideDown
+        apply(.allButUpsideDown)
+    }
+
+    @MainActor private static func apply(_ target: UIInterfaceOrientationMask) {
+        for scene in UIApplication.shared.phoneScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            ws.windows.first(where: \.isKeyWindow)?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            // Landscape: rotate now. Back to free: no rotation asked, the phone turns as held.
+            guard target == .landscape else { continue }
+            ws.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { error in
+                fputs("[orientation] rotation not done: \(error.localizedDescription)\n", stderr)
+            }
+        }
     }
 }
