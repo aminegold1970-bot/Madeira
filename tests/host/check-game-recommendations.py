@@ -67,7 +67,7 @@ for m in re.finditer(r'static let (\w+) = GameRecommendation\(\n\s*id: "([^"]+)"
 # The Steam titles merged on 2026-10-26 from community tested lists (GameRecommendations.steamTitles); Dark Souls III
 # has its own tested list (darkSoulsIII), which replaced the community one.
 MERGED = {'msfs-2024', 'counter-strike-2', 'breakneck', 'spelunky-2', 'albion-online', 'hogwarts-legacy',
-          'metal-gear-solid-v', 'stellar-blade-demo', 'star-wars-galactic-racer', 'minecraft-dungeons-2', 'denshattack', 'final-fantasy-resonance-demo', 'metaphor-refantazio',
+          'metal-gear-solid-v', 'stellar-blade-demo', 'star-wars-galactic-racer', 'minecraft-dungeons-2', 'denshattack', 'final-fantasy-resonance-demo', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3',
           'no-rest-for-the-wicked', 'quaver', 'dying-light', 'beamng-drive', 'monster-hunter-stories-3-trial', 'pwaat',
           'american-truck-simulator', 'marvels-spider-man-miles-morales', 'diablo-ii-resurrected', 'clair-obscur-expedition-33', 'gtasa-de-steam', 'unrailed-2-back-on-track',
           'blazblue-entropy-effect', 'marvels-spider-man-remastered', 'marvels-spider-man-2', 'raidou-remastered', 'yakuza-like-a-dragon',
@@ -187,7 +187,7 @@ for ident, p in presets.items():
         continue
     # These lists were tested without madeira-bcd's defaults.
     if ident in ('standard', 'fallout-new-vegas', 'fallout-3', 'black-ops-1', 'black-ops-2', 'borderlands-2', 'persona-3-reload', 'avicii-invector',
-                  'satisfactory-steam', 'melonloader', 'final-fantasy-resonance', 'metaphor-refantazio'):
+                  'satisfactory-steam', 'melonloader', 'final-fantasy-resonance', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3'):
         assert not set(FORK_DEFAULTS) & set(p['lines']), (ident, "the standard list has none of madeira-bcd's defaults")
         p['tested'], p['fork'] = p['lines'][2:], []
         continue
@@ -878,7 +878,11 @@ check(id(#"C:\Program Files\Epic Games\InnerSpace\InnerSpace.exe"#,
          files: [#"C:\Program Files\Epic Games\InnerSpace\version.dll"#, #"C:\Program Files\Epic Games\InnerSpace\MelonLoader"#]) == "innerspace",
       "a game's own list wins over the MelonLoader list")
 check(R.melonLoader.fileText.contains("\noversize-reserve = 1\n"), "the MelonLoader list serves large reservations in part")
-check(R.steamTitles.count == 59 && R.all.count == 88, "59 titles in the Steam table, 88 lists")
+check(R.steamTitles.count == 61 && R.all.count == 90, "61 titles in the Steam table, 90 lists")
+check(id(steam + #"\\Baldurs Gate 3"#, 1086940) == "baldurs-gate-3"
+      && R.baldursGate3.fileText.contains("\nenv.MADEIRA_CEF_PA_EXES = LariLauncher.exe\n"), "Baldur's Gate 3 by App ID and folder, the launcher gets CEF room")
+check(id(steam + #"\Dying Light 2"#, 534380) == "dying-light-2" && id(steam + #"\Dying Light"#, 239140) == "dying-light"
+      && R.dyingLight2.avx == true, "Dying Light 2 by App ID and folder, AVX on; Dying Light 1 unchanged")
 check(id(steam + #"\Metaphor ReFantazio"#, 2679460) == "metaphor-refantazio" && id(steam + #"\Metaphor ReFantazio"#) == "metaphor-refantazio"
       && R.metaphorReFantazio.avx == true, "Metaphor: ReFantazio by App ID and folder, AVX on")
 check(id(#"C:\Games\Foo\foo.exe"#) == "none" && id(steam + #"\Portal 2"#, 620) == "none", "other games")

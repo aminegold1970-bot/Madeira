@@ -1550,6 +1550,10 @@ extension GameRecommendations {
                    programs: ["quaver.exe"], steamPrograms: [], list: quaver),
         SteamTitle(appIDs: [239140], folders: ["dying light"],
                    programs: ["dyinglightgame.exe"], steamPrograms: [], list: dyingLight),
+        SteamTitle(appIDs: [534380], folders: ["dying light 2"],
+                   programs: ["dyinglightgame_x64_rwdi.exe"], steamPrograms: [], list: dyingLight2),
+        SteamTitle(appIDs: [1086940], folders: ["baldurs gate 3"],
+                   programs: ["larilauncher.exe", "bg3.exe", "bg3_dx11.exe"], steamPrograms: [], list: baldursGate3),
         SteamTitle(appIDs: [284160], folders: ["beamng.drive"],
                    programs: ["beamng.drive.exe"], steamPrograms: [], list: beamngDrive),
         SteamTitle(appIDs: [3470630], folders: ["monster_hunter_stories_3_twisted_reflection_trial"],
@@ -1892,6 +1896,31 @@ extension GameRecommendations {
 
     /// The full game's captured runs exhaust the image pool loading AVRT for XAudio2.
     /// Keep code buffers in the existing lower region; inferred from logs, not device-tested.
+    /// Baldur's Gate 3 (Steam): LariLauncher.exe runs CefSharp/libcef.dll inside its own process; its 32 GB
+    /// PartitionAlloc reserve was refused ("[jumbo] kernel-pick reserve failed ... top window is full"), then
+    /// CefSharp.Core.Runtime failed to load and .NET threw e0434352 (Sentry GET-HELP-LOGS-KX/KY). So the launcher
+    /// gets Social Club's CEF address space, the same switch BeamNG.drive uses. Not device-tested.
+    static let baldursGate3 = GameRecommendation(
+        id: "baldurs-gate-3", title: "Baldur's Gate 3", version: 1,
+        config: """
+        # Madeira's recommended settings for Baldur's Gate 3.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_CEF_PA_EXES = LariLauncher.exe
+        """)
+
+    /// Dying Light 2 (Steam): DyingLightGame_x64_rwdi.exe stopped ~40 s in with c000001d (illegal instruction)
+    /// while the library had AVX off ([bcd] ... avx=0, Sentry GET-HELP-LOGS-KN/KP). The standard line with the
+    /// game's AVX switch on (Game details). Not device-tested.
+    static let dyingLight2 = GameRecommendation(
+        id: "dying-light-2", title: "Dying Light 2", version: 1,
+        config: """
+        # Madeira's recommended settings for Dying Light 2.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        """,
+        avx: true)
+
     /// Metaphor: ReFantazio (Steam): the exe stopped at its first instructions with "Unhandled illegal
     /// instruction at 0x14000129B" while the library had AVX off ([bcd] ... avx=0, Sentry ER). The standard
     /// line with the game's AVX switch on (Game details). Not device-tested; App ID 2679460 not checked here.
