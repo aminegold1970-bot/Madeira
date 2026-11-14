@@ -188,6 +188,7 @@ struct SettingsPageView: View {
         case .displayGraphics:
             // The Direct3D and Vulkan pickers first, then the display rate in its own section.
             if GraphicsSettings.shown { GraphicsSettings(refresh: refresh) }
+            DefaultResolutionSection()
             if LibraryView.runtimeSettingsShown { DisplayRateSettings() }
         case .memory: RuntimeMemorySyncSettings(open: { sheet = $0 }, refresh: refresh)
         case .pointer: Section("Pointer") { LibraryPointerSettings() }
@@ -249,6 +250,32 @@ struct SettingsPageView: View {
 }
 
 /// The credits.
+/// The global Resolution: every game still on the default Resolution (and the Desktop
+/// entry, and Dock sessions) uses it; a game with its own Resolution keeps that.
+struct DefaultResolutionSection: View {
+    @State private var tick = 0
+
+    var body: some View {
+        let _ = tick
+        let groups = ResolutionChoices.groups()
+        let current = ResolutionChoices.globalValue ?? ResolutionChoices.defaultValue
+        let custom = ResolutionChoices.extra(current, in: groups, note: "madeira.cfg")
+        Section {
+            Picker("Resolution", selection: Binding(get: { current }, set: { v in
+                _ = MadeiraConfig.set("desktop-size", v)
+                tick += 1
+            })) {
+                ForEach(groups, id: \.title) { group in
+                    Section(group.title) { ForEach(group.choices, id: \.value) { Text($0.label).tag($0.value) } }
+                }
+                if let custom { Text(custom.label).tag(current) }
+            }
+        } footer: {
+            Text("Used by every game that has not been given its own Resolution in its Display settings. Applies at the next launch.")
+        }
+    }
+}
+
 struct SettingsCreditsSection: View {
     var body: some View {
         Section {
