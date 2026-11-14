@@ -145,7 +145,7 @@ assert 'ios_pool_freelist[ios_pool_free_count].off = off;' not in reclaim, 'ever
 init = function(native, 'void virtual_init(void)')
 assert init.index('ios_sc2_boot_holds();') < init.index('if (ios_sc_layout_mode == 2) ios_cage_base = IOS_SC2_CAGE_BASE;') \
     < init.index('anon_mmap_fixed( (void *)(uintptr_t)IOS_CAGE_BASE')
-floor = function(native, 'static inline ULONG_PTR ios_usable_va_floor_get(void)')
+floor = function(native, 'static inline ULONG_PTR ios_usable_va_floor_big(void)')   # ios26-small-map: the 512 GB floor moved here
 assert 'if (ios_sc_layout_mode == 2) return (ULONG_PTR)0x7100000000ULL;' in floor
 glued = function(native, 'static NTSTATUS ios_sc_glued_pools(')
 assert 'ios_sc_grant_add( IOS_SC_GLUED_BASE, IOS_SC_GLUED_BASE, lsz, IOS_SC_GLUED_SIZE, IOS_SC_K_V1, ios_jit_current_peb() );' in glued

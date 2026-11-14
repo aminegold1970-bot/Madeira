@@ -300,8 +300,10 @@ import Foundation
         expect(!R.enabled, "MADEIRA_ONBOARDING=0 in the environment turns setup off")
         unsetenv("MADEIRA_ONBOARDING")
         try! "# notes\nenv.MADEIRA_ONBOARDING = 0\n".write(to: cfg, atomically: true, encoding: .utf8)
+        Thread.sleep(forTimeInterval: 1.1)   // config-stat-throttle: madeira.cfg is re-read at most once a second
         expect(!R.enabled, "env.MADEIRA_ONBOARDING = 0 in madeira.cfg turns setup off")
         try! "env.MADEIRA_ONBOARDING = 1\n".write(to: cfg, atomically: true, encoding: .utf8)
+        Thread.sleep(forTimeInterval: 1.1)   // config-stat-throttle: madeira.cfg is re-read at most once a second
         expect(R.enabled, "env.MADEIRA_ONBOARDING = 1 keeps it on")
         exit(failed == 0 ? 0 : 1)
     }
