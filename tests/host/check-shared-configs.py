@@ -43,9 +43,10 @@ check('if rec?.id == standard.id, let shared = SharedConfigs.recommendation(titl
 check('appendingPathComponent("shared/configs")' in src and '"x-madeira-signature"' in src, 'GET /shared/configs with its signature header')
 check('verify(data, signature: sig), let configs = parse(data)' in src, 'a download is kept only when its signature checks')
 check('if verify(data, signature: sig) { found = parse(data) }' in src, 'the kept file is checked again when read')
-m = re.search(r'static let publicKey = "([^"]*)"', src)
-key_ok = m is not None and (m[1] == '' or len(base64.b64decode(m[1] + '==')) == 32)
-check(key_ok, 'publicKey is empty (feature off) or a 32-byte Ed25519 key' + (' (empty: off until the key is made)' if m and m[1] == '' else ''))
+check('infoDictionary?["MadeiraSharedConfigsKey"]' in src and 'Data(base64Encoded: key)?.count == 32' in src,
+      'the public key comes from the build\'s Info.plist (MadeiraSharedConfigsKey), only a 32-byte key counts')
+check(not re.search(r'MadeiraSharedConfigsKey</key>\s*<string>', (app / 'Info.plist').read_text()) if (app / 'Info.plist').exists() else True,
+      'no key committed in Info.plist (the build script adds it)')
 
 stubs = r'''import Foundation
 enum MadeiraConfig { static func flag(_ name: String, fallback: Bool = true) -> Bool { true } }

@@ -23,7 +23,7 @@
 //  Undo puts the standard list back and the game keeps it as its own.
 //
 //  Off: Settings › All settings › App & front end › Shared settings from other players
-//  (env.MADEIRA_SHARED_CONFIGS = 0). No key in `publicKey`: off.
+//  (env.MADEIRA_SHARED_CONFIGS = 0). No MadeiraSharedConfigsKey in the build's Info.plist: off.
 //  Logs: [shared-configs] ...
 
 import Foundation
@@ -37,8 +37,14 @@ import CryptoKit
 enum SharedConfigs {
     /// Settings other players said work, used as a game's recommended settings. 0 turns it off.
     static let enabled = MadeiraConfig.flag("MADEIRA_SHARED_CONFIGS")
-    /// The server's Ed25519 public key (base64 of the 32 raw bytes, make-signing-key.mjs). Empty: off.
-    static let publicKey = ""
+    /// The server's Ed25519 public key (base64 of the 32 raw bytes), from the build's Info.plist
+    /// (MadeiraSharedConfigsKey, put there by set-shared-configs-key.sh like the Get Help key). Empty: off.
+    static let publicKey: String = {
+        guard let key = (Bundle.main.infoDictionary?["MadeiraSharedConfigsKey"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              Data(base64Encoded: key)?.count == 32 else { return "" }
+        return key
+    }()
     static let refreshEvery: TimeInterval = 6 * 3600
     static let idPrefix = "shared-"
 
