@@ -936,8 +936,10 @@ static signed char ios_fd_family_is_inet( int fd )
 
 static int get_next_timeout( struct timespec *ts );
 
+static unsigned int ios_iostuck_deliv[2048];   /* [io-stuck] rev 3: events handed to each poll user */
 static inline void fd_poll_event( struct fd *fd, int event )
 {
+    if (fd->poll_index >= 0 && fd->poll_index < 2048) ios_iostuck_deliv[fd->poll_index]++;
     fd->fd_ops->poll_event( fd, event );
 }
 
@@ -1525,6 +1527,9 @@ static signed char ios_fd_is_inet( int user, int fd )
 #include <sys/socket.h>
 #include <netinet/in.h>
 #define IOS_IOSTUCK_SLOTS 2048
+/* rev 3: same layout as ntdll-unix/server_ios.c ios_srv_inflight */
+struct ios_inflight_entry { volatile unsigned int tid; volatile int request_fd; volatile int req; volatile unsigned long long t0_ns; };
+extern struct ios_inflight_entry ios_srv_inflight[4096];
 #define IOS_IOSTUCK_ROWS  32
 
 static const char *ios_iostuck_kind( int unix_fd, char *buf, size_t len )
@@ -1566,8 +1571,10 @@ static const char *ios_iostuck_kind( int unix_fd, char *buf, size_t len )
     return "other";
 }
 
-static void ios_dump_io_stuck(void)
+static void ios_dump_io_stuck( int client_fd_start )
 {
+    static unsigned int deliv_prev[IOS_IOSTUCK_SLOTS];
+    extern int ios_iostuck_thread_fmt( struct object *obj, struct fd *fd, char *buf, size_t len );
     static struct { struct fd *fd; int unix_fd; int bytes; unsigned short n; } seen[IOS_IOSTUCK_SLOTS];
     static struct pollfd probe[IOS_IOSTUCK_SLOTS];
     static unsigned char is_free[IOS_IOSTUCK_SLOTS];
@@ -1614,7 +1621,7 @@ static void ios_dump_io_stuck(void)
 
     if (poll( probe, n, 0 ) < 0)
     {
-        fprintf( stderr, "[io-stuck] probe poll failed errno=%d, skipped rev=io-stuck-2\n", errno );
+        fprintf( stderr, "[io-stuck] probe poll failed errno=%d, skipped rev=io-stuck-3\n", errno );
         return;
     }
 
@@ -1689,8 +1696,34 @@ static void ios_dump_io_stuck(void)
         {
             /* rev 2: who owns it (a thread's request pipe dumps as
              * "Thread id=... state=..."); the server's own debug print */
+            char tl[256];
             fprintf( stderr, "[io-stuck]   owner: " );
             fd->user->ops->dump( fd->user, 0 );
+            /* rev 3: did the loop hand this slot any event since the last dump,
+             * how the INET cache classes it, and what read_request last saw */
+            fprintf( stderr, "[io-stuck]   loop: events-delivered-since-last-dump=%u inet-cache=%d "
+                     "client-fd-start=%d %s\n",
+                     i < 2048 ? ios_iostuck_deliv[i] - deliv_prev[i] : 0,
+                     (i < ios_inet_cache_size && ios_inet_cache_fd[i] == fd->unix_fd) ? ios_inet_cache_val[i] : -1,
+                     client_fd_start, i < client_fd_start ? "(BELOW client start: FIONREAD path)" : "" );
+            if (ios_iostuck_thread_fmt( fd->user, fd, tl, sizeof(tl) ))
+                fprintf( stderr, "[io-stuck]   %s\n", tl );
+            /* rev 3: which client thread is inside a server call on THIS pipe
+             * (ntdll-unix/server_ios.c ios_srv_inflight) -- names the writer */
+            {
+                unsigned long long now = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+                int k, found = 0;
+                for (k = 0; k < 4096; k++)
+                {
+                    unsigned int wt = __atomic_load_n( &ios_srv_inflight[k].tid, __ATOMIC_ACQUIRE );
+                    if (!wt || ios_srv_inflight[k].request_fd != fd->unix_fd) continue;
+                    found++;
+                    fprintf( stderr, "[io-stuck]   writer: client tid=%04x is inside server request #%d on this pipe for %llums (waiting for the reply)\n",
+                             wt, ios_srv_inflight[k].req, (now - ios_srv_inflight[k].t0_ns) / 1000000ull );
+                }
+                if (!found)
+                    fprintf( stderr, "[io-stuck]   writer: no client thread is inside a server call on this pipe\n" );
+            }
         }
         if (fd->completion)
         {
@@ -1702,8 +1735,9 @@ static void ios_dump_io_stuck(void)
         }
     }
 
+    for (i = 0; i < n && i < 2048; i++) deliv_prev[i] = ios_iostuck_deliv[i];
     fprintf( stderr, "[io-stuck] ---- users=%d probed=%d readable-now=%d readable-10s+=%d shown=%d "
-             "unwatched-files-skipped=%d rev=io-stuck-2\n",
+             "unwatched-files-skipped=%d rev=io-stuck-3\n",
              nb_users, live, ready, stuck, rows, files_skipped );
 }
 
@@ -1868,7 +1902,7 @@ void main_loop(void)
                          * which would perturb the scheduler we are measuring. */
                         ios_dump_stuck_waits();
                         /* [io-stuck]: log only, same 10 s cadence (see above main_loop) */
-                        ios_dump_io_stuck();
+                        ios_dump_io_stuck( ios_client_fd_start );
                     }
                 }
             }

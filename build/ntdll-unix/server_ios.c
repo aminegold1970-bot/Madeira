@@ -3768,6 +3768,14 @@ static BOOL ios_srv_try_direct( struct __server_request_info *req, unsigned int 
 /***********************************************************************
  *           server_call_unlocked
  */
+/* [io-stuck] rev 3 (LOG ONLY): the server request each thread is inside right
+ * now, read by build/wineserver/fd_ios.c ios_dump_io_stuck to name the WRITER
+ * of a request left unread in a pipe (and whether it still waits for the
+ * reply). Indexed by Wine tid / 4; tid is stored last and cleared first. */
+struct ios_inflight_entry { volatile unsigned int tid; volatile int request_fd; volatile int req; volatile unsigned long long t0_ns; };
+#define IOS_INFLIGHT_SLOTS 4096
+struct ios_inflight_entry ios_srv_inflight[IOS_INFLIGHT_SLOTS];
+
 unsigned int server_call_unlocked( void *req_ptr )
 {
     struct __server_request_info * const req = req_ptr;
@@ -3781,8 +3789,22 @@ unsigned int server_call_unlocked( void *req_ptr )
     if (__atomic_load_n( &g_madeira_srv_direct, __ATOMIC_RELAXED ) > 0 && ios_srv_try_direct( req, &ret ))
         return ret;   /* madeira-bcd: MADEIRA_SRV_DIRECT */
 #endif
-    if ((ret = send_request( req ))) return ret;
-    /* iOS-Madeira 2026-07-05: kick the in-process server loop out of its
+    {
+        unsigned int itid = HandleToULong( NtCurrentTeb()->ClientId.UniqueThread );
+        struct ios_inflight_entry *inf = (itid >> 2) < IOS_INFLIGHT_SLOTS ? &ios_srv_inflight[itid >> 2] : NULL;
+        if (inf)
+        {
+            inf->request_fd = ntdll_get_thread_data()->request_fd;
+            inf->req = req->u.req.request_header.req;
+            inf->t0_ns = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+            __atomic_store_n( &inf->tid, itid, __ATOMIC_RELEASE );
+        }
+        if ((ret = send_request( req )))
+        {
+            if (inf) __atomic_store_n( &inf->tid, 0, __ATOMIC_RELEASE );
+            return ret;
+        }
+        /* iOS-Madeira 2026-07-05: kick the in-process server loop out of its
      * tick sleep so the request is picked up in ~50us instead of waiting
      * for the next 1ms iteration (fd_ios.c ios_srv_wake_sem). */
     {
@@ -3791,7 +3813,10 @@ unsigned int server_call_unlocked( void *req_ptr )
         extern void ios_wineserver_ring( unsigned int tid );
         ios_wineserver_ring( HandleToULong( NtCurrentTeb()->ClientId.UniqueThread ) );
     }
-    return wait_reply( req );
+        ret = wait_reply( req );
+        if (inf) __atomic_store_n( &inf->tid, 0, __ATOMIC_RELEASE );
+        return ret;
+    }
 }
 
 

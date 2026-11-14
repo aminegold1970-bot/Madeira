@@ -727,10 +727,55 @@ int ios_doorbell_poll_thread( unsigned int tid )
     return again;
 }
 
+#include <time.h>   /* clock_gettime_nsec_np, [io-stuck] rev 3 */
+/* [io-stuck] rev 3 (LOG ONLY): what read_request last saw for each thread, and
+ * the owning thread's state for fd_ios.c ios_dump_io_stuck. io-stuck rev 2
+ * found Battle.net.exe request pipes with a whole request unread while the
+ * server thread is RUNNING; this says whether the server tried to read them
+ * and what read() answered. Indexed by Wine tid / 4. */
+#define IOS_IOSTUCK_TIDS 16384
+static struct { unsigned int calls, fails; int ret, err; unsigned long long t_ns; } ios_iostuck_rd[IOS_IOSTUCK_TIDS];
+
+static void ios_iostuck_note( struct thread *thread, int ret, int err )
+{
+    unsigned int idx = thread->id >> 2;
+    if (idx >= IOS_IOSTUCK_TIDS) return;
+    ios_iostuck_rd[idx].fails++;
+    ios_iostuck_rd[idx].ret = ret;
+    ios_iostuck_rd[idx].err = err;
+    ios_iostuck_rd[idx].t_ns = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+}
+
+/* 1 and a line in buf when obj is a thread (called from fd_ios.c) */
+int ios_iostuck_thread_fmt( struct object *obj, struct fd *fd, char *buf, size_t len )
+{
+    struct thread *t;
+    unsigned int idx;
+    unsigned long long now = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+
+    if (!obj || !obj->ops || obj->ops->type != &thread_type) return 0;
+    t = (struct thread *)obj;
+    idx = t->id >> 2;
+    if (idx < IOS_IOSTUCK_TIDS && ios_iostuck_rd[idx].t_ns)
+        snprintf( buf, len, "thread=%04x pid=%04x state=%d this-is-its-request-fd=%d req_toread=%u "
+                  "read_request calls=%u failed=%u last-fail ret=%d errno=%d %llums ago",
+                  t->id, t->process ? t->process->id : 0, (int)t->state, t->request_fd == fd, t->req_toread,
+                  ios_iostuck_rd[idx].calls, ios_iostuck_rd[idx].fails, ios_iostuck_rd[idx].ret,
+                  ios_iostuck_rd[idx].err, (now - ios_iostuck_rd[idx].t_ns) / 1000000ull );
+    else
+        snprintf( buf, len, "thread=%04x pid=%04x state=%d this-is-its-request-fd=%d req_toread=%u "
+                  "read_request calls=%u failed=0",
+                  t->id, t->process ? t->process->id : 0, (int)t->state, t->request_fd == fd, t->req_toread,
+                  idx < IOS_IOSTUCK_TIDS ? ios_iostuck_rd[idx].calls : 0 );
+    return 1;
+}
+
 /* read a request from a thread */
 void read_request( struct thread *thread )
 {
     int ret;
+
+    if ((thread->id >> 2) < IOS_IOSTUCK_TIDS) ios_iostuck_rd[thread->id >> 2].calls++;   /* [io-stuck] */
 
     if (!thread->req_toread)  /* no pending request */
     {
@@ -768,6 +813,7 @@ void read_request( struct thread *thread )
     }
 
 error:
+    ios_iostuck_note( thread, ret, ret < 0 ? errno : 0 );   /* [io-stuck] rev 3, log only */
     if (!ret)  /* closed pipe */
     {
         /* ml586: this kill was previously SILENT — the 0060-family autopsy
