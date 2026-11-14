@@ -1572,7 +1572,7 @@ static void ios_dump_io_stuck(void)
     static struct pollfd probe[IOS_IOSTUCK_SLOTS];
     static unsigned char is_free[IOS_IOSTUCK_SLOTS];
     static int on = -1;
-    int i, n, guard, rows = 0, live = 0, ready = 0, stuck = 0;
+    int i, n, guard, rows = 0, live = 0, ready = 0, stuck = 0, files_skipped = 0;
     struct fd **p;
 
     if (on < 0)
@@ -1614,7 +1614,7 @@ static void ios_dump_io_stuck(void)
 
     if (poll( probe, n, 0 ) < 0)
     {
-        fprintf( stderr, "[io-stuck] probe poll failed errno=%d, skipped rev=io-stuck-1\n", errno );
+        fprintf( stderr, "[io-stuck] probe poll failed errno=%d, skipped rev=io-stuck-2\n", errno );
         return;
     }
 
@@ -1652,6 +1652,17 @@ static void ios_dump_io_stuck(void)
         seen[i].bytes = bytes;
         if (seen[i].n < 2) continue;
         stuck++;
+        /* rev 2: an unwatched regular file (a mapping's fd) is always readable
+         * and never waited on; io-stuck-1 filled all 32 rows with them */
+        if (pollfd[i].fd < 0 || !pollfd[i].events)
+        {
+            struct stat fst;
+            if (fstat( fd->unix_fd, &fst ) == 0 && S_ISREG( fst.st_mode ))
+            {
+                files_skipped++;
+                continue;
+            }
+        }
         if (rows >= IOS_IOSTUCK_ROWS) continue;
         rows++;
 
@@ -1674,6 +1685,13 @@ static void ios_dump_io_stuck(void)
                  watch < 0 ? "OFF" : "", (watch > 0 && (watch & POLLIN)) ? "IN" : "",
                  (watch > 0 && (watch & POLLOUT)) ? "+OUT" : "", watch == 0 ? "none" : "",
                  rq, wq, oq, (void *)fd->completion, fd->open_pid, fd->open_tid, verdict );
+        if (watch > 0 && (watch & POLLIN) && fd->user && fd->user->ops && fd->user->ops->dump)
+        {
+            /* rev 2: who owns it (a thread's request pipe dumps as
+             * "Thread id=... state=..."); the server's own debug print */
+            fprintf( stderr, "[io-stuck]   owner: " );
+            fd->user->ops->dump( fd->user, 0 );
+        }
         if (fd->completion)
         {
             /* struct completion starts with its object header; dump() is the
@@ -1684,8 +1702,9 @@ static void ios_dump_io_stuck(void)
         }
     }
 
-    fprintf( stderr, "[io-stuck] ---- users=%d probed=%d readable-now=%d readable-10s+=%d shown=%d rev=io-stuck-1\n",
-             nb_users, live, ready, stuck, rows );
+    fprintf( stderr, "[io-stuck] ---- users=%d probed=%d readable-now=%d readable-10s+=%d shown=%d "
+             "unwatched-files-skipped=%d rev=io-stuck-2\n",
+             nb_users, live, ready, stuck, rows, files_skipped );
 }
 
 void main_loop(void)
