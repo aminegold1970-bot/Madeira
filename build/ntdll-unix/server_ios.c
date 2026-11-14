@@ -5291,8 +5291,20 @@ int server_pipe( int fd[2] )
 
     if (have_pipe2)
     {
-        if (!(ret = pipe2( fd, O_CLOEXEC ))) return ret;
-        if (errno == ENOSYS || errno == EINVAL) have_pipe2 = FALSE;  /* don't try again */
+#ifdef WINE_IOS
+        /* Madeira: pipe2 only exists on iOS 27+. HAVE_PIPE2 comes from the macOS
+         * config.h and the deployment target is older, so pipe2 is weak-linked: on
+         * iOS 26 it is NULL and calling it jumps to address 0 (the "wineserver
+         * crashed" launch crash right after got request_fd). Use pipe() there. */
+        if (__builtin_available( iOS 27.0, * ))
+#endif
+        {
+            if (!(ret = pipe2( fd, O_CLOEXEC ))) return ret;
+            if (errno == ENOSYS || errno == EINVAL) have_pipe2 = FALSE;  /* don't try again */
+        }
+#ifdef WINE_IOS
+        else have_pipe2 = FALSE;
+#endif
     }
 #endif
     if (!(ret = pipe( fd )))
