@@ -372,10 +372,13 @@ assert run.index('GamepadInput.shared.reserveSessionSlot(') < run.index('Dispatc
 # Session menu carries the same menu, and a game remembers the layout it was loaded from.
 lib = (app / 'Library.swift').read_text()
 hud = function(lib, 'struct LibraryHUD: View {')
-menu = function(hud, 'private var menu: some View {')
+# (session-menu) The layout menu sits on the Session menu's Touch look page, with the opacity slider.
+menu = function(hud, '@ViewBuilder private var touchLookRows: some View {')
 row = menu.index('ControlLayoutMenu(style: .row)')
 assert 'if session && !m.editing { LibraryHUD() } else { topBar }' in overlay, 'a session shows the HUD instead of the top bar'
-assert menu.index('Toggle("Touch controls"') < row < menu.index('LabeledContent("Opacity")'), \
+assert 'touchLookRows' in function(hud, 'private func sessionSubPage(_ sub: String) -> some View {'), \
+    'the Touch look page shows the touch-control rows'
+assert row < menu.index('LabeledContent("Opacity")'), \
     'the Session menu offers the layout menu with the touch-control settings'
 assert 'controls.visible && ControlPresetsModel.enabled' in menu[row - 80:row], \
     'only while touch controls are on and MADEIRA_CONTROL_PRESETS is not 0'
