@@ -72,14 +72,23 @@ enum ExternalDisplay {
     @MainActor static var active = false
     @MainActor private static var window: UIWindow?
 
+    /// An external-display scene that connected before the delegate handled it.
+    @MainActor static func adoptExisting() {
+        guard enabled, !active else { return }
+        let found = UIApplication.shared.connectedScenes.first { $0.session.role == .windowExternalDisplayNonInteractive }
+        LogStore.shared.log("[display] scenes at activation: \(UIApplication.shared.connectedScenes.count), external: \(found == nil ? "none" : "yes")")
+        if let ws = found as? UIWindowScene { connect(ws) }
+    }
+
     @MainActor static func connect(_ scene: UIWindowScene) {
+        guard !active else { return }
         let w = UIWindow(windowScene: scene)
         w.backgroundColor = .black
         w.rootViewController = ExternalDisplayController()
         w.isHidden = false
         window = w
         active = true
-        fputs("[display] external screen connected \(Int(scene.screen.bounds.width))x\(Int(scene.screen.bounds.height)): game view moved there\n", stderr)
+        LogStore.shared.log("[display] external screen connected \(Int(scene.screen.bounds.width))x\(Int(scene.screen.bounds.height)): game view moved there")
     }
 
     @MainActor static func disconnect() {
@@ -90,7 +99,7 @@ enum ExternalDisplay {
         host.removeFromSuperview()
         if let phone = MetalBackedView.keyboardTarget?.window { phone.addSubview(host) }
         MetalBackedView.refreshDisplayMode(reason: "external-gone")
-        fputs("[display] external screen gone: game view back on the phone\n", stderr)
+        LogStore.shared.log("[display] external screen gone: game view back on the phone")
     }
 }
 
@@ -109,6 +118,7 @@ final class ExternalDisplayController: UIViewController {
     }
 }
 
+@objc(ExternalDisplaySceneDelegate)   // the name Info.plist's UIApplicationSceneManifest uses
 final class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let ws = scene as? UIWindowScene else { return }
@@ -122,11 +132,17 @@ final class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDelegate {
 final class MadeiraAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        let config = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
-        if connectingSceneSession.role == .windowExternalDisplayNonInteractive, ExternalDisplay.enabled {
+        let external = connectingSceneSession.role == .windowExternalDisplayNonInteractive
+        LogStore.shared.log("[display] scene asked for: role \(connectingSceneSession.role.rawValue), fix \(ExternalDisplay.enabled ? "on" : "off")")
+        let config = UISceneConfiguration(name: external ? "External Display" : nil, sessionRole: connectingSceneSession.role)
+        if external, ExternalDisplay.enabled {
             config.delegateClass = ExternalDisplaySceneDelegate.self
         }
         return config
+    }
+
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        ExternalDisplay.adoptExisting()
     }
 }
 
