@@ -19,12 +19,29 @@ check('responseEMsg: .clientRequestFreeLicenseResponse' in f, 'waits for the res
 check('case (1, .varint): result' in f and '(2, .lengthDelimited)' in f and '(3, .lengthDelimited)' in f,
       'response reads eresult (1), granted packages (2) and apps (3), packed or not')
 check('[steam-free] request app=' in f, 'logs each request')
-j = lib.index('func addFreeGame(_ text: String) async -> String'); a = lib[j:j + 2600]
+j = lib.index('func addFreeGame(_ text: String) async -> String'); a = lib[j:j + 4200]
 check('!inSession' in a and 'signedIn' in a, 'never asks while signed out or while a game session holds the account')
 check('if let game = game(Int(appID))' in a and a.index('if let game = game(Int(appID))') < a.index('requestFreeLicense'),
       'a game already in the library is not asked for again')
 check('answer.eresult == 1' in a and 'for attempt in 1...4' in a and 'refreshLibrary(interactive: false)' in a,
       'only a real grant rereads the library, at most 4 times')
+box = read('SwiftSteam/Core/LicenseListBox.swift'); sess = read('SwiftSteam/Core/SteamSession.swift')
+check('if result == 1, !packages.isEmpty { session.addGrantedLicenses(packages) }' in f
+      and 'func addGrantedLicenses(_ packageIDs: [UInt32])' in sess and 'guard var list = packageIDs else { return }' in box,
+      'granted packages join the license list at once (no wait for Steam to push a new list)')
+check('keepFreeApps(answer.grantedApps.isEmpty ? [appID] : answer.grantedApps)' in a
+      and a.index('keepFreeApps(') < a.index('refreshLibrary(interactive: false)'),
+      'a granted app is kept before the library is read (Steam grants TF2 as an app, no package: Test 15 log)')
+r = lib[lib.index('func refreshLibrary(interactive: Bool = true) async {'):]
+r = r[:r.index('writeCache()')]
+check('let extra = freeApps().filter { !known.contains($0) }' in r and 'fetcher.fetchAppInfos(appIDs: extra)' in r
+      and r.index('apps += infos') < r.index('let games = apps.filter(\\.installableOnWindows)'),
+      'every library read adds the kept free apps before the Windows filter')
+check('saved.account == account' in lib and 'removeItem(at: Self.freeAppsURL)' in lib,
+      'kept free apps belong to one Steam account and go away on sign-out')
+check('while refreshing && waited < 40' in a, 'a library read already running is waited for, not skipped')
+check('installable=' in a and 'no Windows download Madeira can install' in a and 'Pull down on the Library' in a,
+      'when the game still is not listed, Steam app info says which: no Windows download, or refresh')
 check('expectNewLicenseList' not in lib and 'licenseListBox.reset' not in fetch,
       'the license list is never cleared (a refusal must not leave the library waiting)')
 check('if fold && signedIn {' in ui and 'id: "steam-add-free"' in ui and 'await steam.addFreeGame(text)' in ui,

@@ -372,6 +372,24 @@ final class SteamOwnedLibrary: ObservableObject {
     private static var cacheURL: URL { supportFolder.appendingPathComponent("steam-library.json") }
     private static var playtimeURL: URL { supportFolder.appendingPathComponent("steam-playtime.json") }
     private struct Cache: Codable { var version: Int; var updated: Date; var account: String; var games: [SteamOwnedGame] }
+    /// Free games added with Add a Free Game. Steam can grant a free game as the app
+    /// itself, with no package (TF2, Test 15 log: packages=0 apps=1), and the library is
+    /// built from the license list's packages, so these app IDs are kept and read too.
+    private static var freeAppsURL: URL { supportFolder.appendingPathComponent("steam-free-apps.json") }
+    private struct FreeApps: Codable { var account: String; var apps: [UInt32] }
+    private func freeApps() -> [UInt32] {
+        guard let account = Self.accountKey(SteamSignIn.accountName),
+              let data = try? Data(contentsOf: Self.freeAppsURL), data.count <= 1 << 20,
+              let saved = try? JSONDecoder().decode(FreeApps.self, from: data), saved.account == account else { return [] }
+        return Array(saved.apps.prefix(256))
+    }
+    private func keepFreeApps(_ ids: [UInt32]) {
+        guard let account = Self.accountKey(SteamSignIn.accountName) else { return }
+        var apps = freeApps()
+        for id in ids where !apps.contains(id) { apps.append(id) }
+        try? FileManager.default.createDirectory(at: Self.supportFolder, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(FreeApps(account: account, apps: Array(apps.suffix(256)))).write(to: Self.freeAppsURL, options: .atomic)
+    }
 
     // MARK: Lifecycle
 
@@ -445,6 +463,7 @@ final class SteamOwnedLibrary: ObservableObject {
         DockOffline.clear()   // the offline notes belonged to that account
         try? FileManager.default.removeItem(at: Self.cacheURL)
         try? FileManager.default.removeItem(at: Self.playtimeURL)
+        try? FileManager.default.removeItem(at: Self.freeAppsURL)
     }
 
     // MARK: Library
@@ -458,7 +477,15 @@ final class SteamOwnedLibrary: ObservableObject {
         refreshing = true
         defer { refreshing = false }
         do {
-            let apps = try await fetcher.fetchOwnedApps()
+            var apps = try await fetcher.fetchOwnedApps()
+            // Free games granted as an app with no package are not in the license list.
+            let known = Set(apps.map(\.appID))
+            let extra = freeApps().filter { !known.contains($0) }
+            if !extra.isEmpty {
+                let infos = (try? await fetcher.fetchAppInfos(appIDs: extra)) ?? []
+                apps += infos.filter { $0.type.isPlayable }
+                SteamLog.event("[steam-free] library adds kept free apps=\(extra.count) read=\(infos.count)")
+            }
             var ownedDLC: [UInt32: SteamAppInfo] = [:]
             if Self.dlcEnabled { for dlc in fetcher.ownedDLC { ownedDLC[dlc.appID] = dlc } }
             let games = apps.filter(\.installableOnWindows).map { SteamOwnedGame($0, ownedDLC: ownedDLC) }
@@ -509,18 +536,30 @@ final class SteamOwnedLibrary: ObservableObject {
             guard answer.eresult == 1, !(answer.grantedApps.isEmpty && answer.grantedPackages.isEmpty) else {
                 return L("Steam did not add this game. It may not be free, or it may not be available in your region.")
             }
-            // Steam pushes the new license list on its own just after the grant; read the
-            // library until the game is in it (the push replaces the list the library reads).
+            keepFreeApps(answer.grantedApps.isEmpty ? [appID] : answer.grantedApps)
+            // The granted packages are in the license list now (SteamLibraryFetcher), and
+            // Steam also pushes a new list itself. Read the library until the game is in it;
+            // a read already running (pull down, coming back to the app) is waited for.
             for attempt in 1...4 {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                var waited = 0
+                while refreshing && waited < 40 { try? await Task.sleep(nanoseconds: 250_000_000); waited += 1 }
+                if attempt > 1 { try? await Task.sleep(nanoseconds: 1_500_000_000) }
                 await refreshLibrary(interactive: false)
                 if let game = game(Int(appID)) {
                     SteamLog.event("[steam-free] added app=\(appID) reads=\(attempt)")
                     return String(format: L("%@ was added to your Steam library."), game.name)
                 }
+                SteamLog.event("[steam-free] read \(attempt) app=\(appID) not in library owned=\(owned.count) unreachable=\(libraryUnreachable == nil ? 0 : 1)")
             }
-            SteamLog.event("[steam-free] granted app=\(appID) but not in the Windows library yet")
-            return L("Steam added the game to your account, but it has no Windows version Madeira can install, or it needs a pull down on the library to show.")
+            // Still not there: say why when Steam's app info tells (no Windows download).
+            if let info = try? await fetcher.fetchAppInfo(appID: appID) {
+                SteamLog.event("[steam-free] app=\(appID) type=\(info.type) windows=\(info.supportsWindows ? 1 : 0) installable=\(info.installableOnWindows ? 1 : 0)")
+                if !info.installableOnWindows {
+                    return String(format: L("Steam added %@ to your account, but it has no Windows download Madeira can install."), info.name)
+                }
+                return String(format: L("Steam added %@ to your account. Pull down on the Library to show it."), info.name)
+            }
+            return L("Steam added the game to your account. Pull down on the Library to show it.")
         } catch {
             handleSessionError(error, context: "free", report: false)
             return SteamSignIn.message(error)

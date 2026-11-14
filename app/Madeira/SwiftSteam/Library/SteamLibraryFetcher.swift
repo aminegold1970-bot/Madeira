@@ -198,7 +198,8 @@ class SteamLibraryFetcher {
             default: try decoder.skip(wireType: tag.wireType)
             }
         }
-        SteamLog.event("[steam-free] request app=\(appID) eresult=\(result) packages=\(packages.count) apps=\(apps.count)")
+        SteamLog.event("[steam-free] request app=\(appID) eresult=\(result) packages=\(packages.map(String.init).joined(separator: ",")) apps=\(apps.map(String.init).joined(separator: ","))")
+        if result == 1, !packages.isEmpty { session.addGrantedLicenses(packages) }
         return (result, apps, packages)
     }
 
