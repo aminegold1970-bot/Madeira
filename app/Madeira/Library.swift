@@ -4665,6 +4665,7 @@ struct LibraryHUD: View {
     /// Content height of each Session page ("" is the main page), so the card fits the page shown.
     @State private var sessionHeights: [String: CGFloat] = [:]
     @State private var sessionLastHeight: CGFloat?
+    @State private var sessionSliding = false
     /// The Session menu's Friends page (Madeira Dock sessions).
     @State private var friendsPage = false
     /// The status shown on the Friends page; Offline never reaches here (friends are off for that session).
@@ -4891,10 +4892,14 @@ struct LibraryHUD: View {
     private var menu: some View {
         ZStack {
             if let sub = sessionSub {
+                // Each page is flattened to one layer, so the slide moves two bitmaps (no per-row
+                // blending against the other page) and nothing fades: a pure move, one shared glass.
                 sessionSubPage(sub)
+                    .compositingGroup()
                     .transition(reduceMotion ? .identity : .move(edge: .trailing))
             } else {
                 sessionMain
+                    .compositingGroup()
                     .transition(reduceMotion ? .identity : .move(edge: .leading))
             }
         }
@@ -4906,13 +4911,24 @@ struct LibraryHUD: View {
 
     private func goSession(_ sub: String?) {
         withAnimation(sessionSlide) { sessionSub = sub }
+        // Height refinements that arrive mid-slide (lazy rows settling) snap instead of starting a second animation.
+        sessionSliding = true
+        Task { @MainActor in try? await Task.sleep(for: .milliseconds(350)); sessionSliding = false }
     }
 
     /// Reports a Session page's content height so the card can fit it (iOS 18+; older systems keep the full height).
     @ViewBuilder private func fitsSessionCard<V: View>(_ key: String, _ view: V) -> some View {
         if #available(iOS 18.0, *) {
             view.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom }) { _, h in
-                withAnimation(sessionSlide) { sessionHeights[key] = h; sessionLastHeight = h }
+                // Only the page on show reports (the page sliding out must not overwrite the height),
+                // and a change under half a point is noise.
+                guard key == (sessionSub ?? ""), abs(h - (sessionHeights[key] ?? -1)) > 0.5 else { return }
+                if sessionSliding && sessionHeights[key] != nil {
+                    var t = Transaction(); t.disablesAnimations = true
+                    withTransaction(t) { sessionHeights[key] = h; sessionLastHeight = h }
+                } else {
+                    withAnimation(sessionSlide) { sessionHeights[key] = h; sessionLastHeight = h }
+                }
             }
         } else {
             view
