@@ -1502,6 +1502,192 @@ static signed char ios_fd_is_inet( int user, int fd )
     return ios_inet_cache_val[user];
 }
 
+/* ============================================================
+ * [io-stuck] (LOG ONLY) -- is input sitting ready that nobody was woken for?
+ *
+ * BattleNet Test, Nov 14 2026: the Battle.net launcher freezes after login
+ * with every thread idle (server_select / read / ulock) and every message
+ * queue empty ([srv-queues] post=0). [srv-stuck] names the waits, and the two
+ * that begin at the freeze are I/O completion waits. What no line shows is
+ * the I/O side itself: this loop does not trust poll() for non-INET fds and
+ * synthesises their events, so "data arrived and nothing was told" cannot be
+ * seen from the outside.
+ *
+ * This asks the kernel directly, on the existing 10 s diagnostic cadence:
+ * one zero-timeout poll() plus one FIONREAD per live poll user. An fd that is
+ * readable on two dumps in a row (10 s or more) is reported with what the
+ * server is watching it for, whether async readers are queued on it, its
+ * completion port, and who opened it.
+ *
+ * It changes no state: it does not read from any fd, does not touch pollfd[],
+ * the INET cache, or any queue. Off with env.MADEIRA_IO_STUCK=0.
+ * ============================================================ */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#define IOS_IOSTUCK_SLOTS 2048
+#define IOS_IOSTUCK_ROWS  32
+
+static const char *ios_iostuck_kind( int unix_fd, char *buf, size_t len )
+{
+    struct stat st;
+    if (fstat( unix_fd, &st ) != 0) return "?";
+    if (S_ISFIFO( st.st_mode )) return "pipe";
+    if (S_ISCHR( st.st_mode )) return "chardev";
+    if (S_ISREG( st.st_mode )) return "file";
+    if (S_ISDIR( st.st_mode )) return "dir";
+    if (S_ISSOCK( st.st_mode ))
+    {
+        struct sockaddr_storage ss;
+        socklen_t sl = sizeof(ss);
+        int type = 0, port = 0;
+        socklen_t tl = sizeof(type);
+        const char *fam = "sock";
+        memset( &ss, 0, sizeof(ss) );
+        if (getsockname( unix_fd, (struct sockaddr *)&ss, &sl ) == 0)
+        {
+            if (ss.ss_family == AF_INET) fam = "inet";
+            else if (ss.ss_family == AF_INET6) fam = "inet6";
+            else if (ss.ss_family == AF_UNIX) fam = "unix";
+        }
+        getsockopt( unix_fd, SOL_SOCKET, SO_TYPE, &type, &tl );
+        /* remote PORT only (443, 1119...): enough to tell web from game traffic,
+         * and no address goes into a log that players share */
+        sl = sizeof(ss);
+        memset( &ss, 0, sizeof(ss) );
+        if (getpeername( unix_fd, (struct sockaddr *)&ss, &sl ) == 0)
+        {
+            if (ss.ss_family == AF_INET) port = ntohs( ((struct sockaddr_in *)&ss)->sin_port );
+            else if (ss.ss_family == AF_INET6) port = ntohs( ((struct sockaddr_in6 *)&ss)->sin6_port );
+        }
+        snprintf( buf, len, "%s-%s peer-port=%d", fam,
+                  type == SOCK_STREAM ? "tcp" : (type == SOCK_DGRAM ? "udp" : "other"), port );
+        return buf;
+    }
+    return "other";
+}
+
+static void ios_dump_io_stuck(void)
+{
+    static struct { struct fd *fd; int unix_fd; int bytes; unsigned short n; } seen[IOS_IOSTUCK_SLOTS];
+    static struct pollfd probe[IOS_IOSTUCK_SLOTS];
+    static unsigned char is_free[IOS_IOSTUCK_SLOTS];
+    static int on = -1;
+    int i, n, guard, rows = 0, live = 0, ready = 0, stuck = 0;
+    struct fd **p;
+
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_IO_STUCK" );
+        on = !(e && *e == '0');
+    }
+    if (!on || !poll_users || !pollfd) return;
+
+    n = nb_users < IOS_IOSTUCK_SLOTS ? nb_users : IOS_IOSTUCK_SLOTS;
+    if (n <= 1) return;
+
+    /* free slots hold freelist links, not fd pointers: mark them first */
+    memset( is_free, 0, n );
+    for (p = freelist, guard = 0; p && guard <= nb_users; p = (struct fd **)*p, guard++)
+    {
+        long idx = p - poll_users;
+        if (idx < 0 || idx >= nb_users) break;
+        if (idx < n) is_free[idx] = 1;
+    }
+
+    for (i = 0; i < n; i++)
+    {
+        struct fd *fd = is_free[i] ? NULL : poll_users[i];
+        probe[i].fd = -1;
+        probe[i].events = 0;
+        probe[i].revents = 0;
+        /* slot 0 is the master socket; regular files are always ready */
+        if (i == 0 || !fd || fd->unix_fd < 0 || fd->inode)
+        {
+            seen[i].fd = NULL;
+            seen[i].n = 0;
+            continue;
+        }
+        probe[i].fd = fd->unix_fd;
+        probe[i].events = POLLIN;
+        live++;
+    }
+
+    if (poll( probe, n, 0 ) < 0)
+    {
+        fprintf( stderr, "[io-stuck] probe poll failed errno=%d, skipped rev=io-stuck-1\n", errno );
+        return;
+    }
+
+    for (i = 1; i < n; i++)
+    {
+        struct fd *fd;
+        short re;
+        int bytes = -1, same, watch, rq, wq, oq;
+        const char *verdict;
+        char kind[64];
+
+        if (probe[i].fd < 0) continue;
+        fd = poll_users[i];
+        re = probe[i].revents & (POLLIN | POLLHUP | POLLERR);
+        if (ioctl( fd->unix_fd, FIONREAD, &bytes ) != 0) bytes = -1;
+        if (!re && bytes <= 0)
+        {
+            seen[i].fd = NULL;
+            seen[i].n = 0;
+            continue;
+        }
+        ready++;
+        same = (seen[i].fd == fd && seen[i].unix_fd == fd->unix_fd);
+        if (same)
+        {
+            if (seen[i].n < 0xffff) seen[i].n++;
+        }
+        else
+        {
+            seen[i].fd = fd;
+            seen[i].unix_fd = fd->unix_fd;
+            seen[i].n = 1;
+        }
+        same = same && seen[i].bytes == bytes;
+        seen[i].bytes = bytes;
+        if (seen[i].n < 2) continue;
+        stuck++;
+        if (rows >= IOS_IOSTUCK_ROWS) continue;
+        rows++;
+
+        watch = pollfd[i].fd >= 0 ? pollfd[i].events : -1;
+        rq = !list_empty( &fd->read_q.queue );
+        wq = !list_empty( &fd->write_q.queue );
+        oq = !list_empty( &fd->wait_q.queue );
+        if (watch >= 0 && (watch & POLLIN))
+            verdict = "WATCHED-NOT-DELIVERED (server wants read events, input ready, nothing fired)";
+        else if (rq || oq)
+            verdict = "ASYNC-QUEUED-NOT-WATCHED (a reader is queued but the server is not watching)";
+        else
+            verdict = "unwatched (nobody has asked to read it yet)";
+
+        fprintf( stderr, "[io-stuck] slot=%d unix_fd=%d %s ready=%s%s%s bytes=%d%s seen=%u dumps "
+                 "watch=%s%s%s%s async read=%d write=%d wait=%d completion=%p opened-by pid=%04x tid=%04x %s\n",
+                 i, fd->unix_fd, ios_iostuck_kind( fd->unix_fd, kind, sizeof(kind) ),
+                 (re & POLLIN) ? "IN" : "", (re & POLLHUP) ? "+HUP" : "", (re & POLLERR) ? "+ERR" : "",
+                 bytes, same ? " (unchanged)" : "", (unsigned)seen[i].n,
+                 watch < 0 ? "OFF" : "", (watch > 0 && (watch & POLLIN)) ? "IN" : "",
+                 (watch > 0 && (watch & POLLOUT)) ? "+OUT" : "", watch == 0 ? "none" : "",
+                 rq, wq, oq, (void *)fd->completion, fd->open_pid, fd->open_tid, verdict );
+        if (fd->completion)
+        {
+            /* struct completion starts with its object header; dump() is the
+             * server's own debug print (queue depth) and prints its own newline */
+            struct object *cobj = (struct object *)fd->completion;
+            fprintf( stderr, "[io-stuck]   completion %p: ", (void *)cobj );
+            cobj->ops->dump( cobj, 0 );
+        }
+    }
+
+    fprintf( stderr, "[io-stuck] ---- users=%d probed=%d readable-now=%d readable-10s+=%d shown=%d rev=io-stuck-1\n",
+             nb_users, live, ready, stuck, rows );
+}
+
 void main_loop(void)
 {
     int i, ret, timeout;
@@ -1662,6 +1848,8 @@ void main_loop(void)
                          * and NOT a synchronous all-thread stack sample,
                          * which would perturb the scheduler we are measuring. */
                         ios_dump_stuck_waits();
+                        /* [io-stuck]: log only, same 10 s cadence (see above main_loop) */
+                        ios_dump_io_stuck();
                     }
                 }
             }
