@@ -57,6 +57,9 @@ void winios_cancel_text(void);
  * dispatch inside. */
 void winios_set_compositor_frame(double x, double y, double w, double h);
 void winios_set_desktop_rect(double x, double y, double w, double h, int set);
+/* TV / AirPlay (MadeiraApp.swift ExternalDisplay), main thread: put the compositor
+ * on the TV's view (external = 1) or back on the phone window (external = 0). */
+void winios_compositor_set_host(void *view, int external);
 
 /* S2 trackpad pointer. (x, y) are ABSOLUTE wine-desktop pixels (the
  * Swift trackpad engine owns the cursor position); flags are raw

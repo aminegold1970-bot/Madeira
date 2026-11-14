@@ -149,7 +149,10 @@ enum ExternalDisplay {
         window = nil
         let host = MetalHostView.shared
         host.removeFromSuperview()
-        if let phone = MetalBackedView.keyboardTarget?.window { phone.addSubview(host) }
+        if let phone = MetalBackedView.keyboardTarget?.window {
+            phone.addSubview(host)
+            winios_compositor_set_host(Unmanaged.passUnretained(phone).toOpaque(), 0)   // desktop/Dock sessions
+        }
         MetalBackedView.refreshDisplayMode(reason: "external-gone")
         LogStore.shared.log("[display] external screen gone: game view back on the phone")
     }
@@ -167,6 +170,8 @@ final class ExternalDisplayController: UIViewController {
         winios_screen_size(&gw, &gh)
         host.frame = GameSurfaceLayout.rect(guest: CGSize(width: CGFloat(gw), height: CGFloat(gh)),
                                             bounds: view.bounds, mode: .fit)
+        // Steam/Dock and desktop sessions draw through the winios compositor, not this host view.
+        winios_compositor_set_host(Unmanaged.passUnretained(view).toOpaque(), 1)
     }
 }
 

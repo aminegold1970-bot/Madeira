@@ -1117,6 +1117,9 @@ extern void winios_screen_size(int *w, int *h);
 extern NSString * const MadeiraDisplayModeChangedNotification;
 
 static UIView *g_compositor_view;
+/* A TV / AirPlay screen's view (MadeiraApp.swift ExternalDisplay): while set, the
+ * compositor lives there, fitted to the TV, and the phone keeps only the controls. */
+static UIView *g_external_host;
 static BOOL g_comp_game;   /* g_compositor_view is the game-mode overlay (below) */
 static void winios_drop_compositor(const char *why);
 static CALayer *g_desk_bg;               /* teal desktop-area backdrop */
@@ -1143,7 +1146,9 @@ static CGRect winios_layer_rect(int x, int y, int w, int h) {
 static void winios_layout_compositor(void) {
     if (!g_compositor_view) return;
     UIWindow *win = g_compositor_view.superview ? (UIWindow *)g_compositor_view.superview : nil;
-    CGRect frame = g_comp_frame_set ? g_comp_frame : (win ? win.bounds : g_compositor_view.frame);
+    BOOL on_tv = g_external_host && g_compositor_view.superview == g_external_host;
+    CGRect frame = on_tv ? g_external_host.bounds
+                 : (g_comp_frame_set ? g_comp_frame : (win ? win.bounds : g_compositor_view.frame));
     g_compositor_view.frame = frame;
     /* madeira-compositor-stay-on-top: a view controller presented after the first present adds its
      * transition view above us; the desktop would be drawn and invisible. */
@@ -1165,7 +1170,7 @@ static void winios_layout_compositor(void) {
     g_px_to_pt_y = 0;
     g_desk_origin = CGPointMake((frame.size.width - fit.width) / 2,
                                 (frame.size.height - fit.height) / 2);
-    if (g_desk_rect_set && g_desk_rect.size.width >= 1 && g_desk_rect.size.height >= 1) {
+    if (!on_tv && g_desk_rect_set && g_desk_rect.size.width >= 1 && g_desk_rect.size.height >= 1) {
         /* The front end's display mode: Fit and Aspect keep the guest shape
          * (uniform), Fill overflows the frame (clipped by the view), Stretch
          * is the one anisotropic case. */
@@ -1216,6 +1221,21 @@ void winios_set_compositor_frame(double x, double y, double w, double h) {
         g_comp_frame_set = YES;
         winios_layout_compositor();
     });
+}
+
+/* MadeiraApp.swift ExternalDisplay, main thread: `view` is the TV's view
+ * (external = 1) or the phone window to go back to (external = 0). */
+void winios_compositor_set_host(void *view, int external) {
+    UIView *v = (__bridge UIView *)view;
+    g_external_host = external ? v : nil;
+    if (!g_compositor_view || !v) return;
+    if (g_compositor_view.superview != v) {
+        [g_compositor_view removeFromSuperview];
+        [v addSubview:g_compositor_view];
+        fprintf(stderr, "[winios] compositor moved to the %s\n", external ? "TV" : "phone");
+        fflush(stderr);
+    }
+    winios_layout_compositor();
 }
 
 /* Library front end (Library.swift): a desktop session's compositor view sits
@@ -1411,7 +1431,7 @@ static void winios_ensure_compositor(void) {
         g_compositor_view.backgroundColor = UIColor.clearColor;
         g_compositor_view.opaque = NO;
         g_comp_game = YES;
-        [win addSubview:g_compositor_view];
+        [(g_external_host ?: win) addSubview:g_compositor_view];
         winios_layout_compositor();
         fprintf(stderr, "[winios] game-mode window overlay attached (MADEIRA_GAME_WINDOWS=0 disables)\n");
         fflush(stderr);
@@ -1444,9 +1464,9 @@ static void winios_ensure_compositor(void) {
     g_desk_bg = [CALayer layer];
     g_desk_bg.backgroundColor = [UIColor colorWithRed:0.0 green:0.502 blue:0.502 alpha:1.0].CGColor;
     [g_compositor_view.layer addSublayer:g_desk_bg];
-    [win addSubview:g_compositor_view];
+    [(g_external_host ?: win) addSubview:g_compositor_view];
     winios_layout_compositor();
-    fprintf(stderr, "[winios] compositor attached inside presentation frame\n");
+    fprintf(stderr, "[winios] compositor attached inside presentation frame%s\n", g_external_host ? " (on the TV)" : "");
     fflush(stderr);
     /* A guest display-mode change moves the desktop's size without moving
      * the presentation frame, so winios_set_compositor_frame (which skips a
