@@ -75,7 +75,7 @@ check('if !getHelpInstead(report, entry: activeEntry) { error = report }' in lib
 check('guard GetHelp.enabled, GetHelp.offers else { return false }' in view, 'env.MADEIRA_GET_HELP_OFFER = 0 keeps the old alerts')
 check('if shared.shownJustNow(title)' in view, 'the "<game> Stopped" offer does not ask again after Get Help opened')
 check('model.stopStartToLibrary()' in view, 'closing Get Help over the starting screen goes back to the library')
-check('case step(String), apply([GetHelpCore.ConfigLine]), last' in view, 'the answer is a walkthrough')
+check('case step(String), apply([GetHelpCore.ConfigLine], GetHelpCore.SteamStarts?), last' in view, 'the answer is a walkthrough')
 check('" log.txt"' in view and 'DiscordLog.file(title: entry?.title' in (root / 'app/Madeira/LogsView.swift').read_text(), 'Save copy for Discord and Share Logs make a .txt, not a .zip')
 check('ClaudeHelpButton(entry: entry)' not in lib and 'ClaudeHelpButton(' not in view, 'the Get Help sheet offers Save copy for Discord, not Get Help from Claude (Cameron, Nov 8)')
 check('var title = "Save copy for Discord"' in view and '"Want to talk about it? Save copy for Discord"' in view and 'use Get Help from Claude' not in core, 'the button is "Save copy for Discord" and the messages name it')
@@ -238,6 +238,25 @@ expect(!GetHelpCore.safe(.init(key: "a=b", value: "1", plain: "")) && !GetHelpCo
 let rec = GetHelpCore.Record(game: "Pizza Tower", date: "d", added: a1.added)
 expect(try! JSONDecoder().decode(GetHelpCore.Record.self, from: JSONEncoder().encode(rec)) == rec, "the Undo record round-trips")
 
+// (get-help-steam-starts) The answer's "Steam starts", kept only when it is a safe program in the game's folder.
+let ss = outcome(#"{"ok":true,"answer":"Start the game itself.","steps":[],"config":null,"steam_starts":{"program":" 7DaysToDie.exe ","plain":"Steam starts the game, not its launcher"}}"#)
+if case .answer(let a) = ss { expect(a.steam_starts == .init(program: "7DaysToDie.exe", plain: "Steam starts the game, not its launcher"), "steam_starts read and trimmed") }
+else { expect(false, "a steam_starts answer is an answer") }
+for p in ["../x.exe", "C:\\x.exe", "/x.exe", "bin\\..\\x.exe", "x.dll", "", "a\nb.exe"] {
+    expect(GetHelpCore.safeProgram(p) == nil, "unsafe program refused: \(p.debugDescription)")
+}
+expect(GetHelpCore.safeProgram("bin/Game.EXE") == "bin/Game.EXE", "a program in a subfolder is fine")
+if case .answer(let a) = outcome(#"{"ok":true,"answer":"x","steam_starts":{"program":"../evil.exe"}}"#) { expect(a.steam_starts == nil, "an unsafe steam_starts is dropped") }
+if case .answer(let a) = ok { expect(a.steam_starts == nil, "an answer without steam_starts (older server) has none") }
+let change = GetHelpCore.Record.SteamStartsChange(appID: 251570, before: nil, set: "7DaysToDie.exe")
+expect(GetHelpCore.undoSteamStarts(change, current: "7DaysToDie.exe") == .some(nil), "Undo puts Steam's choice back")
+expect(GetHelpCore.undoSteamStarts(.init(appID: 1, before: "A.exe", set: "B.exe"), current: "B.exe") == .some("A.exe"), "Undo puts the earlier choice back")
+expect(GetHelpCore.undoSteamStarts(change, current: "Other.exe") == nil, "Undo leaves a choice the player changed since")
+let rec2 = GetHelpCore.Record(game: "7 Days to Die", date: "d", added: [], steamStarts: change)
+expect(try! JSONDecoder().decode(GetHelpCore.Record.self, from: JSONEncoder().encode(rec2)) == rec2, "a Steam starts record round-trips")
+let oldRec = #"{"game":"g","date":"d","added":["pool = 256"]}"#.data(using: .utf8)!
+expect((try? JSONDecoder().decode(GetHelpCore.Record.self, from: oldRec))?.steamStarts == nil, "an older Undo record still reads")
+
 print(bad == 0 ? "ALL SWIFT CHECKS PASS" : "\(bad) SWIFT CHECK(S) FAILED")
 exit(bad == 0 ? 0 : 1)
 '''
@@ -271,6 +290,12 @@ check(all(n in _view2 for n in ['"report.txt"', '"game-run.txt"', '"madeira-log.
 check('PrivacyScrub.line(raw)' in _view2 and 'PrivacyScrub.text(cfg)' in _view2 and 'PrivacyScrub.text(path)' in _view2,
       'every log, config and file name in the zip is scrubbed')
 check('var upload: Bool = true' in _core2, 'the /help request says an upload follows')
+
+# get-help-steam-starts (Cameron, Nov 14): the answer's steam_starts sets Madeira Dock's "Steam starts", with Undo.
+check('var steam_starts: SteamStarts?' in _core2 and 'static func safeProgram(' in _core2, 'the answer reads steam_starts and checks the program')
+check('DockStartProgram.setChosen(steamApp, program)' in _view2 and 'DockStartProgram.setChosen(s.appID, back)' in _view2,
+      'Apply sets Steam starts, Undo puts it back')
+check('entry.steamAppID != nil, !entry.startsSteamGameDirectly' in _view2, 'Steam starts is offered only for a Steam game started through Madeira Dock')
 
 print(f'\n{len(failures)} failure(s)' if failures else '\nall checks pass')
 sys.exit(1 if failures else 0)

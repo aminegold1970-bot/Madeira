@@ -246,36 +246,64 @@ enum GetHelp {
 
     enum Applied { case added(Int), already, failed }
 
-    /// Adds the lines to the game's own config and keeps what Undo needs.
-    static func apply(_ lines: [GetHelpCore.ConfigLine], windowsPath: String, title: String) -> Applied {
+    /// Adds the lines to the game's own config (and, get-help-steam-starts, sets Madeira Dock's
+    /// "Steam starts" for Steam game `steamApp`) and keeps what Undo needs.
+    static func apply(_ lines: [GetHelpCore.ConfigLine], steamStarts program: String? = nil, steamApp: Int? = nil,
+                      windowsPath: String, title: String) -> Applied {
         let file = GameProfile(windowsPath: windowsPath)
         let date = Date().formatted(date: .abbreviated, time: .shortened)
-        let before = file.text
-        guard let change = GetHelpCore.apply(lines, to: before, date: date) else {
+        let change = lines.isEmpty ? nil : GetHelpCore.apply(lines, to: file.text, date: date)
+        if let change {
+            file.text = change.text
+            guard file.text == change.text else {
+                LogStore.shared.log("[get-help] apply: could not write \(title)'s config", level: .error)
+                return .failed
+            }
+        }
+        var record = Self.record(windowsPath) ?? GetHelpCore.Record(game: title, date: date, added: [])
+        var count = 0
+        if let change {
+            record.added += change.added
+            let keys = change.added.filter { !$0.hasPrefix("#") }
+            count += keys.count
+            LogStore.shared.log("[get-help] applied \(keys.count) line(s) to \(title)'s config: \(keys.joined(separator: "; "))")
+        }
+        if let program, let steamApp, DockStartProgram.chosen(steamApp) != program {
+            let before = DockStartProgram.chosen(steamApp)
+            DockStartProgram.setChosen(steamApp, program)
+            // A second Apply keeps the choice from before the first, so Undo goes all the way back.
+            let kept = record.steamStarts.flatMap { $0.appID == steamApp ? $0 : nil }
+            record.steamStarts = .init(appID: steamApp, before: kept.map(\.before) ?? before, set: program)
+            count += 1
+            LogStore.shared.log("[get-help] applied Steam starts = \(program) to \(title) (app=\(steamApp), was \(before ?? "steam"))")
+        }
+        guard count > 0 else {
             LogStore.shared.log("[get-help] apply: \(title) already has these setting(s)")
             return .already
         }
-        file.text = change.text
-        guard file.text == change.text else {
-            LogStore.shared.log("[get-help] apply: could not write \(title)'s config", level: .error)
-            return .failed
-        }
-        var record = Self.record(windowsPath) ?? GetHelpCore.Record(game: title, date: date, added: [])
-        record.added += change.added
         record.date = date
         save(record, windowsPath)
-        let keys = change.added.filter { !$0.hasPrefix("#") }
-        LogStore.shared.log("[get-help] applied \(keys.count) line(s) to \(title)'s config: \(keys.joined(separator: "; "))")
-        return .added(keys.count)
+        return .added(count)
     }
 
     /// Takes the lines Get Help added out of the game's config again.
     @discardableResult
     static func undo(windowsPath: String, title: String) -> Bool {
         guard let record = record(windowsPath) else { return false }
-        let file = GameProfile(windowsPath: windowsPath)
-        let after = GetHelpCore.undo(record.added, from: file.text)
-        file.text = after
+        if !record.added.isEmpty {
+            let file = GameProfile(windowsPath: windowsPath)
+            file.text = GetHelpCore.undo(record.added, from: file.text)
+        }
+        // (get-help-steam-starts) "Steam starts" goes back, unless the player picked another program since.
+        if let s = record.steamStarts {
+            let current = DockStartProgram.chosen(s.appID)
+            if let back = GetHelpCore.undoSteamStarts(s, current: current) {
+                DockStartProgram.setChosen(s.appID, back)
+                LogStore.shared.log("[get-help] undo: Steam starts = \(back ?? "steam") for \(title) (app=\(s.appID))")
+            } else {
+                LogStore.shared.log("[get-help] undo: Steam starts left at \(current ?? "steam") for \(title): changed since Get Help set it")
+            }
+        }
         save(nil, windowsPath)
         stopWatching(windowsPath)
         LogStore.shared.log("[get-help] undo: took \(record.added.filter { !$0.hasPrefix("#") }.count) line(s) out of \(title)'s config")
@@ -1056,7 +1084,7 @@ struct GetHelpSheet: View {
 
     enum Phase: Equatable { case consent, sending, answer(GetHelpCore.Answer), failed(String) }
     /// One screen of the walkthrough.
-    enum Page: Equatable { case step(String), apply([GetHelpCore.ConfigLine]), last }
+    enum Page: Equatable { case step(String), apply([GetHelpCore.ConfigLine], GetHelpCore.SteamStarts?), last }
     @State private var phase: Phase = GetHelp.consented ? .sending : .consent
     @State private var report: String?
     /// (game-log-pick) No log has this game: no Try Again or Discord log (they would send no log).
@@ -1239,9 +1267,19 @@ struct GetHelpSheet: View {
     /// (and the game's config is known), and the last screen.
     private func pages(_ answer: GetHelpCore.Answer) -> [Page] {
         var out = (answer.steps ?? []).prefix(3).map { Page.step($0) }
-        if let lines = answer.config?.lines, !lines.isEmpty { out.append(.apply(lines)) }
+        let lines = answer.config?.lines ?? []
+        let program = steamStarts(answer)
+        if !lines.isEmpty || program != nil { out.append(.apply(lines, program)) }
         out.append(.last)
         return out
+    }
+
+    /// (get-help-steam-starts) The answer's "Steam starts", only for a Steam game this sheet can
+    /// undo for that starts through Madeira Dock (DockStartProgram is a Dock choice).
+    private func steamStarts(_ answer: GetHelpCore.Answer) -> GetHelpCore.SteamStarts? {
+        guard let s = answer.steam_starts, let entry, entry.steamAppID != nil, !entry.startsSteamGameDirectly,
+              !windowsPath.isEmpty else { return nil }
+        return s
     }
 
     @ViewBuilder private func walkthrough(_ answer: GetHelpCore.Answer) -> some View {
@@ -1299,12 +1337,16 @@ struct GetHelpSheet: View {
         switch page {
         case .step(let text):
             Text(text).font(.title.bold()).fixedSize(horizontal: false, vertical: true)
-        case .apply(let lines):
+        case .apply(let lines, let program):
             Text(windowsPath.isEmpty ? L("Copy the fix into this game's config.") : L("Apply the fix to this game.")).font(.title.bold())
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(lines, id: \.self) { line in
                     if !line.plain.isEmpty { Text(line.plain).font(.body) }
                     Text(line.line).font(.callout.monospaced()).foregroundStyle(.green)
+                }
+                if let program {
+                    if let plain = program.plain, !plain.isEmpty { Text(plain).font(.body) }
+                    Text(verbatim: "Steam starts = \(program.program)").font(.callout.monospaced()).foregroundStyle(.green)
                 }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -1375,7 +1417,7 @@ struct GetHelpSheet: View {
         switch page {
         case .step:
             bigButton(L("Next")) { next() }
-        case .apply(let lines):
+        case .apply(let lines, let program):
             if windowsPath.isEmpty {
                 bigButton(copied ? L("Copied") : L("Copy Settings")) {
                     UIPasteboard.general.string = lines.map(\.line).joined(separator: "\n")
@@ -1383,7 +1425,7 @@ struct GetHelpSheet: View {
                 }
                 greyButton(L("Next")) { next() }
             } else if applied == nil || applied == .failed {
-                bigButton(String(format: L("Apply to %@"), target.title)) { if apply(lines) != .failed { next() } }
+                bigButton(String(format: L("Apply to %@"), target.title)) { if apply(lines, program) != .failed { next() } }
                 greyButton(L("Skip")) { next() }
             } else {
                 bigButton(L("Next")) { next() }
@@ -1522,8 +1564,9 @@ struct GetHelpSheet: View {
     }
 
     @discardableResult
-    private func apply(_ lines: [GetHelpCore.ConfigLine]) -> GetHelp.Applied {
-        let result = GetHelp.apply(lines, windowsPath: windowsPath, title: target.title)
+    private func apply(_ lines: [GetHelpCore.ConfigLine], _ program: GetHelpCore.SteamStarts? = nil) -> GetHelp.Applied {
+        let result = GetHelp.apply(lines, steamStarts: program?.program, steamApp: entry?.steamAppID,
+                                   windowsPath: windowsPath, title: target.title)
         applied = result
         // (fix-check) Ask after the next play whether it worked.
         if case .added = result, case .answer(let answer) = phase, let id = answer.request_id {
@@ -1553,8 +1596,8 @@ struct GetHelpSheet: View {
             let all = pages(answer)
             switch all[min(page, all.count - 1)] {
             case .step: next()
-            case .apply(let lines):
-                if windowsPath.isEmpty || (applied != nil && applied != .failed) || apply(lines) != .failed { next() }
+            case .apply(let lines, let program):
+                if windowsPath.isEmpty || (applied != nil && applied != .failed) || apply(lines, program) != .failed { next() }
             case .last: playAgain()
             }
         case .failed: if GetHelp.key != nil { send() } else { close() }

@@ -22,6 +22,9 @@
 //
 //  POST /help     {install_id, game, app_version, reason, report, keep_report, keep_policy}
 //                 -> {ok, request_id, kind, answer, steps, config: {lines, text} | null, confidence}
+//                 (get-help-steam-starts) steam_starts: {program, plain} | absent: Madeira Dock's
+//                 "Steam starts" program for a Steam game (DockStartProgram), applied with the
+//                 lines and taken back by the same Undo. Older apps ignore it.
 //                 or {ok: false, error, message}: message is plain words, shown as is.
 //                 (get-help-files) can_send: the files the app can collect by itself; the answer's
 //                 need names up to 2, and the app asks again with follow_up + files (GetHelpFiles.swift).
@@ -87,8 +90,16 @@ enum GetHelpCore {
         var confidence: String?
         /// (get-help-files) The files that would settle it; the app collects them and asks again.
         var need: [String]?
+        /// (get-help-steam-starts) Madeira Dock's "Steam starts" for this game ("7DaysToDie.exe").
+        var steam_starts: SteamStarts?
         var error: String?
         var message: String?
+    }
+
+    /// (get-help-steam-starts) The program, relative to the game's install folder, and plain words for it.
+    struct SteamStarts: Decodable, Equatable, Hashable {
+        var program: String
+        var plain: String?
     }
 
     enum Outcome: Equatable {
@@ -174,7 +185,26 @@ enum GetHelpCore {
         // A line the app can't write safely is dropped here too.
         let lines = (answer.config?.lines ?? []).filter(safe)
         shown.config = lines.isEmpty ? nil : Answer.Config(lines: lines, text: lines.map(\.line).joined(separator: "\n"))
+        shown.steam_starts = answer.steam_starts.flatMap { s in
+            safeProgram(s.program).map { SteamStarts(program: $0, plain: s.plain?.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
         return .answer(shown)
+    }
+
+    /// (get-help-steam-starts) A program inside the game's folder: an .exe, a relative path with
+    /// no "..", no drive or line breaks. nil: dropped. DockStartProgram.apply checks it again.
+    static func safeProgram(_ raw: String) -> String? {
+        let p = raw.trimmingCharacters(in: .whitespaces)
+        guard !p.isEmpty, p.count <= 200, p.lowercased().hasSuffix(".exe"),
+              !p.contains(where: { $0.isNewline || $0 == ":" }), !p.hasPrefix("/"), !p.hasPrefix("\\") else { return nil }
+        let parts = p.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+        return parts.contains(where: { $0 == ".." || $0 == "." }) ? nil : p
+    }
+
+    /// (get-help-steam-starts) What Undo sets "Steam starts" to: the choice before Apply, when the
+    /// choice is still the one Apply made; nil (leave it) when the player changed it since.
+    static func undoSteamStarts(_ record: Record.SteamStartsChange, current: String?) -> String?? {
+        current == record.set ? .some(record.before) : nil
     }
 
     /// One `key = value` line: no line breaks, no comment marks, a key with no spaces.
@@ -249,6 +279,13 @@ enum GetHelpCore {
         var game: String
         var date: String
         var added: [String]
+        /// (get-help-steam-starts) The "Steam starts" choice Apply made, and the one before it.
+        var steamStarts: SteamStartsChange? = nil
+        struct SteamStartsChange: Codable, Equatable {
+            var appID: Int
+            var before: String?
+            var set: String
+        }
     }
 
     // MARK: Late zip (late-zip)
