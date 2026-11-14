@@ -89,8 +89,11 @@ enum ExternalDisplay {
                 connect(ws)
             }
         }
-        nc.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { adoptExisting() }
+        nc.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { n in
+            MainActor.assumeIsolated {
+                adoptExisting()
+                if let ws = n.object as? UIWindowScene, ws.session.role == .windowApplication { registerAccessory(in: ws) }
+            }
         }
         nc.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { n in
             MainActor.assumeIsolated {
@@ -98,6 +101,27 @@ enum ExternalDisplay {
                 disconnect()
             }
         }
+    }
+
+    /// iOS 27 offers the external-display scene only to an app that registered a scene
+    /// accessory on a presented view controller (the Info.plist manifest and
+    /// configurationForConnecting no longer trigger it). The registration must stay alive.
+    @MainActor private static var registration: AnyObject?
+
+    @MainActor static func registerAccessory(in scene: UIWindowScene) {
+        guard enabled, registration == nil else { return }
+        guard #available(iOS 27.0, *) else {
+            LogStore.shared.log("[display] TV accessory not registered: iOS below 27")
+            return
+        }
+        guard let vc = scene.keyWindow?.rootViewController else {
+            LogStore.shared.log("[display] TV accessory not registered: no root view controller yet")
+            return
+        }
+        let cfg = UISceneConfiguration(name: "External Display", sessionRole: .windowExternalDisplayNonInteractive)
+        cfg.delegateClass = ExternalDisplaySceneDelegate.self
+        registration = vc.registerSceneAccessory(UISceneAccessory.externalNonInteractive(sceneConfiguration: cfg))
+        LogStore.shared.log("[display] TV accessory registered (iOS 27)")
     }
 
     /// An external-display scene that connected before the delegate handled it.
