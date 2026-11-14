@@ -502,6 +502,7 @@ enum LogTrail {
         var code = "exit code not reported"
         var status: UInt32 = 0
         if wine_crash_exit_status(&status) != 0 { code = String(format: "Windows error 0x%08X", status) }
+        else if let ended = gameChildEnd(windowsPath: windowsPath, within: total) { code = ended }
         else if wine_launched_exit_code(&status) != 0 { code = "exit code \(status)" + (status == 0 ? " (normal)" : "") }
         var line = "[game-end] \(title): \(why); \(code)"
         if let dock { line += "; Madeira Dock result \(dock)" }
@@ -525,6 +526,49 @@ enum LogTrail {
         GetHelpCenter.gameFinished(windowsPath: windowsPath, started: Date().addingTimeInterval(-total), seconds: total,
                                    ended: stoppedByItself ? "crash" : (reason != nil ? "quit" : "normal"))
         LogRuns.ended(why + ", " + code + (dock.map { ", Madeira Dock result \($0)" } ?? "") + (crash.map { ", Wine: \($0)" } ?? ""), seconds: total)
+    }
+
+    /// (game-child-exit) In a Madeira Dock or launcher session the program the app started (the Dock host,
+    /// a launcher) is not the game: it ends with 0 while the game itself, a child process, crashed. The
+    /// [game-end] line then said "exit code 0 (normal)" for real crashes (Flinthook exit -1, Slay the Spire 2,
+    /// Isaac, Castle in the Clouds). ntdll keeps the last ends of child processes (process_ios.c,
+    /// madeira_child_report); this takes the one that ended last with a status other than 0, from the game's
+    /// own folder, not a helper or crash reporter, during this run. nil when there is none: the old code is
+    /// used. env.MADEIRA_GAME_CHILD_EXIT = 0 turns it off.
+    static let childExitEnabled = MadeiraConfig.flag("MADEIRA_GAME_CHILD_EXIT")
+    static func gameChildEnd(windowsPath: String?, within seconds: TimeInterval) -> String? {
+        guard childExitEnabled, let windowsPath, !windowsPath.isEmpty else { return nil }
+        var buf = [CChar](repeating: 0, count: 16384)
+        guard madeira_child_report(&buf, Int32(buf.count)) > 0 else { return nil }
+        return gameChildEnd(report: String(cString: buf), windowsPath: windowsPath, within: seconds)
+    }
+    /// The parsing half, apart so the host check can feed it a report text.
+    static func gameChildEnd(report: String, windowsPath: String, within seconds: TimeInterval) -> String? {
+        func norm(_ p: String) -> String {
+            var t = p.replacingOccurrences(of: "/", with: "\\").lowercased()
+            for prefix in ["\\??\\", "\\\\?\\"] where t.hasPrefix(prefix) { t.removeFirst(prefix.count) }
+            while t.hasSuffix("\\") { t.removeLast() }
+            return t
+        }
+        var folder = norm(windowsPath)
+        if folder.hasSuffix(".exe"), let cut = folder.lastIndex(of: "\\") { folder = String(folder[..<cut]) }
+        guard !folder.isEmpty else { return nil }
+        var best: (ago: Double, status: UInt32, name: String)?
+        for row in report.split(separator: "\n") {
+            let f = row.split(separator: "\t", maxSplits: 5, omittingEmptySubsequences: false)
+            // E <helper> <status hex> <seconds since the end> <seconds it lived> <path>
+            guard f.count == 6, f[0] == "E", f[1] == "0", let status = UInt32(f[2], radix: 16), status != 0,
+                  let ago = Double(f[3]), ago <= seconds else { continue }
+            let path = norm(String(f[5]))
+            guard path.hasPrefix(folder + "\\") else { continue }
+            if best == nil || ago < best!.ago {
+                best = (ago, status, String(path[path.index(after: path.lastIndex(of: "\\")!)...]))
+            }
+        }
+        guard let best else { return nil }
+        let isNT = best.status >= 0xC0000000 && best.status != 0xFFFFFFFF
+        let what = isNT ? String(format: "Windows error 0x%08X", best.status) : "exit code \(Int32(bitPattern: best.status))"
+        return "\(what) (\(best.name), a program the game started)"
     }
 
     // MARK: Reading the log
