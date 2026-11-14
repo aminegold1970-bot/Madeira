@@ -1432,7 +1432,7 @@ struct SteamCloudQuitRow: View {
                                 Label("Upload saves", systemImage: "icloud.and.arrow.up")
                                 Text("and close").font(.caption2).foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity)
-                        }.buttonStyle(.bordered).disabled(working)
+                        }.buttonStyle(.bordered).tint(.gray).foregroundStyle(.primary).disabled(working)
                         beside
                     }
                 } else {
@@ -1458,7 +1458,7 @@ struct SteamCloudQuitRow: View {
                 case nil:
                     EmptyView()
                 }
-                Text("Save in the game first. Uploads this game's saves to Steam Cloud, then closes Madeira; Steam in this session is signed out when the upload starts.")
+                Text("Save in the game first. Steam signs out when the upload starts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         } else if let beside {

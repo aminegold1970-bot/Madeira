@@ -4662,6 +4662,9 @@ struct LibraryHUD: View {
     @State private var assistPage = false
     /// The Session menu's sub-page: "touch", "overlay" or "more"; nil is the main page.
     @State private var sessionSub: String?
+    /// Content height of each Session page ("" is the main page), so the card fits the page shown.
+    @State private var sessionHeights: [String: CGFloat] = [:]
+    @State private var sessionLastHeight: CGFloat?
     /// The Session menu's Friends page (Madeira Dock sessions).
     @State private var friendsPage = false
     /// The status shown on the Friends page; Offline never reaches here (friends are off for that session).
@@ -4711,7 +4714,7 @@ struct LibraryHUD: View {
                 if model.menu {
                     Color.black.opacity(SessionMenuBackground.blur ? 0.3 : 0.5).ignoresSafeArea().onTapGesture { model.menu = false }.transition(.opacity)
                     (bindsPage ? AnyView(bindsMenu) : assistPage ? AnyView(assistMenu) : friendsPage ? AnyView(friendsMenu) : AnyView(menu))
-                        .frame(width: min(460, geo.size.width - 32), height: min(650, geo.size.height - geo.safeAreaInsets.top - geo.safeAreaInsets.bottom - 24))
+                        .frame(width: min(460, geo.size.width - 32), height: sessionCardHeight(min(650, geo.size.height - geo.safeAreaInsets.top - geo.safeAreaInsets.bottom - 24)))
                         .modifier(SessionMenuBackground())
                         .clipShape(RoundedRectangle(cornerRadius: 28))
                         .overlay(RoundedRectangle(cornerRadius: 28).stroke(.white.opacity(0.15)))
@@ -4886,9 +4889,41 @@ struct LibraryHUD: View {
     /// The Session menu is a main page and three sub-pages (Touch look, Overlay style, More).
     /// Controller binds, Gyro aim & turbo and Friends stay pages of their own.
     private var menu: some View {
-        Group {
-            if let sub = sessionSub { sessionSubPage(sub) } else { sessionMain }
+        ZStack {
+            if let sub = sessionSub {
+                sessionSubPage(sub)
+                    .transition(reduceMotion ? .identity : .move(edge: .trailing))
+            } else {
+                sessionMain
+                    .transition(reduceMotion ? .identity : .move(edge: .leading))
+            }
         }
+        .clipped()
+    }
+
+    /// The push/pop slide of the Session menu's sub-pages (iOS navigation style); none under Reduce Motion.
+    private var sessionSlide: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.3) }
+
+    private func goSession(_ sub: String?) {
+        withAnimation(sessionSlide) { sessionSub = sub }
+    }
+
+    /// Reports a Session page's content height so the card can fit it (iOS 18+; older systems keep the full height).
+    @ViewBuilder private func fitsSessionCard<V: View>(_ key: String, _ view: V) -> some View {
+        if #available(iOS 18.0, *) {
+            view.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom }) { _, h in
+                withAnimation(sessionSlide) { sessionHeights[key] = h; sessionLastHeight = h }
+            }
+        } else {
+            view
+        }
+    }
+
+    /// The card's height: the Session page's content, up to `limit`; the full `limit` until it is known.
+    private func sessionCardHeight(_ limit: CGFloat) -> CGFloat {
+        guard !(bindsPage || assistPage || friendsPage) else { return limit }
+        guard let h = sessionHeights[sessionSub ?? ""] ?? sessionLastHeight else { return limit }
+        return min(limit, h)
     }
 
     private var controllerTitle: String {
@@ -4925,6 +4960,10 @@ struct LibraryHUD: View {
     }
 
     private var sessionMain: some View {
+        fitsSessionCard("", sessionMainScroll)
+    }
+
+    private var sessionMainScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack { Label("Session", systemImage: "gamecontroller.fill").font(.title2.bold()); Spacer(); Button("Done") { model.menu = false }.buttonStyle(.bordered) }
@@ -4975,11 +5014,11 @@ struct LibraryHUD: View {
                     }
                 }
                 VStack(spacing: 0) {
-                    sessionRow("Touch look", subtitle: "Size, opacity, style") { sessionSub = "touch" }
+                    sessionRow("Touch look", subtitle: "Size, opacity, style") { goSession("touch") }
                     Divider().padding(.leading, 14)
-                    sessionRow("Overlay style") { sessionSub = "overlay" }
+                    sessionRow("Overlay style") { goSession("overlay") }
                     Divider().padding(.leading, 14)
-                    sessionRow("More", subtitle: "Eco, mouse, Command") { sessionSub = "more" }
+                    sessionRow("More", subtitle: "Eco, mouse, Command") { goSession("more") }
                     if dockFriends.available {
                         Divider().padding(.leading, 14)
                         sessionRow("Friends") { steamStatus = SteamOnlineStatus.current; friendsPage = true }
@@ -5026,17 +5065,22 @@ struct LibraryHUD: View {
     private func sessionSubPage(_ sub: String) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Session", systemImage: "chevron.left") { sessionSub = nil }.buttonStyle(.borderless)
+                Button("Session", systemImage: "chevron.left") { goSession(nil) }.buttonStyle(.borderless)
                 Spacer()
                 Text(sub == "touch" ? "Touch look" : sub == "overlay" ? "Overlay style" : "More").font(.headline)
                 Spacer()
                 Button("Done") { model.menu = false }.buttonStyle(.bordered)
             }.padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 8)
-            Form {
-                if sub == "touch" { touchLookRows } else if sub == "overlay" { overlayRows } else { moreRows }
-            }.scrollContentBackground(.hidden)
+            fitsSessionCard(sub, Form {
+                Group {
+                    if sub == "touch" { touchLookRows } else if sub == "overlay" { overlayRows } else { moreRows }
+                }.listRowBackground(sessionFill)
+            }.scrollContentBackground(.hidden).contentMargins(.top, 0, for: .scrollContent))
         }
     }
+
+    /// The same light, translucent fill the main page's tiles and rows use.
+    private var sessionFill: Color { Color(uiColor: .tertiarySystemFill) }
 
     @ViewBuilder private var touchLookRows: some View {
         Section {
@@ -5132,6 +5176,7 @@ struct SessionTileLabel: View {
         .frame(maxWidth: .infinity, minHeight: 76)
         .padding(.horizontal, 4)
         .background(on ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
+        .animation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.15), value: on)
         .contentShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .combine)
         .accessibilityValue(on ? L("On") : "")
