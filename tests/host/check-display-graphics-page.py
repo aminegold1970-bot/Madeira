@@ -28,8 +28,9 @@ check('displayGraphics' in cases and not re.search(r'\bgraphics\b|\bdisplay\b', 
       'one page case, no separate graphics or display page')
 check('case .displayGraphics: return "Display and Graphics"' in pages, 'row title is "Display and Graphics"')
 check('("Games", [.displayGraphics, .memory, .pointer, .runtimes])' in pages, 'Games: one row, then Memory, Pointer and Runtimes')
-check('case .displayGraphics: return GraphicsSettings.shown || LibraryView.runtimeSettingsShown' in pages,
-      'row shows when either part would')
+# (landscape move) The page also holds the In games section (touch buttons, landscape), so it always shows.
+check('case .displayGraphics: return true' in pages and 'header: { Text("In games") }' in pages,
+      'row always shows: the In games section is on this page')
 body = pages[pages.index('case .displayGraphics:\n'):]
 g, d = body.find('GraphicsSettings(refresh: refresh)'), body.find('DisplayRateSettings()')
 check(0 <= g < d, 'page: Graphics pickers first, then Display')
