@@ -214,6 +214,8 @@
 		A1000E71 /* LogTrail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E71 /* LogTrail.swift */; };
 		A1000FA1 /* LogSlim.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FA1 /* LogSlim.swift */; };
 		A1000E81 /* GetHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E81 /* GetHelp.swift */; };
+		A1000F5C /* SharedConfigs.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F5C /* SharedConfigs.swift */; };
+		A1000F5D /* SharedConfigsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F5D /* SharedConfigsView.swift */; };
 		A1000E82 /* GetHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E82 /* GetHelpView.swift */; };
 		A1000E90 /* GetHelpFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E90 /* GetHelpFiles.swift */; };
 		A1000FC1 /* CrashReportsCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FC1 /* CrashReportsCore.swift */; };
@@ -518,6 +520,8 @@
 		A2000E71 /* LogTrail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LogTrail.swift"; sourceTree = "<group>"; };
 		A2000FA1 /* LogSlim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LogSlim.swift"; sourceTree = "<group>"; };
 		A2000E81 /* GetHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelp.swift"; sourceTree = "<group>"; };
+		A2000F5C /* SharedConfigs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SharedConfigs.swift"; sourceTree = "<group>"; };
+		A2000F5D /* SharedConfigsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SharedConfigsView.swift"; sourceTree = "<group>"; };
 		A2000E82 /* GetHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelpView.swift"; sourceTree = "<group>"; };
 		A2000E90 /* GetHelpFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelpFiles.swift"; sourceTree = "<group>"; };
 		A2000FC1 /* CrashReportsCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CrashReportsCore.swift"; sourceTree = "<group>"; };
@@ -769,6 +773,8 @@
 				A2000E71 /* LogTrail.swift */,
 				A2000FA1 /* LogSlim.swift */,
 				A2000E81 /* GetHelp.swift */,
+				A2000F5C /* SharedConfigs.swift */,
+				A2000F5D /* SharedConfigsView.swift */,
 				A2000E82 /* GetHelpView.swift */,
 				A2000E90 /* GetHelpFiles.swift */,
 				A2000FC1 /* CrashReportsCore.swift */,
@@ -1242,6 +1248,8 @@
 				A1000E71 /* LogTrail.swift in Sources */,
 				A1000FA1 /* LogSlim.swift in Sources */,
 				A1000E81 /* GetHelp.swift in Sources */,
+				A1000F5C /* SharedConfigs.swift in Sources */,
+				A1000F5D /* SharedConfigsView.swift in Sources */,
 				A1000E82 /* GetHelpView.swift in Sources */,
 				A1000E90 /* GetHelpFiles.swift in Sources */,
 				A1000FC1 /* CrashReportsCore.swift in Sources */,

@@ -2612,6 +2612,8 @@ struct LibraryView: View {
         .modifier(SigningRefreshOffer())
         // (get-help) After a game stopped by itself: "<game> Stopped. Get Help?" (GetHelpView.swift).
         .modifier(GetHelpOffer(play: play))
+        // (shared-configs) "Madeira used shared settings for <game>": Keep or Undo (SharedConfigs.swift).
+        .modifier(SharedConfigsNotice())
         // A setup opened from Files, a chat or a madeira://setup link (GameSetupShare.swift).
         .modifier(GameSetupInboxPresenter())
         .fullScreenCover(isPresented: $onboarding.presented) { OnboardingView() }

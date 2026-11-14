@@ -49,7 +49,12 @@ extension GameRecommendations {
 
     /// A library entry's recommendation: the Desktop's is the standard list.
     static func recommendation(for entry: LibraryEntry) -> GameRecommendation? {
-        entry.desktop == true ? standard : recommendation(windowsPath: entry.windowsPath, steamAppID: entry.steamAppID)
+        if entry.desktop == true { return standard }
+        let rec = recommendation(windowsPath: entry.windowsPath, steamAppID: entry.steamAppID)
+        // (shared-configs) A game with only the standard list takes the settings other players
+        // said work for it, once approved (SharedConfigs.swift). A list of its own always wins.
+        if rec?.id == standard.id, let shared = SharedConfigs.recommendation(title: entry.title) { return shared }
+        return rec
     }
 
     /// A library entry's recommendation, when one is due (see above). `new`: the entry
@@ -90,6 +95,15 @@ extension GameRecommendations {
         return rec
     }
 
+    /// (shared-configs) Undo on "Madeira used shared settings": the standard list goes back, and
+    /// the game keeps it as its own, so the shared list is never written again by itself
+    /// (Reset to Recommended still brings it back).
+    static func undoShared(windowsPath: String, title: String) {
+        GameProfile(windowsPath: windowsPath).text = standard.fileText
+        setMark("", windowsPath)
+        LogStore.shared.log("[shared-configs] \(title): undo, standard list back; the shared list is one Reset to Recommended away")
+    }
+
     /// The line under Reset to Recommended. `desktop`: the Desktop entry's page.
     static func note(_ rec: GameRecommendation?, desktop: Bool = false) -> String {
         guard let rec else { return "Madeira has no recommended settings for this game yet; resetting empties this game's config." }
@@ -100,6 +114,10 @@ extension GameRecommendations {
                 + "\(lines) config line\(lines == 1 ? "" : "s") (the emulator's code-patch report off, without which many games "
                 + "close at start). Resetting replaces "
                 + (desktop ? "the Desktop's" : "this game's") + " config with them."
+        }
+        if SharedConfigs.isShared(rec) {
+            return "Settings other players said work for \(rec.title), approved by Madeira: \(lines) config lines. "
+                + "Resetting replaces this game's config with them."
         }
         let summary = rec.switchSummary
         let switches = summary.isEmpty ? "" : "; " + summary
@@ -157,6 +175,8 @@ extension GameRecommendations {
         }
         setMark(stamp(rec), windowsPath)
         LogStore.shared.log("[recommended] \(title): \(rec.id) v\(rec.version) written (\(kind.rawValue))")
+        // (shared-configs) Written by itself: ask Keep or Undo (SharedConfigsNotice).
+        if kind != .reset, SharedConfigs.isShared(rec) { SharedConfigs.applied(title: title, windowsPath: windowsPath) }
         return true
     }
 

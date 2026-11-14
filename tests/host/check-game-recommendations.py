@@ -628,7 +628,7 @@ fallback = block(apply_src, '    static func recommendation(windowsPath: String,
 assert 'if let rec = match(windowsPath: windowsPath, steamAppID: steamAppID, fileExists: driveFileExists) { return rec }' in fallback
 assert 'return parts.count > 1 ? standard : nil' in fallback
 assert 'let fromStandard = mark.hasPrefix(standard.id + "#") && rec.id != standard.id' in due
-assert 'entry.desktop == true ? standard : recommendation(windowsPath: entry.windowsPath, steamAppID: entry.steamAppID)' in apply_src
+assert 'if entry.desktop == true { return standard }' in apply_src  # the Desktop's is the standard list (shared-configs: never a shared one)
 assert 'if let found = due(entry.windowsPath, recommendation(for: entry), ownLines: entry.config, title: entry.title),' in apply_src
 assert 'guard entry.desktop != true' not in apply_src, 'prepare takes the Desktop too'
 put = block(apply_src, '    private static func put(', '\n    }\n')
@@ -656,6 +656,15 @@ final class LibraryModel {
         if let i = entries.firstIndex(where: { $0.windowsPath == entry.windowsPath }) { entries[i] = entry } else { entries.append(entry) }
     }
     static var drive: URL { URL(fileURLWithPath: ProcessInfo.processInfo.environment["MADEIRA_TEST_DRIVE"]!, isDirectory: true) }
+}
+
+// (shared-configs) SharedConfigs.swift has its own check (check-shared-configs.py); here only what Apply asks.
+enum SharedConfigs {
+    static var table: [String: GameRecommendation] = [:]
+    static func recommendation(title: String) -> GameRecommendation? { table[title] }
+    static func isShared(_ rec: GameRecommendation?) -> Bool { rec?.id.hasPrefix("shared-") == true }
+    static var asked: [String] = []
+    static func applied(title: String, windowsPath: String) { asked.append(title) }
 }
 
 final class LogStore {
@@ -1052,6 +1061,43 @@ let got = #"C:\GoT\GhostOfTsushima.exe"#
 var gotOwn = LibraryEntry(title: "Ghost of Tsushima", windowsPath: got)
 check(R.prepare(&gotOwn, new: true) && LibraryPrefs.avx(got) && LibraryPrefs.nvidia(got) && gotOwn.resolution == "1280x720", "GoT by its program")
 check(LogStore.shared.lines.contains { $0.hasPrefix("[recommended] Red Dead Redemption 2: rdr2-steam v\(R.rdr2Steam.version) written (first sight)") }, "log line")
+// (shared-configs) A game with only the standard list takes its approved shared list; its own list wins.
+let sharedExe = #"C:\Games\Shared Game\SharedGame.exe"#
+SharedConfigs.table["Shared Game"] = GameRecommendation(id: "shared-shared-game", title: "Shared Game", version: 1,
+                                                        config: R.standard.config + "\npool = 512")
+var shared = LibraryEntry(title: "Shared Game", windowsPath: sharedExe)
+check(R.recommendation(for: shared)?.id == "shared-shared-game", "a game with only the standard list takes its shared list")
+_ = R.prepare(&shared, new: true)
+check(file(sharedExe).contains("pool = 512") && file(sharedExe).contains("MADEIRA_EC_HOOK_TRACE"), "shared list written on first sight, standard lines kept")
+check(R.note(R.recommendation(for: shared)).hasPrefix("Settings other players said work"), "note names shared settings")
+check(SharedConfigs.asked == ["Shared Game"], "a shared list written by itself asks Keep or Undo")
+let undoExe = #"C:\Games\Undo Game\UndoGame.exe"#
+SharedConfigs.table["Undo Game"] = GameRecommendation(id: "shared-undo-game", title: "Undo Game", version: 1,
+                                                      config: R.standard.config + "\npool = 128")
+var undo = LibraryEntry(title: "Undo Game", windowsPath: undoExe)
+_ = R.prepare(&undo, new: true)
+R.undoShared(windowsPath: undoExe, title: "Undo Game")
+_ = R.prepare(&undo)
+check(file(undoExe) == R.standard.fileText && mark(undoExe) == "", "Undo puts the standard list back, and the shared list is not written again")
+_ = R.reset(&undo)
+check(file(undoExe).contains("pool = 128") && SharedConfigs.asked == ["Shared Game", "Undo Game"], "Reset to Recommended brings it back without asking")
+SharedConfigs.table["Shared Game"] = nil
+_ = R.prepare(&shared)
+check(file(sharedExe) == R.standard.fileText, "a pulled shared list goes back to the standard list in an unchanged config")
+let changedExe = #"C:\Games\Changed Game\ChangedGame.exe"#
+SharedConfigs.table["Changed Game"] = GameRecommendation(id: "shared-changed-game", title: "Changed Game", version: 1,
+                                                         config: R.standard.config + "\npool = 256")
+var changed = LibraryEntry(title: "Changed Game", windowsPath: changedExe)
+_ = R.prepare(&changed, new: true)
+GameProfile(windowsPath: changedExe).text = file(changedExe) + "dxil-tess = 1\n"
+SharedConfigs.table["Changed Game"] = nil
+_ = R.prepare(&changed)
+check(file(changedExe).contains("dxil-tess = 1") && file(changedExe).contains("pool = 256"), "a config the player changed is never rewritten")
+SharedConfigs.table["Red Dead Redemption 2"] = GameRecommendation(id: "shared-red-dead-redemption-2", title: "x", version: 1, config: "pool = 1")
+let rdrOwn = LibraryEntry(title: "Red Dead Redemption 2", windowsPath: #"C:\Program Files (x86)\Steam\steamapps\common\Red Dead Redemption 2"#, steamAppID: R.rdr2AppID)
+check(R.recommendation(for: rdrOwn)?.id == "rdr2-steam", "a game's own list wins over a shared one")
+SharedConfigs.table = [:]
+
 UserDefaults.standard.removeObject(forKey: key)
 print("PASS: drive_c is looked up for a program's list; a new entry takes the fields of a list written for its path before")
 '''

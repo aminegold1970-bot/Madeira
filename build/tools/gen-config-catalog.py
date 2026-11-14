@@ -52,6 +52,9 @@ OVERLAY = {
                         "env.MADEIRA_SC_PA_POOLS) runs its one-time installs in a session of their own and starts after a "
                         "restart; every other game starts right after them in the same session. 1: always a session of their "
                         "own; 0: never"},
+    # (shared-configs) app/Madeira/SharedConfigs.swift.
+    "env.MADEIRA_SHARED_CONFIGS": {"category": "App & front end", "title": "Shared settings from other players", "kind": "bool", "default": "1",
+                "note": "Settings other players said work for a game, approved by Madeira, used as that game's recommended settings when it has no list of its own; Madeira asks Keep or Undo the first time. 0 turns it off. Read at app start."},
     # Madeira in the background (app/Madeira/BackgroundRun.swift, build/ntdll-unix/audio_null_ios.c).
     "env.MADEIRA_LIBRARY_COVER_CACHE": {"category": "App & front end", "title": "Library covers from the cover cache", "kind": "bool", "default": "1",
                 "note": "On by default: the SwiftUI cards (list layouts, the original grid, the GOG, itch.io, Epic Games and EA "
