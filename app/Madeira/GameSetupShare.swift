@@ -73,6 +73,7 @@ struct GameSetup {
     static let controlKeys: Set<String> = [
         "touchControls", "controls", "zones", "controlOpacity", "controlSize", "controllerMode",
         "controllerBinds", "padMouseVertical", "padAssist",
+        "mouseSpeed", "stickMouseSpeed", "mouseInvertY", "mouseSwapButtons",
     ]
 
     /// An entry's fields for a setup: everything but localKeys.

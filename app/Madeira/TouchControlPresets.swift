@@ -111,9 +111,9 @@ struct ControlPresetScreen: Equatable {
 enum ControlPresetLayout {
     static let xboxID = "builtin.xbox"
     static let xboxName = "Xbox controller"
-    /// The keyboard built-in: a WASD stick on the left, the keys most PC games
-    /// want on the right. Positions are fractions of the screen, so it needs no
-    /// per-screen layout, and it does not need touch XInput (no pad buttons).
+    /// The keyboard built-in: a WASD stick on the left, the keys and mouse buttons most
+    /// PC games want on the right, and a look zone over the right half. It does not need
+    /// touch XInput (no pad buttons).
     static let wasdID = "builtin.wasd"
     static let wasdName = "WASD keyboard"
     /// Mirrors `TouchControlsModel.baseDiameter`.
@@ -139,18 +139,62 @@ enum ControlPresetLayout {
                       width: Double(z.width), height: Double(z.height))
     }
 
-    /// The built-in keyboard layout: WASD stick, Space, E, F, Enter.
-    static func wasd() -> [TouchControl] {
-        func key(_ code: Int32, _ x: Double, _ y: Double, _ scale: Double = 1.0) -> TouchControl {
-            TouchControl(nx: x, ny: y, scale: scale, action: .key(code))
+    /// The built-in keyboard layout, placed in points from the safe-area edges like
+    /// `xbox(for:)` and then normalised to the screen it is loaded on:
+    ///
+    ///   Esc (top left corner)                                  Tab (top right corner)
+    ///   Shift above the WASD stick, Ctrl on its right (bottom left)
+    ///   Bottom right, a grid from the corner: R click above L click in the rightmost
+    ///   column, then Space and E, then Enter and F. The look zone is `wasdZones()`.
+    static func wasd(for screen: ControlPresetScreen) -> [TouchControl] {
+        let s = screen.landscape
+        let W = s.width, H = s.height
+        guard W > 0, H > 0 else { return [] }
+        let k = min(max(H / 400, 1.0), 1.3)
+        let (L, R, T, B) = margins(s)
+        var out: [TouchControl] = []
+        func add(_ action: ControlAction, _ scale: Double, _ x: Double, _ y: Double) {
+            var c = TouchControl()
+            c.action = action
+            c.scale = scale
+            c.nx = x / W
+            c.ny = y / H
+            out.append(c)
         }
-        return [
-            TouchControl(nx: 0.17, ny: 0.68, scale: 1.8, action: .joystickWASD),
-            key(0x20, 0.86, 0.80, 1.3),   // Space
-            key(0x45, 0.76, 0.62),        // E
-            key(0x46, 0.92, 0.58),        // F
-            key(0x0D, 0.90, 0.38),        // Enter
-        ]
+        let keyScale = 0.85 * k, key = baseDiameter * keyScale, step = key + 8 * k
+
+        // WASD stick: bottom left, clear of the home indicator.
+        let stickScale = 1.6 * k, stick = baseDiameter * stickScale
+        let stickX = L + 12 * k + stick / 2, stickY = H - B - 12 * k - stick / 2
+        add(.joystickWASD, stickScale, stickX, stickY)
+        // Shift above the stick, Ctrl on its right, level with its lower edge.
+        add(.key(0x10), keyScale, stickX, stickY - stick / 2 - 10 * k - key / 2)
+        add(.key(0x11), keyScale, stickX + stick / 2 + 10 * k + key / 2, stickY + stick / 2 - key / 2)
+
+        // Esc and Tab: the top corners, beside the overlay's own top band.
+        let cornerY = T + 6 * k + key / 2
+        add(.key(0x1B), keyScale, L + 6 * k + key / 2, cornerY)
+        add(.key(0x09), keyScale, W - R - 6 * k - key / 2, cornerY)
+
+        // Right side: a grid of keys from the bottom right corner, the clicks in the
+        // rightmost column under the thumb.
+        func column(_ i: Double) -> Double { W - R - 6 * k - key / 2 - i * step }
+        func row(_ j: Double) -> Double { H - B - 12 * k - key / 2 - j * step }
+        add(.mouseLeft, keyScale, column(0), row(0))
+        add(.mouseRight, keyScale, column(0), row(1))
+        add(.key(0x20), keyScale, column(1), row(0))   // Space
+        add(.key(0x45), keyScale, column(1), row(1))   // E
+        add(.key(0x0D), keyScale, column(2), row(0))   // Enter
+        add(.key(0x46), keyScale, column(2), row(1))   // F
+        return out
+    }
+
+    /// The keyboard built-in's look zone: the right half of the screen, under the buttons.
+    static func wasdZones() -> [GestureZone] {
+        var z = GestureZone()
+        z.kind = .look
+        z.x = 0.5; z.y = 0.08; z.w = 0.5; z.h = 0.9
+        return [z]
     }
 
     /// The built-in controller layout, using the editor's controller mappings:
@@ -255,7 +299,7 @@ struct ControlPresetStore: Equatable {
         ControlPreset(id: ControlPresetLayout.xboxID, name: ControlPresetLayout.xboxName,
                       controls: ControlPresetLayout.xbox(for: .referencePhone)),
         ControlPreset(id: ControlPresetLayout.wasdID, name: ControlPresetLayout.wasdName,
-                      controls: ControlPresetLayout.wasd()),
+                      controls: ControlPresetLayout.wasd(for: .referencePhone), zones: ControlPresetLayout.wasdZones()),
     ]
     static let maxNameLength = 40
 
@@ -385,8 +429,9 @@ struct ControlPresetStore: Equatable {
     /// loaded on.
     static func layout(of p: ControlPreset, screen: ControlPresetScreen?) -> [TouchControl] {
         var controls = p.controls
-        if p.id == ControlPresetLayout.xboxID, let screen {
-            let fitted = ControlPresetLayout.xbox(for: screen)
+        if let screen {
+            let fitted = p.id == ControlPresetLayout.xboxID ? ControlPresetLayout.xbox(for: screen)
+                : p.id == ControlPresetLayout.wasdID ? ControlPresetLayout.wasd(for: screen) : []
             if !fitted.isEmpty { controls = fitted }
         }
         return controls.map { c in

@@ -449,6 +449,15 @@ struct LibraryEntry: Codable, Identifiable {
     /// is served with a real 16 GB part (ntdll's ios_oversize_reserve), passed on
     /// as this game's `oversize-reserve` line; nil = off, such a reservation fails.
     var largeReservations: Bool?
+    /// Controls › Mouse (MouseTuning), passed on as this game's env lines; nil = as before.
+    /// Speed multipliers (0.1...4) for touch-pad, look-zone and pointer motion, and for a
+    /// stick that moves the mouse; Invert Y; swapped left and right buttons.
+    var mouseSpeed: Double?
+    var stickMouseSpeed: Double?
+    var mouseInvertY: Bool?
+    var mouseSwapButtons: Bool?
+    /// Whether any Controls › Mouse setting is set.
+    var hasMouseSettings: Bool { mouseSpeed != nil || stickMouseSpeed != nil || mouseInvertY == true || mouseSwapButtons == true }
 
     /// What MadeiraConfig.applyGame writes for this game: the lines its pickers
     /// stand for, then its own config, which wins where both set a key.
@@ -456,6 +465,10 @@ struct LibraryEntry: Codable, Identifiable {
         var lines: [String] = []
         if let metalFXUpscale { lines.append("metalfx-upscale = \(metalFXUpscale)") }
         if largeReservations == true { lines.append("oversize-reserve = 1") }
+        if let mouseSpeed { lines.append("env.MADEIRA_MOUSE_SPEED = \(mouseSpeed)") }
+        if let stickMouseSpeed { lines.append("env.MADEIRA_STICK_MOUSE_SPEED = \(stickMouseSpeed)") }
+        if mouseInvertY == true { lines.append("env.MADEIRA_MOUSE_INVERT_Y = 1") }
+        if mouseSwapButtons == true { lines.append("env.MADEIRA_MOUSE_SWAP_BUTTONS = 1") }
         if let config, !config.isEmpty { lines.append(config) }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
@@ -2899,6 +2912,7 @@ struct LibraryDetail: View {
             case .epic: return "Epic Games"
             case .ea: return "EA app"
             case .assist: return "Gyro aim & turbo"
+            case .mouse: return "Mouse"
             case .gog: return "GOG"
             case .itch: return "itch.io"
             case .achievements: return "Achievements"
@@ -2921,6 +2935,7 @@ struct LibraryDetail: View {
             case .epic: return "shippingbox"
             case .ea: return "shippingbox"
             case .assist: return "gyroscope"
+            case .mouse: return "computermouse"
             case .gog: return "bag"
             case .itch: return "bag"
             case .achievements: return "trophy"
@@ -2944,6 +2959,7 @@ struct LibraryDetail: View {
             case .achievements: return L("Your achievements in this game.")
             case .binds: return L("What each controller button presses.")
             case .assist: return L("Gyro aiming and turbo buttons.")
+            case .mouse: return L("Mouse speed, invert Y and swapped buttons.")
             case .library: return L("Cover art, and removing it from the library.")
             case .iniFiles: return L("The game's .ini and .cfg files.")
             case .mods: return L("Mods for this game.")
@@ -2955,6 +2971,8 @@ struct LibraryDetail: View {
         /// Controls › Controller binds and Gyro aim & turbo, pages of their own so they open
         /// at once like the others (open(_:)).
         case binds, assist
+        /// Controls › Mouse: speed, invert Y and swapped buttons (MouseTuning).
+        case mouse
         /// An Epic or EA game's store page (repair, version, cloud saves, uninstall): on the
         /// details page itself before the rebuild, a page like Steam's, GOG's and itch.io's now.
         case epic, ea
@@ -3074,6 +3092,15 @@ struct LibraryDetail: View {
             case .assist:
                 PadAssistPage(settings: $entry.padAssist)
                     .toolbar { Button("Reset") { entry.padAssist = nil }.disabled(entry.padAssist == nil) }
+            case .mouse:
+                MouseSettingsPage(speed: $entry.mouseSpeed, stickSpeed: $entry.stickMouseSpeed,
+                                  invertY: $entry.mouseInvertY, swapButtons: $entry.mouseSwapButtons)
+                    .toolbar {
+                        Button("Reset") {
+                            entry.mouseSpeed = nil; entry.stickMouseSpeed = nil
+                            entry.mouseInvertY = nil; entry.mouseSwapButtons = nil
+                        }.disabled(!entry.hasMouseSettings)
+                    }
             }
         }
         // (new-look) The page follows the highlight, and is its own layer: the highlight starts on
@@ -3159,6 +3186,8 @@ struct LibraryDetail: View {
                 pageRow(.assist, icon: false)
                     .padItem("gc-assist", cornerRadius: 12, inset: -6) { open(.assist) }
             }
+            pageRow(.mouse, icon: false)
+                .padItem("gc-mouse", cornerRadius: 12, inset: -6) { open(.mouse) }
             LabeledContent("Control opacity") {
                 Slider(value: Binding(get: { entry.controlOpacity ?? 0.7 }, set: { entry.controlOpacity = $0 }), in: 0.15...1)
             }
@@ -3662,6 +3691,40 @@ struct SteamSearchView: View {
     }
 }
 
+/// Game details › Controls › Mouse. Each setting is one of the game's env lines
+/// (MouseTuning); a row left at its default is not stored, so the game behaves as before.
+struct MouseSettingsPage: View {
+    @Binding var speed: Double?
+    @Binding var stickSpeed: Double?
+    @Binding var invertY: Bool?
+    @Binding var swapButtons: Bool?
+
+    var body: some View {
+        Section {
+            speedRow("Mouse speed", $speed)
+            Toggle("Invert Y", isOn: Binding(get: { invertY ?? false }, set: { invertY = $0 ? true : nil }))
+            Toggle("Swap left and right buttons", isOn: Binding(get: { swapButtons ?? false }, set: { swapButtons = $0 ? true : nil }))
+        } footer: {
+            Text("Mouse speed scales touch pad, look zone and pointer motion. Invert Y flips look zones, a stick that moves the mouse, and pointer motion. Swapped buttons apply to a real mouse and to touch clicks. Changes apply the next time the game starts.")
+        }
+        Section {
+            speedRow("Stick speed", $stickSpeed)
+        } header: { Text("Stick as mouse") } footer: {
+            Text("A controller stick that moves the mouse (keyboard and mouse mode, or Right stick controls mouse).")
+        }
+    }
+
+    private func speedRow(_ title: String, _ value: Binding<Double?>) -> some View {
+        LabeledContent(title) {
+            HStack {
+                Slider(value: Binding(get: { value.wrappedValue ?? 1 }, set: { value.wrappedValue = abs($0 - 1) < 0.01 ? nil : $0 }), in: 0.25...3, step: 0.05)
+                Text("\(Int(((value.wrappedValue ?? 1) * 100).rounded()))%")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+            }
+        }
+    }
+}
+
 /// Keyboard-and-mouse mode: one row per controller input with a menu of what it
 /// does, saved to the game. Used as a page of the Session menu (live: the driver
 /// takes each change at once) and as a sheet from Game details. Rows the player
@@ -3730,6 +3793,9 @@ struct ControllerBindsPage: View {
                 } else {
                     pick(name, "Left click", .mouseLeft)
                     pick(name, "Right click", .mouseRight)
+                    pick(name, "Middle click", .mouseMiddle)
+                    pick(name, "Scroll up", .scrollUp)
+                    pick(name, "Scroll down", .scrollDown)
                     Menu("Letters") { ForEach(0x41...0x5A, id: \.self) { vk in pick(name, String(UnicodeScalar(UInt8(vk))), .key(Int32(vk))) } }
                     Menu("Numbers") { ForEach(0x30...0x39, id: \.self) { vk in pick(name, String(UnicodeScalar(UInt8(vk))), .key(Int32(vk))) } }
                     Menu("Function keys") { ForEach(0...11, id: \.self) { i in pick(name, "F\(i + 1)", .key(Int32(0x70 + i))) } }
@@ -3785,6 +3851,9 @@ struct ControllerBindsPage: View {
         case .none:            return input == "RS" ? "Mouse" : "Nothing"
         case .mouseLeft:       return "Left click"
         case .mouseRight:      return "Right click"
+        case .mouseMiddle:     return "Middle click"
+        case .scrollUp:        return "Scroll up"
+        case .scrollDown:      return "Scroll down"
         case .joystickWASD:    return "WASD"
         case .joystickArrows:  return "Arrow keys"
         case .keyboardToggle:  return "Show keyboard"
@@ -6529,7 +6598,7 @@ extension LibraryDetail {
     private static func lookColor(_ page: Page) -> Color {
         switch page {
         case .display: return .blue
-        case .controls, .binds, .assist: return .purple
+        case .controls, .binds, .assist, .mouse: return .purple
         case .launch: return Color(uiColor: .systemGray)
         case .compatibility: return .orange
         case .steam, .cloud, .achievements, .workshop: return Color(red: 0.17, green: 0.36, blue: 0.58)

@@ -720,6 +720,61 @@ enum AutoLock {
     }
 }
 
+/// A game's mouse options (Game details › Controls › Mouse). Read from the session's
+/// environment, which holds madeira.cfg's value with the game's own `env.` line exported
+/// over it, so the defaults here are today's behaviour and nothing changes unless the
+/// player sets one. Read per use: the app sets a game's lines for each launch.
+///
+///   env.MADEIRA_MOUSE_SPEED = 0.1...4          touch-pad, look-zone and pointer motion, 1 = as before
+///   env.MADEIRA_STICK_MOUSE_SPEED = 0.1...4    a controller stick that moves the mouse, 1 = as before
+///   env.MADEIRA_MOUSE_INVERT_Y = 1             look zone, stick and pointer relative motion go the other way up
+///   env.MADEIRA_MOUSE_SWAP_BUTTONS = 1         left and right swap for a real mouse and for touch clicks
+struct MouseTuning: Equatable {
+    static let speedRange = 0.1...4.0
+    var speed = 1.0
+    var stickSpeed = 1.0
+    var invertY = false
+    var swapButtons = false
+
+    init() {}
+
+    init(_ env: (String) -> String?) {
+        func speedValue(_ name: String) -> Double {
+            guard let s = env(name).flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }), s.isFinite else { return 1.0 }
+            return min(max(s, Self.speedRange.lowerBound), Self.speedRange.upperBound)
+        }
+        func flag(_ name: String) -> Bool {
+            env(name).map { $0.trimmingCharacters(in: .whitespaces) == "1" } ?? false
+        }
+        speed = speedValue("MADEIRA_MOUSE_SPEED")
+        stickSpeed = speedValue("MADEIRA_STICK_MOUSE_SPEED")
+        invertY = flag("MADEIRA_MOUSE_INVERT_Y")
+        swapButtons = flag("MADEIRA_MOUSE_SWAP_BUTTONS")
+    }
+
+    static var current: MouseTuning { MouseTuning { getenv($0).map { String(cString: $0) } } }
+
+    /// Multiplies a vertical motion term: -1 when Y is inverted.
+    var yFactor: Double { invertY ? -1 : 1 }
+
+    /// A pointer event's flags with the left and right button bits exchanged
+    /// (LEFTDOWN 0x2 / LEFTUP 0x4 with RIGHTDOWN 0x8 / RIGHTUP 0x10); anything else is kept.
+    func swapped(_ flags: UInt32) -> UInt32 {
+        guard swapButtons else { return flags }
+        let left = flags & 0x6, right = flags & 0x18
+        return (flags & ~0x1E) | (left << 2) | (right >> 2)
+    }
+
+    func swapped(_ b: MouseButton) -> MouseButton {
+        guard swapButtons else { return b }
+        switch b {
+        case .left: return .right
+        case .right: return .left
+        default: return b
+        }
+    }
+}
+
 // MARK: - Device glue
 
 final class HardwareInput: ObservableObject {
@@ -1568,9 +1623,10 @@ final class HardwareInput: ObservableObject {
     /// and the same carry. Callable from either queue.
     private func postMotion(_ dx: Double, _ dy: Double) {
         // One aligned Double read of a value only the slider writes.
-        let gain = InputSettings.shared.sensMouse
+        let tuning = MouseTuning.current
+        let gain = InputSettings.shared.sensMouse * tuning.speed
         motionLock.lock()
-        let d = carry.add(dx, dy, gain: gain)
+        let d = carry.add(dx, dy * tuning.yFactor, gain: gain)
         motionLock.unlock()
         postRelative(d.dx, d.dy)
     }
@@ -1727,7 +1783,8 @@ final class HardwareInput: ObservableObject {
     }
 
     private func syncButtons() {
-        let edges = buttonsPosted.update(gameButtons)
+        let tuning = MouseTuning.current
+        let edges = buttonsPosted.update(Set(gameButtons.map { tuning.swapped($0) }))
         for b in edges.up { let e = b.event(down: false); winios_pointer(0, 0, e.flags, e.data) }
         for b in edges.down { let e = b.event(down: true); winios_pointer(0, 0, e.flags, e.data) }
     }
@@ -2758,12 +2815,13 @@ final class PadStickMouse: ObservableObject {
         // Keyboard-and-mouse controller mode (PadKeyboardMouse) owns the stick:
         // moving the mouse here as well would double it.
         guard let p = profile, HardwareInput.shared.baseFocused, !GamepadInput.shared.keyboardMouseOn else { return }
+        let tuning = MouseTuning.current
         let f = StickVelocity.frame(x: Double(p.rightThumbstick.xAxis.value),
                                     y: Double(p.rightThumbstick.yAxis.value),
-                                    gain: InputSettings.shared.sensRel,
+                                    gain: InputSettings.shared.sensRel * tuning.stickSpeed,
                                     dt: l.targetTimestamp - l.timestamp)
         guard f.dx != 0 || f.dy != 0 else { return }
-        let d = carry.add(f.dx, f.dy, gain: 1)
+        let d = carry.add(f.dx, f.dy * tuning.yFactor, gain: 1)
         guard d.dx != 0 || d.dy != 0 else { return }
         HardwareInput.shared.stickMoved()
         HardwareInput.shared.postRelative(d.dx, d.dy)

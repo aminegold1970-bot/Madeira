@@ -631,7 +631,8 @@ final class MetalBackedView: UIView {
         return i
     }
     private func postPointer(_ flags: UInt32, data: Int32 = 0) {
-        postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), flags, data: UInt32(bitPattern: data))
+        // The touch pad's clicks follow the game's "swap left and right buttons".
+        postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), MouseTuning.current.swapped(flags), data: UInt32(bitPattern: data))
     }
 
     private func postSurfacePointer(_ x: Int32, _ y: Int32, _ flags: UInt32, data: UInt32 = 0) {
@@ -803,9 +804,10 @@ final class MetalBackedView: UIView {
          * by dragging RIGHT. That is the same sign as a mouse. Negate both terms
          * for content-drag (finger-follows-world) feel. */
         if InputSettings.shared.relative {
-            let sens = CGFloat(InputSettings.shared.sensRel)
+            let tuning = MouseTuning.current
+            let sens = CGFloat(InputSettings.shared.sensRel * tuning.speed)
             relCarryX += dx * sens
-            relCarryY += dy * sens
+            relCarryY += dy * sens * CGFloat(tuning.yFactor)
             let ix = Int32(max(-30000, min(30000, relCarryX)))
             let iy = Int32(max(-30000, min(30000, relCarryY)))
             relCarryX -= CGFloat(ix)
@@ -814,7 +816,7 @@ final class MetalBackedView: UIView {
             return
         }
 
-        let sens = CGFloat(InputSettings.shared.sensAbs)   // desktop px per view pt
+        let sens = CGFloat(InputSettings.shared.sensAbs * MouseTuning.current.speed)   // desktop px per view pt
         // The live desktop size: a program's display-mode change resizes it.
         var deskW: Int32 = 0, deskH: Int32 = 0
         winios_screen_size(&deskW, &deskH)
@@ -4089,6 +4091,9 @@ enum ControlAction: Codable, Equatable, Hashable {
     case key(Int32)          // Windows virtual-key code
     case mouseLeft
     case mouseRight
+    case mouseMiddle         // held down and up like the other buttons
+    case scrollUp            // one wheel notch a press, repeating while held
+    case scrollDown
     case joystickWASD        // renders as a stick, posts W/A/S/D
     case joystickArrows      // renders as a stick, posts the arrow keys
     case keyboardToggle      // raises the iOS keyboard, as in portrait
@@ -4111,6 +4116,15 @@ enum ControlAction: Codable, Equatable, Hashable {
         case .joystickWASD:   return "keyboard"
         case .joystickArrows: return "arrow.up.and.down.and.arrow.left.and.right"
         default:              return nil
+        }
+    }
+    /// MOUSEEVENTF_WHEEL's data for one notch of a scroll action: +120 is away from the
+    /// user (up), -120 toward them. 0 for every other action.
+    var wheelDelta: UInt32 {
+        switch self {
+        case .scrollUp:   return 120
+        case .scrollDown: return UInt32(bitPattern: -120)
+        default:          return 0
         }
     }
     var isPad: Bool { if case .pad = self { return true }; return false }
@@ -4170,6 +4184,9 @@ enum ControlAction: Codable, Equatable, Hashable {
         case .none:            return "—"
         case .mouseLeft:       return "L"
         case .mouseRight:      return "R"
+        case .mouseMiddle:     return "M"
+        case .scrollUp:        return "Sc▲"
+        case .scrollDown:      return "Sc▼"
         case .keyboardToggle:  return "⌨"
         case .joystickWASD:    return "WASD"
         case .joystickArrows:  return "↕"
@@ -4731,6 +4748,8 @@ struct TouchControlButton: View {
     @State private var downAt: CFTimeInterval = 0
     @State private var heldAction: ControlAction?
     @State private var holdToken = 0
+    /// A held scroll button repeats while this token is current (a release or a removed control bumps it).
+    @State private var scrollToken = 0
 
     private var solid: Bool { TouchControlStyle.isSolid(style) }
     private var diameter: CGFloat { TouchControlsModel.diameter(control) }
@@ -4867,6 +4886,7 @@ struct TouchControlButton: View {
         .onDisappear {
             if control.action.isPad { padVector = .zero; isDown = false }
             releaseHeldNow()             // never leave a key down behind a removed control
+            scrollToken &+= 1            // nor a scroll repeating
         }
         .onChange(of: m.editing) { _, _ in if control.action.isPad { padVector = .zero; isDown = false } }
         .onChange(of: screen) { _, _ in if control.action.isPad { padVector = .zero; isDown = false } }
@@ -4966,7 +4986,13 @@ struct TouchControlButton: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
         switch control.action {
-        case .key, .mouseLeft, .mouseRight:
+        case .scrollUp, .scrollDown:
+            scrollToken &+= 1
+            if down {
+                send(control.action, down: true)      // one notch a tap
+                scrollRepeat(scrollToken, after: 0.4)
+            }
+        case .key, .mouseLeft, .mouseRight, .mouseMiddle:
             if down {
                 releaseHeldNow()         // a new tap while the last one is held back: release it first
                 downAt = CACurrentMediaTime()
@@ -4997,11 +5023,24 @@ struct TouchControlButton: View {
         case .key(let vk):
             winios_post_key(vk, down ? 1 : 0)
         case .mouseLeft:
-            winios_pointer(0, 0, down ? 0x0002 : 0x0004, 0)   // LEFTDOWN / LEFTUP
+            winios_pointer(0, 0, MouseTuning.current.swapped(down ? 0x0002 : 0x0004), 0)   // LEFTDOWN / LEFTUP
         case .mouseRight:
-            winios_pointer(0, 0, down ? 0x0008 : 0x0010, 0)   // RIGHTDOWN / RIGHTUP
+            winios_pointer(0, 0, MouseTuning.current.swapped(down ? 0x0008 : 0x0010), 0)   // RIGHTDOWN / RIGHTUP
+        case .mouseMiddle:
+            winios_pointer(0, 0, down ? 0x0020 : 0x0040, 0)   // MIDDLEDOWN / MIDDLEUP
+        case .scrollUp, .scrollDown:
+            if down { winios_pointer(0, 0, 0x0800, action.wheelDelta) }   // one WHEEL notch
         default:
             break
+        }
+    }
+
+    /// While a scroll button stays down, another notch every 0.1 s after `delay`.
+    private func scrollRepeat(_ token: Int, after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard scrollToken == token else { return }
+            send(control.action, down: true)
+            scrollRepeat(token, after: 0.1)
         }
     }
 
@@ -5189,7 +5228,8 @@ struct MappingPanel: View {
                 bindingSection
             }
             section("Pointer, sticks & special", [
-                ("L click", .mouseLeft), ("R click", .mouseRight),
+                ("L click", .mouseLeft), ("R click", .mouseRight), ("M click", .mouseMiddle),
+                ("Scroll up", .scrollUp), ("Scroll down", .scrollDown),
                 ("WASD", .joystickWASD), ("Arrows", .joystickArrows),
                 ("Keyboard", .keyboardToggle), ("None", .none),
             ])
