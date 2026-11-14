@@ -27,6 +27,9 @@
 //  Logs: [shared-configs] ...
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking   // URLRequest/URLSession on Linux (the host check); nothing on iOS
+#endif
 #if canImport(CryptoKit)
 import CryptoKit
 #endif
