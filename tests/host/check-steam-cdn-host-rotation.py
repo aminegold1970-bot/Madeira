@@ -46,7 +46,8 @@ assert 'static var cdnRotationEnabled: Bool { SteamSignIn.flag("MADEIRA_STEAM_CD
     'the kill switch is read in SteamOwnedLibrary, on by default'
 assert 'downloader.rotatesContentServers = Self.cdnRotationEnabled' in library, 'the switch is read once, when the downloader is created'
 assert source.count('ContentHostHealth(rotates: rotatesContentServers)') == 2, 'both installs (game depots, workshop item) honour the switch'
-assert 'MADEIRA_STEAM' not in source, 'the downloader has no switches of its own (check-steam-library)'
+# (steam-cell-id) The one switch the downloader reads itself is our MADEIRA_STEAM_CELL_ID cell override.
+assert 'MADEIRA_STEAM' not in source.replace('MADEIRA_STEAM_CELL_ID', ''), 'the downloader has no switches of its own besides the cell override (check-steam-library)'
 assert 'failures[host] == Self.demoteAfter' in health, 'the demotion log uses the shared constant'
 
 swiftc = shutil.which('swiftc') or str(Path.home() / '.local/share/swiftly/bin/swiftc')
