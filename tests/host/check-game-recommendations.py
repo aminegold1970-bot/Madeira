@@ -113,13 +113,14 @@ assert ('        case "battle.net launcher.exe", "battle.net.exe":\n'
 for ident in ('battle-net', 'battle-net-setup'):
     assert presets[ident]['switches'].endswith('launchMode: "desktop", startServices: true'), (ident, presets[ident]['switches'])
 bnet_lines = presets['battle-net']['lines']
-assert presets['battle-net']['version'] == 4
+# Version 5 (BattleNet Test 9, 2026-11-15): web fonts off, or its pages draw no text.
+assert presets['battle-net']['version'] == 5
 for line in ('pool-split = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
              'env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe'):
     assert line in bnet_lines, ('battle-net', line)
 child = [l for l in bnet_lines if l.startswith('env.MADEIRA_CHILD_ARGS = Battle.net.exe ')]
 assert len(child) == 1 and '--renderer-process-limit=1' in child[0] and '--jitless' not in child[0] \
-    and 'MAP *.googlevideo.com ~NOTFOUND' in child[0], child
+    and 'MAP *.googlevideo.com ~NOTFOUND' in child[0] and child[0].endswith(' --disable-remote-fonts'), child
 assert not any(l.startswith(('env.MADEIRA_SC_PA_POOLS', 'pool-low', 'env.MADEIRA_X64_IMAGE_NOCOPY')) for l in bnet_lines), \
     'a 32-bit Chromium: none of the 64-bit Chromium lines'
 assert 'if let mode = rec.launchMode { entry.launchMode = mode == "desktop" ? mode : nil }' in apply_src
