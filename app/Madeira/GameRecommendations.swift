@@ -1532,6 +1532,8 @@ extension GameRecommendations {
                    programs: [], steamPrograms: [], list: minecraftDungeons2),
         SteamTitle(appIDs: [2524850], folders: ["denshattack"],
                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
+        SteamTitle(appIDs: [1569580], folders: ["blue prince"],
+                   programs: ["blue prince.exe"], steamPrograms: [], list: bluePrince),
         SteamTitle(appIDs: [2679460], folders: ["metaphor refantazio", "metaphor: refantazio"],
                    programs: ["metaphor.exe"], steamPrograms: [], list: metaphorReFantazio),
         SteamTitle(appIDs: [3259780], folders: ["final fantasy resonance"],
@@ -1928,6 +1930,18 @@ extension GameRecommendations {
         id: "metaphor-refantazio", title: "Metaphor: ReFantazio", version: 1,
         config: """
         # Madeira's recommended settings for Metaphor: ReFantazio.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        """,
+        avx: true)
+
+    /// Blue Prince (Steam 1569580, Unity IL2CPP): "Unhandled illegal instruction" 0xC000001D ~97 s in, the
+    /// bytes at the fault are a VEX (AVX) instruction, log avx=0 (Sentry, Test 18). The game's AVX switch on.
+    /// Not device-tested.
+    static let bluePrince = GameRecommendation(
+        id: "blue-prince", title: "Blue Prince", version: 1,
+        config: """
+        # Madeira's recommended settings for Blue Prince.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         """,
