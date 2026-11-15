@@ -492,6 +492,18 @@ enum StikJITHelper {
                 LogStore.shared.log(String(format: "ml1097: occupant of 0x140000000: region 0x%lx+%luMB prot=%d/%d (kr=%d) user_tag=%u share=%d resident=%u pages; %@",
                                            Int(pa), Int(ps >> 20), pinfo.protection, pinfo.max_protection, pkr,
                                            sinfo.user_tag, Int(sinfo.share_mode), sinfo.pages_resident, image), level: .error)
+                // [win-occupants] what sat in the window at image load, before any of our code ran
+                // (the ml1097 line above is read later and may differ).
+                var occ = madeira_early_win_occ
+                let occN = Int(madeira_early_win_occ_n)
+                if occN == 0 {
+                    LogStore.shared.log("[win-occupants] at image load: none recorded (the window claim did not fail then, or the scan found nothing)")
+                }
+                for i in 0..<min(occN, 6) {
+                    let o = withUnsafePointer(to: &occ) { $0.withMemoryRebound(to: madeira_win_occ.self, capacity: 6) { $0[i] } }
+                    LogStore.shared.log(String(format: "[win-occupants] at image load: 0x%lx+%luKB tag=%u prot=%u",
+                                               Int(o.base), Int(o.size >> 10), o.tag, o.prot), level: .error)
+                }
             }
         }
 

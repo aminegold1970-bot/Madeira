@@ -118,6 +118,9 @@ extern unsigned long madeira_early_window_size;
 extern unsigned long madeira_early_pool_base;     /* placeholder directly above the window (or, [early-pool], above the mapping that blocked it), else 0 */
 extern unsigned long madeira_early_intruder_base, madeira_early_intruder_size;   /* ml1135: first mapping above the window (above the placeholder when one was taken) */
 extern unsigned madeira_early_intruder_tag, madeira_early_intruder_prot;
+struct madeira_win_occ { unsigned long base, size; unsigned tag, prot; };
+extern struct madeira_win_occ madeira_early_win_occ[6];
+extern int madeira_early_win_occ_n;
 extern unsigned long madeira_early_pool_size;
 
 /* The same two facts, as functions. A C global `var` is shared mutable state

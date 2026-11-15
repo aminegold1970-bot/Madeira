@@ -913,6 +913,10 @@ unsigned long madeira_early_window_base, madeira_early_window_size;
 unsigned long madeira_early_pool_base, madeira_early_pool_size;
 unsigned long madeira_early_intruder_base, madeira_early_intruder_size;   /* ml1135 */
 unsigned madeira_early_intruder_tag, madeira_early_intruder_prot;
+/* [win-occupants] up to 6 mappings inside [0x140000000,+480MB) seen at image load when the
+ * window claim failed (FF Resonance, PEAK: a 4 MB tag-2 malloc region). Log-only. */
+struct madeira_win_occ madeira_early_win_occ[6];
+int madeira_early_win_occ_n;
 
 /* Read-only views of the above, for callers that cannot take a mutable global.
  * The values are written once by the constructor below, before main runs, and
@@ -937,6 +941,18 @@ __attribute__((constructor(101), used)) static void madeira_early_va_claim(void)
     if (vm_allocate(mach_task_self(), &a, winsz, VM_FLAGS_FIXED) == KERN_SUCCESS && a == win) {
         vm_protect(mach_task_self(), a, winsz, 0, VM_PROT_NONE);
         madeira_early_window_base = win; madeira_early_window_size = winsz;
+    } else {
+        /* [win-occupants] record what already sits in the window (read-only, no allocation). */
+        vm_address_t ra = win;
+        while (madeira_early_win_occ_n < 6) {
+            vm_size_t rs = 0; natural_t depth = 0;
+            vm_region_submap_info_data_64_t info; mach_msg_type_number_t cnt = VM_REGION_SUBMAP_INFO_COUNT_64;
+            if (vm_region_recurse_64(mach_task_self(), &ra, &rs, &depth, (vm_region_recurse_info_t)&info, &cnt) != KERN_SUCCESS) break;
+            if (ra >= win + (480ul << 20)) break;
+            struct madeira_win_occ *o = &madeira_early_win_occ[madeira_early_win_occ_n++];
+            o->base = ra; o->size = rs; o->tag = info.user_tag; o->prot = (unsigned)info.protection;
+            ra += rs;
+        }
     }
     /* Largest no-overwrite run starting at the window's end, 16MB granularity. */
     for (sz = 1024ul << 20; sz >= (256ul << 20); sz -= (16ul << 20)) {
