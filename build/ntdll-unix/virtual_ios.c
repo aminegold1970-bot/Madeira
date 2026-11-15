@@ -30925,6 +30925,17 @@ void virtual_map_user_shared_data(void)
      * infer it.  A zero here means the clock is frozen and any guest that keys
      * a data structure on the tick will collide every entry against every
      * other one.  Two reads, once per process. */
+#ifdef WINE_IOS
+    /* [kusd-fill] every process maps the page here (game processes start through
+     * wine_ios_child_main and never reach unix_init_startup_info): fill the static
+     * fields when the session's first process left them 0, then say what they read. */
+    if (!user_shared_data->TickCountMultiplier)
+    {
+        madeira_kusd_fill_if_empty();
+        dprintf( 2, "[kusd-fill] after the fill: TickCountMultiplier=0x%x ActiveProcessorCount=%u\n",
+                 (unsigned)user_shared_data->TickCountMultiplier, (unsigned)user_shared_data->ActiveProcessorCount );
+    }
+#endif
     {
         unsigned long long ms = ((unsigned long long)user_shared_data->TickCount.High1Time << 32)
                                 | user_shared_data->TickCount.LowPart;
@@ -31227,7 +31238,7 @@ void madeira_kusd_fill_if_empty(void)
     mult = data->TickCountMultiplier;
     munmap( data, sizeof(*data) );
     if (mult) return;
-    ERR( "[kusd-fill] TickCountMultiplier was 0: filling the static KUSER_SHARED_DATA fields\n" );
+    dprintf( 2, "[kusd-fill] TickCountMultiplier was 0: filling the static KUSER_SHARED_DATA fields\n" );   /* not ERR: MADEIRA_QUIET hides ERR */
     virtual_init_user_shared_data();
 }
 
