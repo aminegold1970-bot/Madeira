@@ -495,6 +495,9 @@ enum StikJITHelper {
             }
         }
 
+        // [main-stack-move] what the startup stack move did (JITAllocator.c); "off" when not asked for.
+        let msmNote = String(cString: madeira_stack_move_note())
+        if msmNote != "off" { LogStore.shared.log("[main-stack-move] \(msmNote)", level: msmNote.hasPrefix("moved") ? .success : .error) }
         let goodLow = 0x119000000
         let guestLo = 0x7000000000
         let guestHi = 0x8000000000

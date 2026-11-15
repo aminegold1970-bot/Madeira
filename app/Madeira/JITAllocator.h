@@ -127,4 +127,11 @@ extern unsigned long madeira_early_pool_size;
 void madeira_early_pool_placeholder(unsigned long *base, unsigned long *size);
 void madeira_early_pool_intruder(unsigned long *base, unsigned long *size, unsigned *tag);
 
+/* [main-stack-move] (opt-in, madeira.cfg main-stack-move = 1): run `fn` on a new main-thread stack
+ * below the executable window and free the old one, so a fixed-base program over ~730 MB (Civilization VII)
+ * can load. Returns 0 (nothing changed) when it cannot; does not return when it works. */
+int madeira_main_stack_move_wanted(void);
+int madeira_run_on_new_stack(void (*fn)(void));
+const char *madeira_stack_move_note(void);
+
 #endif // JIT_ALLOCATOR_H

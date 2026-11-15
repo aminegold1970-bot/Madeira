@@ -1,8 +1,23 @@
 import Foundation
 import SwiftUI
 
+/// Runs SwiftUI's own App.main(). A generic function, so it calls the App extension's
+/// implementation and not MadeiraApp.main() below.
+@MainActor private func runDefaultAppMain<T: App>(_ app: T.Type) { T.main() }
+
 @main
 struct MadeiraApp: App {
+    /// [main-stack-move] first thing in the process: with `main-stack-move = 1` in madeira.cfg the
+    /// main thread continues on a stack below the executable window and the old stack is freed
+    /// (JITAllocator.c), so a fixed-base program over ~730 MB (Civilization VII) can load. Off
+    /// otherwise: this is then exactly SwiftUI's own main().
+    @MainActor static func main() {
+        if madeira_main_stack_move_wanted() != 0 {
+            _ = madeira_run_on_new_stack { MainActor.assumeIsolated { runDefaultAppMain(MadeiraApp.self) } }
+        }
+        runDefaultAppMain(MadeiraApp.self)
+    }
+
     @UIApplicationDelegateAdaptor(MadeiraAppDelegate.self) private var appDelegate
 
     init() {
