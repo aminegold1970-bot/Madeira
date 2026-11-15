@@ -1185,7 +1185,7 @@ struct GetHelpSheet: View {
     /// (works-now) "Not what you saw?": what the player picked (sent in English), and the report before it.
     @State private var saw: String?
     @State private var firstReport: String?
-    static let sawChoices = ["It froze", "It crashed", "Black screen", "No sound", "It's slow"]
+    static let sawChoices = ["It froze", "It crashed", "Black screen", "Stuck loading", "Graphics look wrong", "Low FPS", "Controls don't work", "No sound"]
 
     /// Sends the report again with one line on top saying what the player saw; the server reads it first.
     private func lookAgain(_ choice: String) {
