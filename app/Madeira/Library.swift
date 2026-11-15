@@ -4666,6 +4666,7 @@ struct LibraryHUD: View {
     @State private var sessionHeights: [String: CGFloat] = [:]
     @State private var sessionLastHeight: CGFloat?
     @State private var sessionSliding = false
+    @State private var sessionHeaderH: CGFloat = 64
     /// The Session menu's Friends page (Madeira Dock sessions).
     @State private var friendsPage = false
     /// The status shown on the Friends page; Offline never reaches here (friends are off for that session).
@@ -4917,9 +4918,16 @@ struct LibraryHUD: View {
     }
 
     /// Reports a Session page's content height so the card can fit it (iOS 18+; older systems keep the full height).
-    @ViewBuilder private func fitsSessionCard<V: View>(_ key: String, _ view: V) -> some View {
+    /// No Session page gets a card shorter than this: a lazy list can report a near-zero content height
+    /// before its rows exist, and a card that small shows only the header and slides off.
+    private static let sessionCardFloor: CGFloat = 220
+
+    @ViewBuilder private func fitsSessionCard<V: View>(_ key: String, extra: CGFloat = 0, _ view: V) -> some View {
         if #available(iOS 18.0, *) {
-            view.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom }) { _, h in
+            view.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom + extra + (extra > 0 ? 12 : 0) }) { _, h in
+                // A reading under the floor is a lazy list that has not built its rows yet: ignore it
+                // (the card keeps the last good height, or the full height when there is none).
+                guard h >= Self.sessionCardFloor else { return }
                 // Only the page on show reports (the page sliding out must not overwrite the height),
                 // and a change under half a point is noise.
                 guard key == (sessionSub ?? ""), abs(h - (sessionHeights[key] ?? -1)) > 0.5 else { return }
@@ -4939,7 +4947,7 @@ struct LibraryHUD: View {
     private func sessionCardHeight(_ limit: CGFloat) -> CGFloat {
         guard !(bindsPage || assistPage || friendsPage) else { return limit }
         guard let h = sessionHeights[sessionSub ?? ""] ?? sessionLastHeight else { return limit }
-        return min(limit, h)
+        return min(limit, max(h, Self.sessionCardFloor))
     }
 
     private var controllerTitle: String {
@@ -5087,11 +5095,12 @@ struct LibraryHUD: View {
                 Spacer()
                 Button("Done") { model.menu = false }.buttonStyle(.bordered)
             }.padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 8)
-            fitsSessionCard(sub, Form {
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sessionHeaderH = $0 }
+            fitsSessionCard(sub, extra: sessionHeaderH, Form {
                 Group {
                     if sub == "touch" { touchLookRows } else if sub == "overlay" { overlayRows } else { moreRows }
                 }.listRowBackground(sessionFill)
-            }.scrollContentBackground(.hidden).contentMargins(.top, 0, for: .scrollContent))
+            }.scrollContentBackground(.hidden).contentMargins(.top, 0, for: .scrollContent).scrollIndicators(.visible))
         }
     }
 
