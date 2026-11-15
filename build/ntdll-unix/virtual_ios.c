@@ -35219,6 +35219,17 @@ NTSTATUS WINAPI NtAllocateVirtualMemory( HANDLE process, PVOID *ret, ULONG_PTR z
         }
 
         if (st && (type & MEM_COMMIT) && jumbo_hint) ios_oversize_commit_failed( jumbo_hint, jumbo_size, st );   /* ml1298 */
+        /* ml1310 [jumbo-limits]: a failed big reserve names who capped it (Aperture Desk Job: unhinted 2 GB
+         * reserve, window 0x10000..0x80000000; the log never said whether zero_bits or a
+         * MEM_ADDRESS_REQUIREMENTS ceiling made that window). Diagnostic only. */
+        if (is_jumbo && st)
+        {
+            static unsigned jl_n;
+
+            if (jl_n++ < 16)
+                dprintf( 2, "[jumbo-limits] NtAllocateVirtualMemory zero_bits=0x%lx limit=%p hint=%p size=0x%lx type=0x%x protect=0x%x st=0x%x\n",
+                         (unsigned long)zero_bits, (void *)limit, jumbo_hint, (unsigned long)jumbo_size, type, protect, (unsigned)st );
+        }
         if (is_jumbo) ios_jumbo_census( jumbo_hint, jumbo_size, st ? NULL : *ret, (unsigned)st );
         /* madeira-bcd: remember a helper's large reservation for ios_sc_reap_dead */
         if (is_jumbo && !st && ios_sc_cef_enabled() && ios_sc_current_is_cef_host()) ios_sc_grant_note( *ret, *size_ptr );
@@ -36758,6 +36769,15 @@ retry_code_carve_reuse:
             st = STATUS_SUCCESS;
         if (st && (type & MEM_COMMIT) && jumbo_hint) ios_oversize_commit_failed( jumbo_hint, jumbo_size, st );
 
+        if (is_jumbo && st)   /* ml1310 [jumbo-limits]: see NtAllocateVirtualMemory; diagnostic only */
+        {
+            static unsigned jl_ex_n;
+
+            if (jl_ex_n++ < 16)
+                dprintf( 2, "[jumbo-limits] NtAllocateVirtualMemoryEx limit_low=%p limit_high=%p align=0x%lx attributes=0x%x hint=%p size=0x%lx type=0x%x protect=0x%x st=0x%x\n",
+                         (void *)limit_low, (void *)limit_high, (unsigned long)align, (unsigned)attributes, jumbo_hint,
+                         (unsigned long)jumbo_size, type, protect, (unsigned)st );
+        }
         if (is_jumbo) ios_jumbo_census( jumbo_hint, jumbo_size, st ? NULL : *ret, (unsigned)st );
         if (!st && *size_ptr >= 0x10000000 && *size_ptr < 0x40000000 && (type & MEM_RESERVE))
             ios_bigres_note( *ret, *size_ptr );
