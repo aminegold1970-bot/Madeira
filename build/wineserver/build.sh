@@ -106,6 +106,13 @@ PATCHED_FILES=(
     # (Nov 14), so building them from the submodule changes nothing but the log.
     "named_pipe:$WINE_SRC/server/named_pipe.c:named_pipe.o"
     "completion:$WINE_SRC/server/completion.c:completion.o"
+    # [stored-acl] (Battle.net launcher freeze): Wine Staging server-Stored_ACLs
+    # (bug 33576) keeps file/dir security descriptors in xattr user.wine.sd, so
+    # Battle.net Agent's one-time ACL fix on its install folder survives restarts.
+    # file.c + change.c carry the port; object.c (already listed) gets the
+    # set_sd_from_token_internal helper. Both lists, as for every entry here.
+    "file:$WINE_SRC/server/file.c:file.o"
+    "change:$WINE_SRC/server/change.c:change.o"
     # ml2101: the opt-in HID controller (MADEIRA_PAD_MODE = hid) and Wine's
     # hidparse.sys parser it builds its preparsed data with. New objects, not
     # replacements: both lists, as for every entry here.
@@ -204,6 +211,8 @@ REPLACEMENTS=(
     "sock.o:sock.o"
     "named_pipe.o:named_pipe.o"   # [pipe-census]
     "completion.o:completion.o"   # [pipe-census]
+    "file.o:file.o"               # [stored-acl]
+    "change.o:change.o"           # [stored-acl]
     "object.o:object.o"
     "async.o:async.o"
     # ml805: BOTH lists matter. PATCHED_FILES only compiles; REPLACEMENTS is what
