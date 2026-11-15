@@ -15,6 +15,9 @@ root = Path(__file__).resolve().parents[2]
 source = (root / "build/ntdll-unix/virtual_ios.c").read_text()
 start = source.index("            if (!ios_steered)\n")
 end = source.index("        if (is_jumbo) ios_jumbo_census", start)
+# ml1310 [jumbo-limits]: the diagnostic block just above the census needs the caller's own locals; stop before it.
+if "        /* ml1310 [jumbo-limits]" in source[start:end]:
+    end = source.index("        /* ml1310 [jumbo-limits]", start)
 tail = source[start:end]
 
 prefix = r'''
