@@ -1061,7 +1061,47 @@ static vm_address_t madeira_msm_old_lo, madeira_msm_old_hi;
 
 const char *madeira_stack_move_note(void) { return madeira_msm_note; }
 
-int madeira_main_stack_move_wanted(void) { return madeira_cfg_bool("main-stack-move", 0); }
+/* [main-stack-move] crash guard. A marker file, Documents/main-stack-move.trying, is written just
+ * before the stack switch and removed by madeira_stack_move_survived() once the app has been open a
+ * few seconds. If the marker is still there at the next start, the last start with the move died
+ * (decast25, iPhone19,4, Nov 15: black screen, app closed, every start), so the move is skipped and
+ * the app opens as before. Taking `main-stack-move` out of madeira.cfg removes the marker too, so
+ * adding it back later tries once more. env.MADEIRA_MSM_CRASH_GUARD = 0 turns the guard off. */
+static int madeira_msm_marker_path(char *out, size_t cap)
+{
+    if (!madeira_cfg__dir(out, cap - 32)) return 0;
+    strcat(out, "/main-stack-move.trying");
+    return 1;
+}
+
+static int madeira_msm_guard_on(void)
+{
+    const char *k = getenv("MADEIRA_MSM_CRASH_GUARD");
+    return !(k && (!strcmp(k, "0") || !strcmp(k, "off") || !strcmp(k, "no")));
+}
+
+int madeira_main_stack_move_wanted(void)
+{
+    char marker[1024];
+    int have = madeira_msm_marker_path(marker, sizeof marker);
+    if (!madeira_cfg_bool("main-stack-move", 0)) {
+        if (have) unlink(marker);
+        return 0;
+    }
+    if (have && madeira_msm_guard_on() && access(marker, F_OK) == 0) {
+        snprintf(madeira_msm_note, sizeof(madeira_msm_note),
+                 "skipped (crash guard): the last start with main-stack-move = 1 never finished opening; "
+                 "remove the line from madeira.cfg and add it again to retry");
+        return 0;
+    }
+    return 1;
+}
+
+void madeira_stack_move_survived(void)
+{
+    char marker[1024];
+    if (madeira_msm_marker_path(marker, sizeof marker)) unlink(marker);
+}
 
 static char **madeira_msm_dup_vec(char **v)
 {
@@ -1153,6 +1193,15 @@ int madeira_run_on_new_stack(void (*fn)(void))
         *pe = madeira_msm_dup_vec(*pe);
         *pv = madeira_msm_dup_vec(*pv);
         if (*pv && (*pv)[0]) setprogname((*pv)[0]);
+    }
+
+    /* Crash guard: from here on a failure kills the app, so leave the marker first. */
+    {
+        char marker[1024];
+        if (madeira_msm_marker_path(marker, sizeof marker)) {
+            int fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (fd >= 0) { (void)write(fd, "1\n", 2); fsync(fd); close(fd); }
+        }
     }
 
     madeira_msm_fn = fn;

@@ -136,5 +136,7 @@ void madeira_early_pool_intruder(unsigned long *base, unsigned long *size, unsig
 int madeira_main_stack_move_wanted(void);
 int madeira_run_on_new_stack(void (*fn)(void));
 const char *madeira_stack_move_note(void);
+/* Removes the crash-guard marker; called a few seconds after the app has opened. */
+void madeira_stack_move_survived(void);
 
 #endif // JIT_ALLOCATOR_H

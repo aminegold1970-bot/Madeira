@@ -21,6 +21,11 @@ struct MadeiraApp: App {
     @UIApplicationDelegateAdaptor(MadeiraAppDelegate.self) private var appDelegate
 
     init() {
+        // [main-stack-move] crash guard (JITAllocator.c): still alive a few seconds after opening, so the
+        // next start may move the stack again. Logs what the move did when it was asked for.
+        let msmNote = String(cString: madeira_stack_move_note())
+        if msmNote != "off" { LogStore.shared.log("[main-stack-move] \(msmNote)", level: msmNote.hasPrefix("moved") ? .success : .error) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { madeira_stack_move_survived() }
         // A TV or AirPlay screen: watch its scene directly (MadeiraApp.swift ExternalDisplay).
         ExternalDisplay.watch()
         // Opt-in iPhone pointer experiments (PhonePointer.m): before any scene exists.
