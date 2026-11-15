@@ -185,6 +185,7 @@ struct SettingsPageView: View {
         case .runtimes:
             WineMonoSettingsSection()
             if VCRedistModel.enabled { VCRedistSettingsSection() }
+            XAudio2SettingsSection()
             WineGeckoSettingsSection()
         case .displayGraphics:
             // The Direct3D and Vulkan pickers first, then the display rate, then In games (moved from Appearance).

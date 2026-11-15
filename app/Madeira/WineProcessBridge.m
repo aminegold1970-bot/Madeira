@@ -858,6 +858,39 @@ static void madeira_overlay_vcruntime32(NSFileManager *fm, NSString *prefix)
     dprintf(STDERR_FILENO, "[WineProc] Symlinked %d MS VC++ x86 runtime DLLs over i386 builtins (Documents/vcruntime32; MADEIRA_VCREDIST_X86=0 leaves them out)\n", linked);
 }
 
+/* Microsoft's XAudio2 2.7, taken out of the DirectX June 2010 package by the app
+ * (VCRedist.swift, XAudio2Model) into Documents/xaudio2 (x64) and Documents/xaudio2-32
+ * (x86): linked into system32 / syswow64 each session, and set to load before Wine's own
+ * through WINEDLLOVERRIDES unless the game's config names that DLL itself. With the folder
+ * gone, the links it left are removed and Wine's builtin answers again. */
+static void madeira_overlay_xaudio2(NSFileManager *fm, NSString *prefix, BOOL x86)
+{
+    NSString *source = [[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
+                         stringByAppendingPathComponent:x86 ? @"xaudio2-32" : @"xaudio2"] copy];
+    NSString *farmDir = [prefix stringByAppendingPathComponent:x86 ? @"drive_c/windows/syswow64" : @"drive_c/windows/system32"];
+    int linked = 0;
+    for (NSString *f in @[@"xaudio2_7.dll", @"xapofx1_5.dll"]) {
+        NSString *src = [source stringByAppendingPathComponent:f];
+        NSString *dst = [farmDir stringByAppendingPathComponent:f];
+        if ([fm fileExistsAtPath:src]) {
+            [fm removeItemAtPath:dst error:nil];
+            if ([fm createSymbolicLinkAtPath:dst withDestinationPath:src error:nil]) linked++;
+        } else {
+            NSString *old = [fm destinationOfSymbolicLinkAtPath:dst error:nil];
+            if (old && [old containsString:@"/xaudio2"]) [fm removeItemAtPath:dst error:nil];   /* removed in Settings */
+        }
+    }
+    if (!linked) return;
+    const char *have = getenv("WINEDLLOVERRIDES");
+    NSString *current = have ? [NSString stringWithUTF8String:have] : @"";
+    if (![current.lowercaseString containsString:@"xaudio2_7"]) {   /* the game's own entry wins */
+        NSString *add = @"xaudio2_7=n,b;xapofx1_5=n,b";
+        setenv("WINEDLLOVERRIDES", (current.length ? [current stringByAppendingFormat:@";%@", add] : add).UTF8String, 1);
+    }
+    dprintf(STDERR_FILENO, "[WineProc] Symlinked %d Microsoft XAudio2 2.7 DLLs (%s) over Wine's builtins (Documents/%s)\n",
+            linked, x86 ? "x86" : "x64", x86 ? "xaudio2-32" : "xaudio2");
+}
+
 /* C:\windows\<farm>: links whose bundle file is gone. Each session relinks
  * every file the bundle has by its own name, but a link whose name the bundle
  * no longer has stays behind, pointing at nothing. Wine's file lookup ignores
@@ -2418,6 +2451,7 @@ static void *wine_process_thread(void *arg) {
                 madeira_link_syswow64_wbem(fm, prefix, bundlePath);
                 madeira_seed_winsxs_x86(fm, prefix, bundlePath);
                 madeira_overlay_vcruntime32(fm, prefix);   /* VCRedist.swift's Microsoft x86 runtime */
+                madeira_overlay_xaudio2(fm, prefix, YES);   /* VCRedist.swift's XAudio2 2.7 */
             }
             madeira_ensure_wine_inf_dirs(fm, prefix, has_i386_set);
             madeira_link_wine_mono(fm, prefix, bundlePath);
@@ -2425,6 +2459,7 @@ static void *wine_process_thread(void *arg) {
             if (madeira_d3d9_wined3d_wanted())
                 madeira_link_d3d9_wined3d(fm, prefix, bundlePath, has_i386_set);
             madeira_setup_vulkan(fm, prefix, bundlePath, use_arm64ec);
+            if (use_arm64ec) madeira_overlay_xaudio2(fm, prefix, NO);
 
             /* ml719: REPAIR THE SHELL FOLDERS. They ship as symlinks to the BUILD
              * MACHINE's home directory.
