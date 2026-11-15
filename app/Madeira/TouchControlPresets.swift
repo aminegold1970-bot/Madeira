@@ -671,7 +671,7 @@ final class ControlPresetsModel: ObservableObject {
 /// the overlay's round top-bar button; `.row` is a labelled row of the library
 /// session's Session menu.
 struct ControlLayoutMenu: View {
-    enum Style { case glass, row }
+    enum Style { case glass, row, card }
 
     @ObservedObject private var presets = ControlPresetsModel.shared
     @ObservedObject private var m = TouchControlsModel.shared
@@ -680,9 +680,12 @@ struct ControlLayoutMenu: View {
     /// editor was opened (a library session saves the game's profile, and closes
     /// its menu to show the editor).
     private let didChoose: ((_ openedEditor: Bool) -> Void)?
+    /// The card style's "Edit this layout" item (the Session menu's Edit controls tile does the same).
+    private let onEdit: (() -> Void)?
 
-    init(style: Style = .glass, didChoose: ((_ openedEditor: Bool) -> Void)? = nil) {
+    init(style: Style = .glass, onEdit: (() -> Void)? = nil, didChoose: ((_ openedEditor: Bool) -> Void)? = nil) {
         self.style = style
+        self.onEdit = onEdit
         self.didChoose = didChoose
     }
 
@@ -697,6 +700,8 @@ struct ControlLayoutMenu: View {
         Group {
             if style == .row {
                 LabeledContent("Controller layout") { menu }
+            } else if style == .card {
+                menu.buttonStyle(.plain)
             } else {
                 menu
             }
@@ -759,6 +764,9 @@ struct ControlLayoutMenu: View {
                     }
                 }
             }
+            if let onEdit {
+                Button("Edit this layout", systemImage: "slider.horizontal.3", action: onEdit)
+            }
             if !presets.readOnly {
                 Button("Create new layout", systemImage: "plus") { request(.create) }
             }
@@ -790,6 +798,20 @@ struct ControlLayoutMenu: View {
                     Text(presets.active?.name ?? "Custom")
                     Image(systemName: "chevron.up.chevron.down").font(.caption)
                 }
+            case .card:
+                // A full-width card on the Session menu's main page, in the same fill as the FPS and Aspect cards.
+                HStack {
+                    Text("Touch layout").foregroundStyle(.primary)
+                    Spacer()
+                    HStack(spacing: 4) {
+                        Text(presets.active?.name ?? "Custom")
+                        Image(systemName: "chevron.up.chevron.down").font(.caption)
+                    }.foregroundStyle(Color.accentColor)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle())
             }
         }
         .accessibilityLabel("Controller layout")

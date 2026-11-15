@@ -4970,9 +4970,14 @@ struct LibraryHUD: View {
         .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private func sessionRow(_ title: String, subtitle: String? = nil, action: @escaping () -> Void) -> some View {
+    private func sessionRow(_ title: String, subtitle: String? = nil, symbol: String? = nil, color: Color = .gray, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: 12) {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(color, in: RoundedRectangle(cornerRadius: 7))
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(LocalizedStringKey(title))
                     if let subtitle { Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary) }
@@ -5026,6 +5031,14 @@ struct LibraryHUD: View {
                         SessionTileLabel(title: "Performance overlay", symbol: "speedometer", on: model.performance)
                     }.buttonStyle(.plain)
                 }
+                // The named layouts (Xbox controller, custom ones) live here in a session: this
+                // menu replaces the overlay's top bar, where the same menu sits outside the library.
+                if controls.visible && ControlPresetsModel.enabled {
+                    ControlLayoutMenu(style: .card, onEdit: { controls.visible = true; controls.editing = true; model.menu = false }) { openedEditor in
+                        model.saveCurrentProfile()
+                        if openedEditor { model.menu = false }
+                    }
+                }
                 HStack(spacing: 10) {
                     pickerBox("FPS limit") { FPSChoice(mode: Binding(get: { model.fpsMode }, set: { model.setFPS($0) }), compact: true) }
                     // Saved to the game with the rest of the session's profile.
@@ -5039,11 +5052,11 @@ struct LibraryHUD: View {
                     }
                 }
                 VStack(spacing: 0) {
-                    sessionRow("Touch look", subtitle: "Size, opacity, style") { goSession("touch") }
-                    Divider().padding(.leading, 14)
-                    sessionRow("Overlay style") { goSession("overlay") }
-                    Divider().padding(.leading, 14)
-                    sessionRow("More", subtitle: "Eco, mouse, Command") { goSession("more") }
+                    sessionRow("Touch button look", subtitle: "Size, see-through, glass or solid", symbol: "hand.tap.fill", color: .blue) { goSession("touch") }
+                    Divider().padding(.leading, 56)
+                    sessionRow("Overlay settings", subtitle: "Which stats, position, size, colours", symbol: "chart.bar.fill", color: .green) { goSession("overlay") }
+                    Divider().padding(.leading, 56)
+                    sessionRow("Mouse, keyboard & battery", subtitle: "Pointer mode, Command key, Eco mode", symbol: "gearshape.fill", color: .gray) { goSession("more") }
                     if dockFriends.available {
                         Divider().padding(.leading, 14)
                         sessionRow("Friends") { steamStatus = SteamOnlineStatus.current; friendsPage = true }
@@ -5092,7 +5105,7 @@ struct LibraryHUD: View {
             HStack {
                 Button("Session", systemImage: "chevron.left") { goSession(nil) }.buttonStyle(.borderless)
                 Spacer()
-                Text(sub == "touch" ? "Touch look" : sub == "overlay" ? "Overlay style" : "More").font(.headline)
+                Text(sub == "touch" ? "Touch button look" : sub == "overlay" ? "Overlay settings" : "Mouse, keyboard & battery").font(.headline)
                 Spacer()
                 Button("Done") { model.menu = false }.buttonStyle(.bordered)
             }.padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 8)
@@ -5110,14 +5123,6 @@ struct LibraryHUD: View {
 
     @ViewBuilder private var touchLookRows: some View {
         Section {
-            // The named layouts (Xbox controller, custom ones) live here in a session: this
-            // menu replaces the overlay's top bar, where the same menu sits outside the library.
-            if controls.visible && ControlPresetsModel.enabled {
-                ControlLayoutMenu(style: .row) { openedEditor in
-                    model.saveCurrentProfile()
-                    if openedEditor { model.menu = false }
-                }
-            }
             LabeledContent("Opacity") { Slider(value: $model.opacity, in: 0.15...1) }
             LabeledContent("Size") { Slider(value: $controls.sizeScale, in: 0.5...2) }
             // Glass or an opaque disc (TouchControlStyle); the same choice as Settings › Appearance.

@@ -372,19 +372,19 @@ assert run.index('GamepadInput.shared.reserveSessionSlot(') < run.index('Dispatc
 # Session menu carries the same menu, and a game remembers the layout it was loaded from.
 lib = (app / 'Library.swift').read_text()
 hud = function(lib, 'struct LibraryHUD: View {')
-# (session-menu) The layout menu sits on the Session menu's Touch look page, with the opacity slider.
-menu = function(hud, '@ViewBuilder private var touchLookRows: some View {')
-row = menu.index('ControlLayoutMenu(style: .row)')
+# (session-menu-rows) The layout menu is a "Touch layout" card on the Session menu's main page, above FPS and Aspect.
+main = function(hud, 'private var sessionMainScroll: some View {')
+row = main.index('ControlLayoutMenu(style: .card')
 assert 'if session && !m.editing { LibraryHUD() } else { topBar(top: geo.safeAreaInsets.top) }' in overlay, 'a session shows the HUD instead of the top bar'
-assert 'touchLookRows' in function(hud, 'private func sessionSubPage(_ sub: String) -> some View {'), \
-    'the Touch look page shows the touch-control rows'
-assert row < menu.index('LabeledContent("Opacity")'), \
-    'the Session menu offers the layout menu with the touch-control settings'
-assert 'controls.visible && ControlPresetsModel.enabled' in menu[row - 80:row], \
+assert 'ControlLayoutMenu' not in function(hud, '@ViewBuilder private var touchLookRows: some View {'), 'no longer on the Touch button look page'
+assert main.index('LazyVGrid') < row < main.index('pickerBox("FPS limit")'), 'the card sits between the tiles and FPS / Aspect'
+assert 'controls.visible && ControlPresetsModel.enabled' in main[row - 80:row], \
     'only while touch controls are on and MADEIRA_CONTROL_PRESETS is not 0'
-assert 'model.saveCurrentProfile()' in menu[row:menu.index('LabeledContent("Opacity")')], 'a chosen layout is saved to the game'
+assert 'model.saveCurrentProfile()' in main[row:row + 400], 'a chosen layout is saved to the game'
+assert 'controls.editing = true' in main[row:row + 200], 'Edit this layout opens the editor like the Edit controls tile'
 layout_menu = function(presets, 'struct ControlLayoutMenu: View {')
-assert 'enum Style { case glass, row }' in layout_menu and 'LabeledContent("Controller layout")' in layout_menu
+assert 'enum Style { case glass, row, card }' in layout_menu and 'LabeledContent("Controller layout")' in layout_menu
+assert 'Button("Edit this layout"' in layout_menu and 'Text("Touch layout")' in layout_menu
 assert 'ControlLayoutMenu()' in overlay, 'the overlay keeps its top-bar button, unchanged'
 entry = function(lib, 'struct LibraryEntry: Codable, Identifiable {')
 assert 'var controlLayout: String?' in entry, 'optional, so older library files decode'
