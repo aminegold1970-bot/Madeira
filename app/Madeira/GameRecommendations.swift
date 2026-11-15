@@ -1217,8 +1217,12 @@ enum GameRecommendations {
     /// page ran out of memory) and videos don't play by themselves. locationapi off:
     /// the app hung waiting for it under Wine (Lutris's line). Switch it all off by
     /// removing the lines in the app's own settings (Reset to Recommended brings them back).
+    /// Version 5 (BattleNet Test 9, iPad, 2026-11-15): web fonts off (--disable-remote-fonts).
+    /// The home page and the sign-in page drew their images but none of their text (grey
+    /// boxes, buttons without labels) and stayed that way; without downloaded fonts the
+    /// pages use the installed ones and drew completely, and StarCraft started from Play.
     static let battleNet = GameRecommendation(
-        id: "battle-net", title: "Battle.net", version: 4,
+        id: "battle-net", title: "Battle.net", version: 5,
         config: """
         # Madeira's recommended settings for Battle.net.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -1232,7 +1236,7 @@ enum GameRecommendations {
         env.MADEIRA_WOW_PLACEHOLDERS = 1
         env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
         env.WINEDLLOVERRIDES = locationapi=d
-        env.MADEIRA_CHILD_ARGS = Battle.net.exe --renderer-process-limit=1 --in-process-gpu --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND"
+        env.MADEIRA_CHILD_ARGS = Battle.net.exe --renderer-process-limit=1 --in-process-gpu --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --disable-remote-fonts
         env.MADEIRA_EC_HOOK_TRACE = 0
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
