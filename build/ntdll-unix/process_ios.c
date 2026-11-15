@@ -926,7 +926,17 @@ static NTSTATUS spawn_process( const RTL_USER_PROCESS_PARAMETERS *params, int so
     args->pe_info = *pe_info;
     args->slot = ios_child_slot_take( &params->ImagePathName );
 
-    if (winedebug) putenv( winedebug );
+    /* Madeira: the child is a thread in THIS process, so putenv() would put the
+     * caller's malloc'd winedebug string itself into the app's shared environment,
+     * and create_process frees it as soon as we return: every later getenv() in
+     * the app (ImageIO, libxml2, ...) would then walk freed memory.  setenv()
+     * copies.  (Upstream does putenv in the forked child just before exec, where
+     * that is fine.) */
+    if (winedebug)
+    {
+        const char *val = strchr( winedebug, '=' );
+        if (val) setenv( "WINEDEBUG", val + 1, 1 );
+    }
 
     /* Madeira (log only): the Windows current directory the child is given. A game that looks up its data
      * relative to the current directory ended on its own "Asset could not be found" box, and no line of any
