@@ -27559,6 +27559,22 @@ static BOOL ios_subfloor_window_held( ULONG_PTR low, ULONG_PTR real )
 #define IOS_OVERSIZE_MIN   0x1000000000ULL   /* 64 GB */
 #define IOS_OVERSIZE_ALIGN 0x4000000UL       /* 64 MB */
 
+/* ml1300: the size from which a reserve counts as oversize. Default 64 GB. A game's
+ * own config can lower it with oversize-reserve-min-gb (never below 33, so Chromium's
+ * 16 and 32 GB pools stay on their own paths). Subliminal (UE5) asks for 48 GB, fails
+ * with c0000017, and its main thread then waits forever on "waiting for window". */
+static SIZE_T ios_oversize_min( void )
+{
+    static SIZE_T min;
+    if (!min)
+    {
+        long long gb = madeira_cfg_int( "oversize-reserve-min-gb", 64 );
+        if (gb < 33 || gb > 64) gb = 64;
+        min = (SIZE_T)gb << 30;
+    }
+    return min;
+}
+
 static long long ios_oversize_real_mb( void )
 {
     static long long mb = -1;
@@ -34154,7 +34170,7 @@ static NTSTATUS ios_oversize_reserve( void **ret, SIZE_T *size_ptr, ULONG type, 
     long long cap_mb = ios_oversize_real_mb();
     SIZE_T want = *size_ptr, real, floor;
 
-    if (*ret || want < IOS_OVERSIZE_MIN || (type & ~MEM_TOP_DOWN) != MEM_RESERVE) return STATUS_NO_MEMORY;
+    if (*ret || want < ios_oversize_min() || (type & ~MEM_TOP_DOWN) != MEM_RESERVE) return STATUS_NO_MEMORY;
     if (cap_mb <= 0)
     {
         static int said;
