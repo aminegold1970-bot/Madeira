@@ -4419,6 +4419,10 @@ enum TouchControlsHost {
             w.isHidden = false        // deliberately never made key
             let host = UIHostingController(rootView: TouchControlsOverlay())
             host.view.backgroundColor = .clear
+            // The controls are white glyphs on glass; in Light Mode the glass turned
+            // light and the glyphs vanished. Keep this window dark in either mode.
+            host.overrideUserInterfaceStyle = .dark
+            w.overrideUserInterfaceStyle = .dark
             w.rootViewController = host
             PointerLock.register(host)
             window = w
@@ -4448,7 +4452,7 @@ struct TouchControlsOverlay: View {
                 // happen) draws nothing over the library's own screens.
                 if landscape && !(library.enabled && !session && !m.editing) {
                     if m.editing {
-                        Color.clear.contentShape(editorCanvas(geo.size))
+                        Color.clear.contentShape(editorCanvas(geo.size, top: geo.safeAreaInsets.top))
                             .onTapGesture { m.selected = nil; zones.selected = nil }
                     }
                     if (m.visible || m.editing) && !library.blocksGameplayTouch {
@@ -4457,7 +4461,7 @@ struct TouchControlsOverlay: View {
                         }
                         controls(geo.size, session: session)
                     }
-                    if session && !m.editing { LibraryHUD() } else { topBar }
+                    if session && !m.editing { LibraryHUD() } else { topBar(top: geo.safeAreaInsets.top) }
                     if m.editing, let i = m.index(of: m.selected) {
                         MappingPanel(control: m.controls[i], screen: geo.size).id(m.controls[i].id)
                     } else if m.editing, let i = zones.index(of: zones.selected) {
@@ -4491,9 +4495,9 @@ struct TouchControlsOverlay: View {
     /// panel's own options lost taps to it. Only Done seemed to work, because
     /// clearing the selection is what Done does anyway. The bar's strip (the
     /// same 68 pt hitsInteractive gives it) and the panel are left out.
-    private func editorCanvas(_ screen: CGSize) -> Path {
+    private func editorCanvas(_ screen: CGSize, top: CGFloat) -> Path {
         var area = Path(CGRect(origin: .zero, size: screen))
-        area = area.subtracting(Path(CGRect(x: 0, y: 0, width: screen.width, height: 68)))
+        area = area.subtracting(Path(CGRect(x: 0, y: 0, width: screen.width, height: 68 + top)))
         // The open panel's place comes from the same arithmetic that places it,
         // not from a measured frame: publishing a measured frame back into the
         // model re-rendered the whole overlay from inside its own layout.
@@ -4575,7 +4579,8 @@ struct TouchControlsOverlay: View {
         ControlPresetsModel.enabled && m.visible && !m.editing
     }
 
-    private var topBar: some View {
+    /// `top` is the safe-area inset: in portrait the bar would sit behind the Dynamic Island.
+    private func topBar(top: CGFloat) -> some View {
         HStack(spacing: 10) {
             if m.editing && Self.editorDone {
                 Button {
@@ -4635,7 +4640,7 @@ struct TouchControlsOverlay: View {
                 }
             }
         }
-        .padding(.top, 10)
+        .padding(.top, 10 + top)
         .animation(.easeInOut(duration: 0.22), value: m.editing)
     }
 
