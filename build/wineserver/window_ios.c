@@ -19,6 +19,9 @@
  */
 
 #include "config.h"
+#ifdef WINE_IOS
+#include "../madeira_cfg.h"   /* ios_claim_input_desktop; before the server headers (as fd_ios.c), which poison strncpy */
+#endif
 
 #include <assert.h>
 #include <stdarg.h>
@@ -35,9 +38,6 @@
 #include "process.h"
 #include "user.h"
 #include "unicode.h"
-#ifdef WINE_IOS
-#include "../madeira_cfg.h"   /* ios_claim_input_desktop */
-#endif
 
 /* a window property */
 struct property
