@@ -2178,6 +2178,7 @@ final class LibraryModel: ObservableObject {
         else if sawProcess, let report = exitReport() { if !getHelpInstead(report, entry: activeEntry) { error = report } }
         poolAutoTitle = nil; poolRestartNote = nil; poolRestartEntry = nil
         timer?.invalidate(); timer = nil
+        if MadeiraConfig.flag("MADEIRA_PAD_OUTPUT_END") { madeira_pad_output_session_end() }   // ml2108: a crashed game leaves the pad rumbling
         saveCurrentProfile()
         controllerMode = nil
         controllerBinds = [:]
