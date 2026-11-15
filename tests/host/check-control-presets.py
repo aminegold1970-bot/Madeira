@@ -217,7 +217,7 @@ def function(source, start):
 
 panel = content[content.index('struct MappingPanel: View {'):]
 setter = panel.split('set: { value in', 1)[1].split('}), in:', 1)[0]
-backdrop = content.split('Color.clear.contentShape(editorCanvas(geo.size))', 1)[1]
+backdrop = content.split('Color.clear.contentShape(editorCanvas(geo.size, top: geo.safeAreaInsets.top))', 1)[1]
 dismiss = function(backdrop, '.onTapGesture {').split('{', 1)[1][:-1]
 sizes = '\n'.join(function(content, signature) for signature in ('static func diameter(', 'static func size('))
 canvas = function(content, 'private func editorCanvas(')
@@ -344,7 +344,7 @@ default = function(presets, 'func applyDefaultIfNeeded(screen: ControlPresetScre
 assert 'm.controls.isEmpty' in default and 'm.needsDefaultLayout = false' in default, 'applied once, never over controls'
 assert 'Self.touchPad' in function(presets, 'var defaultPending: Bool {'), 'no controller default without touch XInput'
 overlay = function(content, 'struct TouchControlsOverlay: View {')
-assert overlay.index('Color.clear.contentShape(editorCanvas(geo.size))') < overlay.index('GestureZonesLayer('), 'dismissal stays behind editable controls'
+assert overlay.index('Color.clear.contentShape(editorCanvas(geo.size, top: geo.safeAreaInsets.top))') < overlay.index('GestureZonesLayer('), 'dismissal stays behind editable controls'
 mapping_panel = function(content, 'struct MappingPanel: View {')
 zone_panel = function((app / 'GestureZones.swift').read_text(), 'struct GestureZonePanel: View {')
 for name, body in (('MappingPanel', mapping_panel), ('GestureZonePanel', zone_panel)):
@@ -375,7 +375,7 @@ hud = function(lib, 'struct LibraryHUD: View {')
 # (session-menu) The layout menu sits on the Session menu's Touch look page, with the opacity slider.
 menu = function(hud, '@ViewBuilder private var touchLookRows: some View {')
 row = menu.index('ControlLayoutMenu(style: .row)')
-assert 'if session && !m.editing { LibraryHUD() } else { topBar }' in overlay, 'a session shows the HUD instead of the top bar'
+assert 'if session && !m.editing { LibraryHUD() } else { topBar(top: geo.safeAreaInsets.top) }' in overlay, 'a session shows the HUD instead of the top bar'
 assert 'touchLookRows' in function(hud, 'private func sessionSubPage(_ sub: String) -> some View {'), \
     'the Touch look page shows the touch-control rows'
 assert row < menu.index('LabeledContent("Opacity")'), \
