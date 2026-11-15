@@ -652,6 +652,8 @@ int ios_child_slot_note_exit( void *peb, int status )
     unsigned i;
     int noted = 0;
     double now = ios_child_now();
+    char trace_name[64] = "";
+    double trace_life = 0;
     if (!peb) return 0;
     pthread_mutex_lock( &ios_child_lock );
     for (i = 0; i < IOS_CHILD_SLOTS; i++)
@@ -665,9 +667,14 @@ int ios_child_slot_note_exit( void *peb, int status )
             ios_child_ended[at].status = status;
             ios_child_slots[i].noted = 1;
             noted = 1;
+            memcpy( trace_name, ios_child_ended[at].name, sizeof(trace_name) );
+            trace_life = now - ios_child_slots[i].started;
             break;
         }
     pthread_mutex_unlock( &ios_child_lock );
+    /* Madeira (log only, launcher-restart-trace): one line per ended child, with the seconds it lived. A launcher
+     * that ends 0 after ~3 s and is started again (Fallout NV, 23-39 times a run) shows as a repeating pattern. */
+    if (noted) ERR("[child-end] %s status=0x%x lived=%.2fs\n", trace_name, (unsigned)status, trace_life);
     return noted;
 }
 
