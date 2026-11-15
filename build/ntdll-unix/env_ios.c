@@ -2366,6 +2366,7 @@ static RTL_USER_PROCESS_PARAMETERS *build_initial_params( void **module )
  * Fix: rename our copy and update the only caller (loader_ios.c). Leave
  * win32u/window.c's definition untouched so init_user finds the right one.
  */
+extern void madeira_kusd_fill_if_empty(void);   /* [kusd-fill] */
 void unix_init_startup_info(void)
 {
     WCHAR *src, *dst, *env;
@@ -2396,6 +2397,7 @@ void unix_init_startup_info(void)
         return;
     }
 
+    madeira_kusd_fill_if_empty();   /* [kusd-fill], virtual_ios.c */
     info = malloc( startup_info_size );
 
     SERVER_START_REQ( get_startup_info )
