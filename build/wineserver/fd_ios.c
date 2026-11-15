@@ -1741,6 +1741,141 @@ static void ios_dump_io_stuck( int client_fd_start )
              nb_users, live, ready, stuck, rows, files_skipped );
 }
 
+/* ============================================================
+ * [sock-census] (log only, Battle.net launcher freeze)
+ *
+ * The pipe census (Test 5) showed no lost named-pipe or IOCP wake-up at the
+ * freeze, and io-stuck cannot see sockets' own queues (sock.c keeps read_q,
+ * write_q and AFD poll requests itself). On the same 10 s cadence this walks
+ * every poll user that is a socket and compares three things:
+ *   want  = what sock.c asks to be polled for right now (sock_get_poll_events)
+ *   watch = what the server loop is actually polling it for (pollfd[].events)
+ *   ready = a zero-timeout poll() and FIONREAD on the unix fd
+ * A socket is flagged when, on two dumps in a row (10 s or more):
+ *   STALE-WATCH      want != watch (a missed set_fd_events / reselect)
+ *   READ-WAIT-ON-DATA a recv async is really waiting AND the fd has data/HUP
+ *   POLL-WAIT-ON-DATA an AFD poll asks for READ AND the fd is readable
+ * Every 6th dump (about once a minute) it also lists every connected or
+ * connecting socket, capped, so a frozen log always shows the full picture.
+ *
+ * Changes no state: no read, no pollfd[] write, no queue change.
+ * Off with env.MADEIRA_SOCK_CENSUS=0. Helper lives in sock_census_ios.c.
+ * ============================================================ */
+#define IOS_SC_N 16
+#define IOS_SC_ROWS 40
+extern int ios_sock_census_info( void *user, int *out, char *desc, size_t len );
+
+static void ios_sock_census( void )
+{
+    static struct { struct fd *fd; int unix_fd; unsigned short stale, rdata, pdata; } seen[IOS_IOSTUCK_SLOTS];
+    static unsigned char is_free[IOS_IOSTUCK_SLOTS];
+    static unsigned int dump_no;
+    static int on = -1;
+    int i, n, guard, rows = 0, socks = 0, tcp_live = 0, rwaiting = 0, pwaiting = 0, with_data = 0;
+    int f_stale = 0, f_rdata = 0, f_pdata = 0, list_all;
+    struct fd **p;
+
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_SOCK_CENSUS" );
+        on = !(e && *e == '0');
+    }
+    if (!on || !poll_users || !pollfd) return;
+
+    n = nb_users < IOS_IOSTUCK_SLOTS ? nb_users : IOS_IOSTUCK_SLOTS;
+    if (n <= 1) return;
+    list_all = (dump_no++ % 6) == 0;
+
+    /* free slots hold freelist links, not fd pointers: mark them first */
+    memset( is_free, 0, n );
+    for (p = freelist, guard = 0; p && guard <= nb_users; p = (struct fd **)*p, guard++)
+    {
+        long idx = p - poll_users;
+        if (idx < 0 || idx >= nb_users) break;
+        if (idx < n) is_free[idx] = 1;
+    }
+
+    for (i = 1; i < n; i++)
+    {
+        struct fd *fd = is_free[i] ? NULL : poll_users[i];
+        int o[IOS_SC_N], watch, want, bytes = -1, data, is_live, show;
+        short re = 0;
+        char desc[160];
+        const char *why;
+
+        if (!fd || !fd->user || !ios_sock_census_info( fd->user, o, desc, sizeof(desc) ))
+        {
+            seen[i].fd = NULL;
+            seen[i].stale = seen[i].rdata = seen[i].pdata = 0;
+            continue;
+        }
+        socks++;
+        if (seen[i].fd != fd || seen[i].unix_fd != fd->unix_fd)
+        {
+            seen[i].fd = fd;
+            seen[i].unix_fd = fd->unix_fd;
+            seen[i].stale = seen[i].rdata = seen[i].pdata = 0;
+        }
+
+        watch = pollfd[i].fd == -1 ? -1 : pollfd[i].events;
+        want = o[0];
+        if (fd->unix_fd >= 0)
+        {
+            struct pollfd pr;
+            pr.fd = fd->unix_fd;
+            pr.events = POLLIN | POLLOUT;
+            pr.revents = 0;
+            if (poll( &pr, 1, 0 ) > 0) re = pr.revents;
+            if (ioctl( fd->unix_fd, FIONREAD, &bytes ) != 0) bytes = -1;
+        }
+        data = bytes > 0 || (re & (POLLIN | POLLHUP | POLLERR));
+        is_live = o[11] == 2 /* connecting */ || o[11] == 3 /* connected */;
+        if (o[12] && is_live) tcp_live++;
+        if (o[1]) rwaiting++;
+        if (o[4]) pwaiting++;
+        if (data) with_data++;
+
+        /* want -1 and an unwatched slot are the same thing */
+        if ((want < 0 ? -1 : want) != watch) { if (seen[i].stale < 0xffff) seen[i].stale++; }
+        else seen[i].stale = 0;
+        if (o[1] && data) { if (seen[i].rdata < 0xffff) seen[i].rdata++; }
+        else seen[i].rdata = 0;
+        if (o[5] && (re & (POLLIN | POLLHUP | POLLERR))) { if (seen[i].pdata < 0xffff) seen[i].pdata++; }
+        else seen[i].pdata = 0;
+
+        if (seen[i].stale >= 2) f_stale++;
+        if (seen[i].rdata >= 2) f_rdata++;
+        if (seen[i].pdata >= 2) f_pdata++;
+
+        if (seen[i].rdata >= 2) why = "READ-WAIT-ON-DATA";
+        else if (seen[i].pdata >= 2) why = "POLL-WAIT-ON-DATA";
+        else if (seen[i].stale >= 2) why = "STALE-WATCH";
+        else why = NULL;
+        show = why || (list_all && (is_live || o[1] || o[4] || o[11] == 0 /* listening */));
+        if (!show || rows >= IOS_SC_ROWS) continue;
+        rows++;
+        fprintf( stderr, "[sock-census] %s slot=%d fd=%d %s want=%s%s%s%s watch=%s%s%s%s ready=%s%s%s%s "
+                 "bytes=%d recv-wait=%d recv-queued=%d send-wait=%d afd-polls=%d(read=%d) "
+                 "accept-wait=%d connect-wait=%d for=%ds\n",
+                 why ? why : "all:", i, fd->unix_fd, desc,
+                 want < 0 ? "none" : "", want > 0 && (want & POLLIN) ? "IN" : "",
+                 want > 0 && (want & POLLOUT) ? "+OUT" : "", want > 0 && (want & POLLPRI) ? "+PRI" : "",
+                 watch < 0 ? "none" : "", watch > 0 && (watch & POLLIN) ? "IN" : "",
+                 watch > 0 && (watch & POLLOUT) ? "+OUT" : "", watch > 0 && (watch & POLLPRI) ? "+PRI" : "",
+                 re ? "" : "-", (re & POLLIN) ? "IN" : "", (re & POLLOUT) ? "+OUT" : "",
+                 (re & (POLLHUP | POLLERR)) ? "+HUP" : "",
+                 bytes, o[1], o[2], o[3], o[4], o[5], o[6], o[7],
+                 10 * (seen[i].rdata > seen[i].pdata
+                       ? (seen[i].rdata > seen[i].stale ? seen[i].rdata : seen[i].stale)
+                       : (seen[i].pdata > seen[i].stale ? seen[i].pdata : seen[i].stale)) );
+    }
+
+    fprintf( stderr, "[sock-census] ---- sockets=%d tcp-live=%d recv-waiting=%d afd-polling=%d with-data=%d "
+             "stale-watch-10s+=%d recv-wait-on-data-10s+=%d poll-wait-on-data-10s+=%d shown=%d%s\n",
+             socks, tcp_live, rwaiting, pwaiting, with_data, f_stale, f_rdata, f_pdata, rows,
+             list_all ? " (full list)" : "" );
+}
+
 void main_loop(void)
 {
     int i, ret, timeout;
@@ -1915,6 +2050,8 @@ void main_loop(void)
                             }
                             if (pc_on) { ios_pipe_census(); ios_completion_census(); }
                         }
+                        /* [sock-census]: sockets' own queues vs what is polled (sock_census_ios.c) */
+                        ios_sock_census();
                     }
                 }
             }

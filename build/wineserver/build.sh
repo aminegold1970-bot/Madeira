@@ -97,7 +97,10 @@ PATCHED_FILES=(
     # lost) that every rebuild silently preserved — the #79 TCP-table
     # forensics were reading three-week-old mystery code. The submodule
     # copy adds the [srv-conn]/[tcp-state]/[tcp-enum] probes.
-    "sock:$WINE_SRC/server/sock.c:sock.o"
+    # [sock-census] (log only, Battle.net freeze): sock_census_ios.c #includes
+    # the submodule's sock.c unchanged and appends one read-only helper, so
+    # sock.o is the same code plus that helper. Same sock.o REPLACEMENTS entry.
+    "sock:sock_census_ios.c:sock.o"
     # [pipe-census] (log only, Battle.net freeze): the archive's named_pipe.o and
     # completion.o were checked byte-identical to fresh compiles of the pin
     # (Nov 14), so building them from the submodule changes nothing but the log.
