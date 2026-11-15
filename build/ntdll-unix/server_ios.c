@@ -1028,6 +1028,116 @@ static int ios_ts_sym(uint64_t a, char *out, size_t cap)
     return 1;
 }
 
+/* madeira bnet-wowstack: WHERE A 32-BIT THREAD WAITS.
+ *
+ * Battle.net is a WoW64 (32-bit) CEF program. Its logo and page freezes
+ * (BattleNet Test 9/10 logs, iPad, 2026-11-15) leave CrBrowserMain and the
+ * renderer threads parked in system calls, where the sampler printed
+ * "NATIVE (no FEX state) sp-cand=[ ]": the native stack holds no 64-bit module
+ * addresses and the module map is the 64-bit PEB's only. This adds, for such
+ * a thread, the 32-bit view:
+ *   - the 32-bit TEB at teb + WowTebOffset (teb+0x180c, host), and the
+ *     window base B = teb32 - teb32->Tib.Self (32-bit pointers are guest
+ *     values, host = B + guest);
+ *   - the 32-bit module list from PEB32 (teb32+0x30) -> Ldr (+0x0c) ->
+ *     InLoadOrderModuleList (+0x0c), LDR_DATA_TABLE_ENTRY32 DllBase +0x18,
+ *     SizeOfImage +0x20, BaseDllName +0x2c (Length) / +0x30 (Buffer);
+ *   - Eip/Esp/Ebp from the WoW64 CPU area (TlsSlots[WOW64_TLS_CPURESERVED],
+ *     teb+0x1488; WOW64_CPURESERVED is 4 bytes, the I386_CONTEXT follows at
+ *     +4: Ebp +0xb4, Eip +0xb8, Esp +0xc4). The FEX WOW64 module flushes the
+ *     JIT state into that area before every syscall exit
+ *     (tests/host/check-wow-cpu-area.py), so it is current while the thread
+ *     waits. When Esp is outside [StackLimit, StackBase) the scan starts at
+ *     StackLimit instead and the line says esp=stale;
+ *   - up to 16 return-address candidates from the 32-bit stack (8 KB from
+ *     Esp), as module+offset. Candidates, not a walk: a value that points
+ *     into a module's code is printed whether or not it is a live frame.
+ * Log only. Every read is ios_ts_read (vm_read_overwrite: fails instead of
+ * faulting), bounded buffers, capped loops, on the sampler thread after the
+ * target thread was resumed. MADEIRA_WOW_STACK=0 turns it off. */
+struct ios_ts_map32 { uint64_t peb32; uint64_t wbase; int n; struct ios_ts_mod m[160]; };
+static struct ios_ts_map32 ios_ts_maps32[6];
+static int ios_ts_nmaps32;
+static int ios_ts_wow_off = -1;
+
+static struct ios_ts_map32 *ios_ts_map32_for(uint64_t wbase, uint32_t peb32g)
+{
+    uint64_t peb32 = wbase + peb32g, head, cur; uint32_t ldr = 0, g = 0; int i, guard = 0; struct ios_ts_map32 *mp;
+    if (!peb32g) return NULL;
+    for (i = 0; i < ios_ts_nmaps32; i++) if (ios_ts_maps32[i].peb32 == peb32) return &ios_ts_maps32[i];
+    if (ios_ts_nmaps32 >= 6 || !ios_ts_read(peb32 + 0x0c, &ldr, 4) || !ldr) return NULL;
+    mp = &ios_ts_maps32[ios_ts_nmaps32]; memset(mp, 0, sizeof(*mp)); mp->peb32 = peb32; mp->wbase = wbase;
+    head = wbase + ldr + 0x0c;
+    if (!ios_ts_read(head, &g, 4) || !g) return NULL;
+    cur = wbase + g;
+    while (cur != head && guard++ < 200 && mp->n < 160) {
+        uint32_t base = 0, size = 0, buf = 0, next = 0; uint16_t len = 0, w[40]; int k;
+        if (!ios_ts_read(cur + 0x18, &base, 4) || !ios_ts_read(cur + 0x20, &size, 4) ||
+            !ios_ts_read(cur + 0x2c, &len, 2) || !ios_ts_read(cur + 0x30, &buf, 4)) break;
+        if (base && size) {
+            struct ios_ts_mod *m = &mp->m[mp->n++];
+            m->base = base; m->size = size;       /* guest values */
+            len /= 2; if (len > 39) len = 39;
+            if (len && buf && ios_ts_read(wbase + buf, w, len * 2)) { for (k = 0; k < len; k++) m->name[k] = w[k] < 128 ? (char)w[k] : '?'; m->name[len] = 0; }
+            else strcpy(m->name, "?");
+        }
+        if (!ios_ts_read(cur, &next, 4) || !next) break;
+        cur = wbase + next;
+    }
+    ios_ts_nmaps32++;
+    wine_log_write("[wow-stack-cand] modmap32 peb32=0x%x base=0x%llx modules=%d first=%s@0x%llx", peb32g, (unsigned long long)wbase, mp->n,
+                   mp->n ? mp->m[0].name : "-", (unsigned long long)(mp->n ? mp->m[0].base : 0));
+    return mp;
+}
+
+static const char *ios_ts_mod32_for(struct ios_ts_map32 *mp, uint64_t va, uint64_t *rva)
+{
+    int i;
+    if (!mp) return NULL;
+    for (i = 0; i < mp->n; i++)
+        if (va >= mp->m[i].base && va < mp->m[i].base + mp->m[i].size) { *rva = va - mp->m[i].base; return mp->m[i].name; }
+    return NULL;
+}
+
+/* Appends " WOW ... ]" to out; returns the characters added (0 when the
+ * thread is not a 32-bit one or the feature is off). */
+static int ios_ts_wow_stack(uint64_t teb, char *out, size_t cap)
+{
+    static uint32_t stk[2048];               /* 8 KB; the sampler is one thread */
+    int32_t off = 0; uint32_t self32 = 0, sbase = 0, slimit = 0, peb32g = 0, esp = 0, eip = 0, ebp = 0, start;
+    uint64_t teb32, wbase, cpu = 0, rva; uint16_t mach = 0; struct ios_ts_map32 *mp;
+    const char *mn, *esp_note = ""; unsigned i, shown, words; int n = 0;
+    if (ios_ts_wow_off < 0) { const char *e = getenv("MADEIRA_WOW_STACK"); ios_ts_wow_off = e && e[0] == '0'; }
+    if (ios_ts_wow_off || !teb || cap < 200) return 0;
+    if (!ios_ts_read(teb + 0x180c, &off, 4) || off <= 0 || off > 0x4000000) return 0;
+    teb32 = teb + (uint32_t)off;
+    if (!ios_ts_read(teb32 + 0x18, &self32, 4) || !self32 || !ios_ts_read(teb32 + 0x04, &sbase, 4) ||
+        !ios_ts_read(teb32 + 0x08, &slimit, 4) || !ios_ts_read(teb32 + 0x30, &peb32g, 4)) return 0;
+    if (teb32 < self32) return 0;
+    wbase = teb32 - self32;
+    if (wbase & 0xffff) return 0;
+    if (ios_ts_read(teb + 0x1488, &cpu, 8) && cpu > 0x10000 && ios_ts_read(cpu + 2, &mach, 2) && mach == 0x14c) {
+        ios_ts_read(cpu + 4 + 0xc4, &esp, 4); ios_ts_read(cpu + 4 + 0xb8, &eip, 4); ios_ts_read(cpu + 4 + 0xb4, &ebp, 4);
+    }
+    mp = ios_ts_map32_for(wbase, peb32g);
+    n += snprintf(out + n, cap - n, " WOW eip=");
+    if ((mn = ios_ts_mod32_for(mp, eip, &rva))) n += snprintf(out + n, cap - n, "%s+0x%llx", mn, (unsigned long long)rva);
+    else n += snprintf(out + n, cap - n, "0x%x", eip);
+    if (esp >= slimit && esp < sbase && !(esp & 3)) start = esp;
+    else { start = slimit; esp_note = " esp=stale"; }
+    n += snprintf(out + n, cap - n, " esp=0x%x ebp=0x%x stk=[0x%x,0x%x)%s wstack-cand=[", esp, ebp, slimit, sbase, esp_note);
+    words = sbase > start ? (sbase - start) / 4 : 0;
+    if (words > 2048) words = 2048;
+    while (words && !ios_ts_read(wbase + start, stk, words * 4)) words /= 2;   /* a short tail can still be read */
+    for (i = 0, shown = 0; i < words && shown < 16 && n < (int)cap - 60; i++) {
+        mn = ios_ts_mod32_for(mp, stk[i], &rva);
+        if (!mn || rva < 0x1000) continue;
+        n += snprintf(out + n, cap - n, " %s+0x%llx", mn, (unsigned long long)rva); shown++;
+    }
+    n += snprintf(out + n, cap - n, " ]");
+    return n;
+}
+
 static void ios_thread_sampler_pass(int burst)
 {
     extern uint64_t ios_native_rip_from_hostpc( uint64_t, uint64_t, const char ** );
@@ -1035,6 +1145,7 @@ static void ios_thread_sampler_pass(int burst)
     thread_act_array_t tlist; mach_msg_type_number_t tcount; unsigned k, printed = 0;
     if (task_threads(mach_task_self(), &tlist, &tcount) != KERN_SUCCESS) return;
     ios_ts_nmaps = 0;                                   /* fresh maps every pass */
+    ios_ts_nmaps32 = 0;                                 /* bnet-wowstack: 32-bit maps too */
     for (k = 0; k < tcount && printed < 64; k++) {
         thread_basic_info_data_t bi; mach_msg_type_number_t bic = THREAD_BASIC_INFO_COUNT;
         arm_thread_state64_t st; mach_msg_type_number_t cnt = ARM_THREAD_STATE64_COUNT;
@@ -1062,7 +1173,7 @@ static void ios_thread_sampler_pass(int burst)
         thread_resume(tlist[k]);
         if (have_bb) rip = ios_native_rip_from_hostpc(bb, pc, &why);
         {
-            char line[1400], s1[120], s2[120]; int n; unsigned i, shown; uint64_t rva; const char *mn;
+            char line[2200], s1[120], s2[120]; int n; unsigned i, shown; uint64_t rva; const char *mn;
             struct ios_ts_map *mp = ios_ts_map_for_teb(x18);
             ios_ts_sym(pc, s1, sizeof(s1)); ios_ts_sym(lr, s2, sizeof(s2));
             n = snprintf(line, sizeof(line), "[thread-sample] ml876 b%d \"%s\" teb=0x%llx cpu=%d%% %s pc=%s lr=%s sp=0x%llx",
@@ -1070,6 +1181,13 @@ static void ios_thread_sampler_pass(int burst)
                          s1, s2, (unsigned long long)sp);
             if (rip) {
                 mn = ios_ts_mod_for(mp, rip, &rva);
+                if (!mn && rip < 0x100000000ULL) {      /* bnet-wowstack: 32-bit guest code */
+                    int32_t wo = 0; uint32_t self32 = 0, peb32g = 0; uint64_t t32;
+                    if (ios_ts_wow_off <= 0 && x18 && ios_ts_read(x18 + 0x180c, &wo, 4) && wo > 0 && wo <= 0x4000000 &&
+                        ios_ts_read((t32 = x18 + (uint32_t)wo) + 0x18, &self32, 4) && self32 && t32 >= self32 &&
+                        !((t32 - self32) & 0xffff) && ios_ts_read(t32 + 0x30, &peb32g, 4))
+                        mn = ios_ts_mod32_for(ios_ts_map32_for(t32 - self32, peb32g), rip, &rva);
+                }
                 n += snprintf(line + n, sizeof(line) - n, " GUEST rip=0x%llx", (unsigned long long)rip);
                 if (mn) n += snprintf(line + n, sizeof(line) - n, "(%s+0x%llx)", mn, (unsigned long long)rva);
                 n += snprintf(line + n, sizeof(line) - n, " callret=[");
@@ -1094,6 +1212,7 @@ static void ios_thread_sampler_pass(int burst)
                     n += snprintf(line + n, sizeof(line) - n, " %s+0x%llx", mn, (unsigned long long)rva); shown++;
                 }
                 n += snprintf(line + n, sizeof(line) - n, " ]");
+                n += ios_ts_wow_stack(x18, line + n, sizeof(line) - n);   /* bnet-wowstack */
             }
             wine_log_write("%s", line);
             printed++;
