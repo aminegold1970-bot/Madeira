@@ -2913,6 +2913,22 @@ struct ContentView: View {
                 _ = try? MadeiraConfig.applyGame(nil)   // no library game: no game's own lines
             }
 
+            // [exe-window-auto] A library launch (not Dock) measures the game's own fixed-base
+            // exe too, so the window is widened before the pool is placed. METAPHOR.exe (333 MB,
+            // base 0x140000000) got "failed to create main module c0000018" without this.
+            // Dock sets exeWindowAutoMB before this point; an explicit exe-window-mb still wins.
+            if let profile, StikJITHelper.exeWindowAutoMB == 0 {
+                let rel = profile.startsSteamGameDirectly
+                    ? profile.relativePath
+                    : (profile.relativePath.split(separator: "/").dropLast().joined(separator: "/"))
+                let exeFolder = LibraryModel.drive.appendingPathComponent(rel)
+                if let need = StikJITHelper.fixedBaseWindowMB(in: exeFolder) {
+                    StikJITHelper.exeWindowAutoMB = need.mb
+                    logStore.log("[exe-window-auto] \(need.exe) is a fixed-base image ending \(need.mb)MB above 0x140000000: "
+                        + "the executable window is widened to \(need.mb)MB for this session (exe-window-mb in the game's file overrides)")
+                }
+            }
+
             // Step 1: Allocate JIT pool (BRK suspends entire process)
             // 128 MB was enough for cube but Thumper exhausts it (more PE
             // copies + larger FEX block cache). Desktop mode holds the
