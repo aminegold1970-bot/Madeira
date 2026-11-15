@@ -418,8 +418,8 @@ func pe(_ url: URL, machine: UInt16) throws {
                 && logged("app=7000 registry values=1 written=2"),
                 "the start writes the script's Registry value in both views before the session, and logs it")
         require(MadeiraDockLaunch.arguments(DockInstallers.script) ==
-                "/desktop=madeira,1280x720 C:\\windows\\system32\\cmd.exe /c call C:\\madeira-dock-installers.cmd & C:\\windows\\system32\\dockhost.exe",
-                "installers first, then the host, in one session, no quoted tokens")
+                "/desktop=madeira,1280x720 C:\\windows\\system32\\cmd.exe /c call C:\\madeira-dock-installers.cmd & C:\\windows\\system32\\dockhost.exe <nul >nul 2>nul",
+                "installers first, then the host (NUL standard handles, installs-host-handles), in one session, no quoted tokens")
         require(DockInstallers.poll(drive: drive) == "Starting this game's one-time installs…", "progress before the batch starts")
         try write(drive.appendingPathComponent("madeira-dock-installers.result"), "begin 1 \r\nservices started\r\nstart 1 tool \r\n")
         require(DockInstallers.poll(drive: drive) == "Running one-time install 1 of 1: tool…" && logged("services=started") && logged("start 1/1 program=tool"), "progress while running")
