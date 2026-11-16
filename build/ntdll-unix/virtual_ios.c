@@ -37858,6 +37858,42 @@ NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T 
                      (unsigned)new_prot, status ? 0u : (unsigned)old, status, sec );
         }
     }
+
+    /* img-protect-probe (LOG ONLY): a program that hooks a DLL's code (overlays, mods,
+     * MinHook/Detours, anti-cheat, Steam emulators) calls NtProtectVirtualMemory to
+     * make the code writable, then writes it. A 32-bit Black Ops II log (Sentry
+     * 7849899093) wrote two ntdll syscall stubs right after such a call and the page
+     * was still READ|EXEC for Wine (vprot 0x25). This logs every protect of an image
+     * view that is not the main program, with the result and the vprot the call
+     * left, so a call that "succeeds" without making the page writable shows up.
+     * First 64 calls and every failure up to 64 more; env MADEIRA_IMG_PROTECT_PROBE=0
+     * turns it off. Nothing is changed. */
+    {
+        static int probe_on = -1, probe_n, probe_fail_n;
+        PEB *cur_peb = NtCurrentTeb() ? NtCurrentTeb()->Peb : NULL;
+
+        if (probe_on < 0)
+        {
+            const char *e = getenv( "MADEIRA_IMG_PROTECT_PROBE" );
+            probe_on = !(e && e[0] == '0');
+        }
+        if (probe_on && view && (view->protect & SEC_IMAGE) &&
+            !(cur_peb && cur_peb->ImageBaseAddress == view->base) &&
+            (status ? probe_fail_n < 64 : probe_n < 64))
+        {
+            BYTE after = get_page_vprot( base );
+            int wants_write = (new_prot & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
+            const char *verdict = status ? "FAILED"
+                                : (wants_write && !(after & (VPROT_WRITE | VPROT_WRITECOPY))) ? "SUCCESS-BUT-NOT-WRITABLE"
+                                : "ok";
+            if (status) probe_fail_n++; else probe_n++;
+            dprintf( 2, "[img-protect] #%d tid=%04x view %p+%#lx %p+%#lx (rva %#lx) new_prot=%#x old=%#x status=%#x vprot_after=%#x %s rev=img-protect-probe\n",
+                     probe_n + probe_fail_n, (unsigned)(ULONG_PTR)NtCurrentTeb()->ClientId.UniqueThread,
+                     view->base, (unsigned long)view->size, base, (unsigned long)size,
+                     (unsigned long)((char *)base - (char *)view->base),
+                     (unsigned)new_prot, status ? 0u : (unsigned)old, status, (unsigned)after, verdict );
+        }
+    }
 #endif
 
     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
