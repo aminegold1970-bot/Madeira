@@ -100,23 +100,27 @@ const WCHAR system_dir[] = {'\\','?','?','\\','C',':','\\','w','i','n','d','o','
 
 static CPTABLEINFO unix_cp = { CP_UTF8, 4, '?', 0xfffd, '?', '?' };
 
-/* NLS-EXTRA, opt-in: env.MADEIRA_NLS_EXTRA = 1 lets a code page table that is missing from nls/ be taken from
- * nls/extra/<name>.nls (Wine's own c_932, c_936, c_949, c_950, c_874, c_1250 ... c_1258, when the bundle carries them
- * there). Without the switch such a request fails as it always did (NtGetNlsSectionPtr returns
- * STATUS_OBJECT_NAME_NOT_FOUND, so GetCPInfo and MultiByteToWideChar fail for that code page). Many programs, the Steam
- * client among them, ask for these pages and cope without them, so the extra tables are offered only to a program whose
- * own config sets the switch; a program that dereferences the missing table is the case it is for. The variable is read
- * at every request, not cached. Log tag [nls-extra]. */
+/* NLS-EXTRA: a code page table that is missing from nls/ is taken from nls/extra/<name>.nls (Wine's own c_932, c_936,
+ * c_949, c_950, c_874, c_1250 ... c_1258, the OEM pages c_720 ... c_869, c_20866, c_10000). Default ON.
+ * env.MADEIRA_NLS_EXTRA = 0 turns it off (a request for a table missing from nls/ then fails as it always did:
+ * NtGetNlsSectionPtr returns STATUS_OBJECT_NAME_NOT_FOUND, so GetCPInfo and MultiByteToWideChar fail for that
+ * code page); 1 is the same as unset. The variable is read at every request, not cached. Log tag [nls-extra].
+ *
+ * dockhost-cjk-locale: this used to be opt-in. When the device language makes a code page without a table the
+ * system ANSI/OEM code page (936 on a Chinese iPad), ntdll's init asks for it, the missing table leaves
+ * AnsiCodePageData on its UTF-8 stub (ACP 65001, no table) and the 64-bit Dock helper dies ~1 s after spawn with
+ * 0xC0000417 (CRT invalid parameter). Windows always has these tables, so there is nothing to opt into. A table
+ * present in nls/ always wins; sort keys, case map and normalization never take this path. */
 static char *nls_extra_path( const char *dir, const char *name, char *path )
 {
     static unsigned int reports;
     const char *e = getenv( "MADEIRA_NLS_EXTRA" );
     char *extra;
 
-    if (!e || strcmp( e, "1" ) || !access( path, R_OK )) return path;
+    if ((e && !strcmp( e, "0" )) || !access( path, R_OK )) return path;
     if (asprintf( &extra, "%s/nls/extra/%s.nls", dir, name ) == -1) return path;
     if (access( extra, R_OK )) { free( extra ); return path; }
-    if (reports++ < 16) dprintf( 2, "[nls-extra] %s.nls comes from nls/extra (MADEIRA_NLS_EXTRA=1)\n", name );
+    if (reports++ < 16) dprintf( 2, "[nls-extra] %s.nls comes from nls/extra (MADEIRA_NLS_EXTRA=%s)\n", name, e ? e : "auto" );
     free( path );
     return extra;
 }

@@ -1224,12 +1224,13 @@ OVERLAY = {
                 "note": "Empty: Wine takes the user locale from the device's language. en_US.UTF-8 gives the game an English "
                         "system and user locale, for a game that fails right after loading a non-English OEM code page. "
                         "Read at session start."},
-    "env.MADEIRA_NLS_EXTRA": {"category": "Wine core (ntdll)", "title": "Extra code page tables", "kind": "bool", "default": "0",
-                "note": "Default off. 1: a code page table that is not loaded for every game (932, 936, 949, 950, 874, 1250, "
-                        "1251, 1253-1258) is read from the app's nls/extra folder when the game asks for it; without the line "
-                        "such a request fails (GetCPInfo and MultiByteToWideChar return an error), as before. For a game that "
-                        "converts its text in one of those pages. Logged as [nls-extra]; [nls-missing] names a table that was "
-                        "not found. Read at every request."},
+    "env.MADEIRA_NLS_EXTRA": {"category": "Wine core (ntdll)", "title": "Extra code page tables", "kind": "bool", "default": "1",
+                "note": "Default on. A code page table that is not in the app's nls folder (932, 936, 949, 950, 874, 1250, "
+                        "1251, 1253-1258, the OEM pages 720-869 and 20866) is read from the nls/extra folder when Wine asks for "
+                        "it, so programs started on a non-English device language (Chinese, Japanese, Korean, Russian and "
+                        "others) get their code page. 0: turn it off; such a request then fails as in older builds "
+                        "(GetCPInfo and MultiByteToWideChar return an error). Logged as [nls-extra]; [nls-missing] names a "
+                        "table that was not found. Read at every request."},
     "env.MADEIRA_JAPANESE": {"category": "Wine core (ntdll)", "title": "Japanese locale and fonts", "kind": "bool", "default": "0",
                 "note": "Default off. 1: the game runs with a Japanese system and user locale (LC_ALL = ja_JP.UTF-8, ANSI and OEM code page 932) and the extra code page tables (env.MADEIRA_NLS_EXTRA), and a Japanese font (Noto Sans JP) is installed in C:\\windows\\Fonts with MS Gothic, MS PGothic, MS UI Gothic, MS Mincho, Meiryo and Yu Gothic mapped onto it. For Japanese games and visual novels whose text shows as squares or gibberish, or that do not start. Game details › Compatibility › Japanese locale sets it for one game. Logged as [japanese]. Read at session start."},
     "env.MADEIRA_ALIAS_RELEASE": {"category": "Memory & JIT pool", "title": "Drop a released arena's code copies", "kind": "bool",
