@@ -1931,11 +1931,14 @@ extension GameRecommendations {
     /// instruction at 0x14000129B" while the library had AVX off ([bcd] ... avx=0, Sentry ER). The standard
     /// line with the game's AVX switch on (Game details). Not device-tested; App ID 2679460 not checked here.
     static let metaphorReFantazio = GameRecommendation(
-        id: "metaphor-refantazio", title: "Metaphor: ReFantazio", version: 1,
+        id: "metaphor-refantazio", title: "Metaphor: ReFantazio", version: 2,
         config: """
         # Madeira's recommended settings for Metaphor: ReFantazio.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        pool-split = 1
+        exe-window-mb = 336
         """,
         avx: true)
 
