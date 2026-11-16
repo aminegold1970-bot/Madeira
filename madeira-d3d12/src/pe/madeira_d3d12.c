@@ -1260,7 +1260,15 @@ DEFINE_GUID(IID_IMTLDXGIDevice, 0x6bfa1657, 0x9cb1, 0x471a, 0xa4, 0xfb, 0x7c, 0x
 /* ml1300: not in the toolchain's d3d12.h (it ends at List7); value from Microsoft's DirectX-Headers d3d12.idl */
 DEFINE_GUID(IID_ID3D12GraphicsCommandList8, 0xee936ef9, 0x599d, 0x4d28, 0x93, 0x8e, 0x23, 0xc4, 0xad, 0x05, 0xce, 0x51);
 
-#define MAD_ROOT_PARAM_MAX 32
+/* d3d12-root-params-64: was 32. D3D12 allows 64 root parameters (the 64-DWORD
+ * budget: a table costs 1 DWORD). Cyberpunk 2077 asks for 36 and was refused
+ * ("36 parameters exceeds the 32 this build handles"). Every array indexed by a
+ * root parameter is sized by this macro. What does NOT grow is the per-draw
+ * argument slot: root arguments must end before MAD_ARG_DRAWPARAMS_OFF (512),
+ * so mad_root_layout_fits() refuses a signature whose converter layout
+ * (8 bytes per table/descriptor, 4 per constant, + the static-sampler slot)
+ * would reach the draw parameters. */
+#define MAD_ROOT_PARAM_MAX 64
 #define MAD_ROOT_RANGE_MAX 32        /* ml1009: the OLD fixed cap; now only a log reference */
 #define MAD_ROOT_RANGE_SANE 8192     /* ml1009: refuse-a-corrupt-blob bound, not a capability limit */
 /* The parsed root signature, not the blob. The converter needs the layout at
@@ -1480,7 +1488,8 @@ static void mad_pl_del(struct mad_memheap *h, struct mad_resource *r);
 struct mad_device;
 static void mad_mheap_reclaim(struct mad_device *d, int all);   /* ml1148 */
 struct mad_rootsig;
-static UINT mad_root_layout(const struct mad_rootsig *rs, UINT offsets[32]);
+static UINT mad_root_layout(const struct mad_rootsig *rs, UINT offsets[MAD_ROOT_PARAM_MAX]);
+static int mad_root_layout_fits(const struct mad_rootsig *rs, const char *who);
 static int mad_tiled_on(void);   /* d3d12-tiled-resources (opt-in), see TILED RESOURCES */
 
 static HRESULT mad_creation_failure(struct mad_device *d, const char *what) {
@@ -15858,6 +15867,10 @@ static HRESULT device_CreateRootSignature_impl(ID3D12Device *This, UINT node,
     d3d12_log("[madeira-d3d12] root signature parsed from the application blob: "
               "version 1.%u, %u parameter(s), %u descriptor range(s), %u static sampler(s)\n",
               version == 2 ? 1u : 0u, r->nparams, r->nranges, r->nsamplers); }
+    if (!mad_root_layout_fits(r, "CreateRootSignature")) {   /* d3d12-root-params-64 */
+        rootsig_Release((ID3D12RootSignature *)r);
+        return E_NOTIMPL;
+    }
     HRESULT hr = rootsig_QI((ID3D12RootSignature *)r, riid, out);
     rootsig_Release((ID3D12RootSignature *)r);
     return hr;
@@ -16860,7 +16873,7 @@ static const char *mad_ir_status_name(uint32_t st) {
 
 /* Convert one stage and build its MTLFunction. The metallib buffer is sized by
  * asking first, so a shader larger than any fixed guess still works. */
-#define MAD_LOC_MAX 64
+#define MAD_LOC_MAX 72   /* d3d12-root-params-64: 64 root parameters + the static-sampler table entry */
 /* What a DXIL hull or domain shader converted for the converter's tessellation
  * emulation reports (madeira_ir_convert_args ret_hs_* / ret_ds_*). */
 struct mad_dtess_refl {
@@ -18649,6 +18662,27 @@ static UINT mad_root_layout(const struct mad_rootsig *rs, UINT offsets[MAD_ROOT_
         }
     }
     return off;
+}
+
+/* d3d12-root-params-64: 1 when the root arguments (plus the converter's implicit
+ * static-sampler table slot) end at or before MAD_ARG_DRAWPARAMS_OFF, so they
+ * can never overlap the draw parameters in the 1088-byte argument slot. With
+ * 32 parameters this always held; with 64 an all-tables signature that also has
+ * static samplers (64 x 8 + 8 = 520 bytes) would not, and is refused. */
+static int mad_root_layout_fits(const struct mad_rootsig *rs, const char *who) {
+    UINT offsets[MAD_ROOT_PARAM_MAX], end = mad_root_layout(rs, offsets);
+    if (rs->nsamplers) end = ((end + 7) & ~7u) + 8;
+    if (end <= MAD_ARG_DRAWPARAMS_OFF) {
+        if (rs->nparams > 32) {
+            static LONG said; if (InterlockedIncrement(&said) <= 8)
+                d3d12_log("[d3d12-root-params-64] %s: %u parameters, root arguments end at %u of %u bytes\n",
+                          who, rs->nparams, end, (unsigned)MAD_ARG_DRAWPARAMS_OFF);
+        }
+        return 1;
+    }
+    d3d12_log("[d3d12-root-params-64] %s: %u parameters need %u bytes of root arguments, more than the %u this build has; refused\n",
+              who, rs->nparams, end, (unsigned)MAD_ARG_DRAWPARAMS_OFF);
+    return 0;
 }
 
 /* ml882: reconcile the computed layout with the converter's reflection. A
