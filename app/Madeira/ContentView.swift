@@ -2918,11 +2918,22 @@ struct ContentView: View {
             // base 0x140000000) got "failed to create main module c0000018" without this.
             // Dock sets exeWindowAutoMB before this point; an explicit exe-window-mb still wins.
             if let profile, StikJITHelper.exeWindowAutoMB == 0 {
-                let rel = profile.startsSteamGameDirectly
-                    ? profile.relativePath
-                    : (profile.relativePath.split(separator: "/").dropLast().joined(separator: "/"))
+                // [exe-window-auto] folder fix: a Steam entry's relativePath is already the game's
+                // folder (".../steamapps/common/Denshattack"), so dropping its last part scanned
+                // every installed game and sized the window for another game's exe (Denshattack,
+                // 0.2.26: METAPHOR.exe -> 336MB window, pool 656MB, directml.dll out of memory).
+                // Drop the last part only when it is the .exe itself, and never scan a folder that
+                // holds several games (steamapps/common, steamapps, Steam, Program Files).
+                let parts = profile.relativePath.split(separator: "/").map(String.init)
+                let rel = (!profile.startsSteamGameDirectly && (parts.last?.lowercased().hasSuffix(".exe") ?? false))
+                    ? parts.dropLast().joined(separator: "/")
+                    : profile.relativePath
+                let top = (rel.split(separator: "/").last.map(String.init) ?? "").lowercased()
+                let sharedFolder = rel.isEmpty || ["common", "steamapps", "steam", "program files", "program files (x86)", "games"].contains(top)
                 let exeFolder = LibraryModel.drive.appendingPathComponent(rel)
-                if let need = StikJITHelper.fixedBaseWindowMB(in: exeFolder) {
+                if sharedFolder {
+                    logStore.log("[exe-window-auto] skipped: \(rel.isEmpty ? "the drive" : rel) holds more than one game")
+                } else if let need = StikJITHelper.fixedBaseWindowMB(in: exeFolder) {
                     StikJITHelper.exeWindowAutoMB = need.mb
                     logStore.log("[exe-window-auto] \(need.exe) is a fixed-base image ending \(need.mb)MB above 0x140000000: "
                         + "the executable window is widened to \(need.mb)MB for this session (exe-window-mb in the game's file overrides)")
