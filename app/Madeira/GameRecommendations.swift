@@ -1536,6 +1536,8 @@ extension GameRecommendations {
                    programs: [], steamPrograms: [], list: minecraftDungeons2),
         SteamTitle(appIDs: [2524850], folders: ["denshattack"],
                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
+        SteamTitle(appIDs: [242760], folders: ["the forest"],
+                   programs: ["theforest.exe"], steamPrograms: [], list: theForest),
         SteamTitle(appIDs: [292030], folders: ["the witcher 3"],
                    programs: ["witcher3.exe"], steamPrograms: [], list: witcher3),
         SteamTitle(appIDs: [1569580], folders: ["blue prince"],
@@ -1943,6 +1945,21 @@ extension GameRecommendations {
         exe-window-mb = 336
         """,
         avx: true)
+
+    /// The Forest (Steam 242760, Unity): its ~400 short-lived threads each load and unload avrt.dll, and
+    /// every load takes JIT pool space that comes back only when the game exits (~146 MB over a run), so the
+    /// pool runs out (a community fork's report; idea only). avrt.dll is optional for Unity (it only asks
+    /// for the "Games"/"Audio" thread class), so the list turns it off for this game: Wine then fails the
+    /// load and nothing is mapped. The other leak named there (OVRPlugin.dll tried six times) is not handled
+    /// here. Not device-tested.
+    static let theForest = GameRecommendation(
+        id: "the-forest", title: "The Forest", version: 1,
+        config: """
+        # Madeira's recommended settings for The Forest.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.WINEDLLOVERRIDES = avrt=
+        """)
 
     /// The Witcher 3: Wild Hunt (Steam 292030): the game uses AVX without checking CPUID, so with the
     /// library's AVX off it stops at its first AVX instruction with c000001d (illegal instruction) (a
