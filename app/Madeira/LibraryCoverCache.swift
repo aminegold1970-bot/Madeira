@@ -593,18 +593,20 @@ final class LibraryCoverCache {
     nonisolated private static let decodeStackSize = 8 * 1024 * 1024 // [cover-decode-big-stack]
 
     nonisolated private static func downsample(_ source: CGImageSource, pixelWidth: Int) -> UIImage? {
-        final class Result: @unchecked Sendable { var image: UIImage? }
-        let result = Result()
+        // The worker blocks on `done` until the thread finishes, so the source and the
+        // result are only touched by one thread at a time.
+        final class Box: @unchecked Sendable { let source: CGImageSource; var image: UIImage?; init(_ s: CGImageSource) { source = s } }
+        let box = Box(source)
         let done = DispatchSemaphore(value: 0)
         let thread = Thread {
-            result.image = downsampleOnThisThread(source, pixelWidth: pixelWidth)
+            box.image = downsampleOnThisThread(box.source, pixelWidth: pixelWidth)
             done.signal()
         }
         thread.stackSize = decodeStackSize
         thread.qualityOfService = .userInitiated
         thread.start()
         done.wait()
-        return result.image
+        return box.image
     }
 
     nonisolated private static func downsampleOnThisThread(_ source: CGImageSource, pixelWidth: Int) -> UIImage? {
