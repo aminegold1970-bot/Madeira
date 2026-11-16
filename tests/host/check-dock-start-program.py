@@ -60,6 +60,9 @@ check('let program = DockStartProgram.chosen(game.id)' in start, "the choice is 
 check('Picker("Steam starts"' in games and 'Text("Steam\'s choice").tag("")' in games and
       'DockStartProgram.setChosen(appID, next)' in games, 'Game details › Steam offers the choice and stores it')
 check('dockProgram = DockStartProgram.chosen(appID)' in games, 'the page shows the stored choice')
+dsp = (app / 'DockStartProgram.swift').read_text()
+check('static let recommended: [Int: String] = [252490: "RustClient.exe", 244210: "acs.exe"]' in dsp,
+      'Rust and Assetto Corsa have a recommended program (rust-start-client-exe, assetto-corsa-acs-exe)')
 check('guard entry.startsSteamGameDirectly else { return }' in games, "the program list is read for Madeira Dock too")
 check(sum('DockStartProgram.swift' in line for line in project.splitlines()) == 4,
       'DockStartProgram.swift is in the Xcode project (file, build file, group, sources)')
@@ -113,6 +116,14 @@ DockStartProgram.setChosen(22380, "FalloutNV.exe", defaults: defaults)
 DockStartProgram.setChosen(49520, "Binaries/Win32/Borderlands2.exe", defaults: defaults)
 DockStartProgram.setChosen(49520, nil, defaults: defaults)
 print("stored=\(DockStartProgram.chosen(22380, defaults: defaults) ?? "nil"),\(DockStartProgram.chosen(49520, defaults: defaults) ?? "nil")")
+// rust-start-client-exe / assetto-corsa-acs-exe: recommended programs until the player picks
+let r0 = DockStartProgram.chosen(252490, defaults: defaults) ?? "nil"
+let a0 = DockStartProgram.chosen(244210, defaults: defaults) ?? "nil"
+DockStartProgram.setChosen(252490, nil, defaults: defaults)            // the player picks Steam's own
+let r1 = DockStartProgram.chosen(252490, defaults: defaults) ?? "nil"
+DockStartProgram.setChosen(244210, "AssettoCorsa.exe", defaults: defaults)
+let a1 = DockStartProgram.chosen(244210, defaults: defaults) ?? "nil"
+print("recommended=\(r0),\(a0),\(r1),\(a1),\(DockStartProgram.chosen(22380 + 1, defaults: defaults) ?? "nil")")
 defaults.removePersistentDomain(forName: "madeira-dock-start-program-test")
 
 // Unity: 7 Days to Die's launcher 7dLauncher.exe, the game 7DaysToDie.exe + 7DaysToDie_Data.
@@ -191,6 +202,8 @@ with tempfile.TemporaryDirectory(prefix='madeira-dock-start-program-') as direct
         check((game / 'FalloutNV.exe').read_text() == 'game' and (temporary / 'Other Game/game.exe').read_text() == 'elsewhere',
               "the game's own program and other folders are never changed")
         check(out['stored'] == 'FalloutNV.exe,nil', 'the choice is stored per App ID; none clears it')
+        check(out.get('recommended') == 'RustClient.exe,acs.exe,nil,AssettoCorsa.exe,nil',
+              "Rust and Assetto Corsa start RustClient.exe / acs.exe until the player picks; Steam's own then sticks; other games unchanged")
         check(out['u-swap'] == 'unity link=7DaysToDie_Data through=unity',
               "a Unity program gets a relative '<launcher>_Data' link to its data folder")
         check(out['u-again'] == 'unity link=7DaysToDie_Data through=unity', 'the next start keeps the link')

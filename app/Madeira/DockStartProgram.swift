@@ -26,16 +26,30 @@ enum DockStartProgram {
     static let keptSuffix = ".madeira-launcher"
     private static let key = "MadeiraDockStartProgram"
 
+    /// Games whose Steam launch entry starts a program that cannot work here, and the
+    /// program to start instead until the player picks another (Game details › Steam).
+    /// Rust (252490): Rust.exe starts Easy Anti-Cheat, which does not run here; RustClient.exe
+    /// is the game (servers that do not require EAC). Assetto Corsa (244210): AssettoCorsa.exe
+    /// is a .NET launcher (no Wine Mono: exit -1); acs.exe is the game (32-bit). Ideas from a
+    /// community fork; not device-tested. A program missing from the folder fails in apply()
+    /// and leaves Steam's own in place, as for any choice.
+    static let recommended: [Int: String] = [252490: "RustClient.exe", 244210: "acs.exe"]
+    /// Stored for a recommended game when the player picks Steam's own program, so the
+    /// recommendation does not come back.
+    static let steamOwn = ""
+
     /// The program (relative to the install folder, "FalloutNV.exe") Steam's launch
-    /// entry is swapped for; nil: Steam's own.
+    /// entry is swapped for; nil: Steam's own. A game in `recommended` that the player
+    /// never chose for gets its recommended program.
     static func chosen(_ appID: Int, defaults: UserDefaults = .standard) -> String? {
         let all = defaults.dictionary(forKey: key) as? [String: String]
-        return all?[String(appID)]
+        guard let stored = all?[String(appID)] else { return recommended[appID] }
+        return stored == steamOwn ? nil : stored
     }
 
     static func setChosen(_ appID: Int, _ program: String?, defaults: UserDefaults = .standard) {
         var all = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
-        all[String(appID)] = program
+        all[String(appID)] = program ?? (recommended[appID] != nil ? steamOwn : nil)
         defaults.set(all, forKey: key)
     }
 
