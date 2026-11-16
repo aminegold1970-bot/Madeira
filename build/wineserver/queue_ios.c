@@ -4465,7 +4465,15 @@ static int ios_stuck_match( struct process *process, void *arg )
 void ios_dump_stuck_waits(void)
 {
     static int thresh_s = -1;
-    static unsigned reports;
+    static unsigned reports, max_reports;
+    /* bnet-stuck-once: report each wait ONCE (slot + start time). Before this a
+     * few Wine service threads that wait forever were re-reported on every
+     * call and used up the 400-report ceiling in the first minute, so the
+     * Battle.net threads that freeze later were never reported (bnettest12
+     * logs 47b57947 / e2cdc90a, 2026-11-15). MADEIRA_STUCK_WAIT_ONCE=0 restores
+     * the old repeat; MADEIRA_STUCK_WAIT_MAX sets the ceiling (default 400). */
+    static unsigned long long last_t0[IOS_WAITREG_SLOTS];
+    static int once = -1;
     struct timespec now;
     unsigned long long now_ns;
     int i;
@@ -4475,8 +4483,12 @@ void ios_dump_stuck_waits(void)
         const char *e = getenv("MADEIRA_STUCK_WAIT_SECS");
         thresh_s = e && *e ? atoi(e) : 5;
         if (thresh_s < 1) thresh_s = 1;
+        e = getenv("MADEIRA_STUCK_WAIT_ONCE");
+        once = !(e && e[0] == '0');
+        e = getenv("MADEIRA_STUCK_WAIT_MAX");
+        max_reports = e && atoi(e) > 0 ? (unsigned)atoi(e) : 400;
     }
-    if (reports > 400) return;              /* hard ceiling for the run */
+    if (reports > max_reports) return;      /* hard ceiling for the run */
 
     clock_gettime( CLOCK_MONOTONIC, &now );
     now_ns = (unsigned long long)now.tv_sec * 1000000000ull + now.tv_nsec;
@@ -4497,6 +4509,8 @@ void ios_dump_stuck_waits(void)
         __sync_synchronize();
         s1 = e->seq;
         if (s1 != s0) continue;             /* torn read: it moved, skip */
+        if (once && last_t0[i] == e->t0_ns) continue;   /* bnet-stuck-once: already reported */
+        last_t0[i] = e->t0_ns;
 
         reports++;
         fprintf( stderr, "[srv-stuck] tid=%04x teb=%p age=%llums op=%d flags=%08x "
