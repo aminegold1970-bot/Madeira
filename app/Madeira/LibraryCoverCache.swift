@@ -588,7 +588,26 @@ final class LibraryCoverCache {
         return downsample(source, pixelWidth: pixelWidth)
     }
 
+    /// ImageIO's decoders keep large buffers on the calling thread's stack (a crash report shows a fault 24 KB past the guard page of a 512 KB
+    /// OperationQueue worker, 22 frames deep). So the decode runs on its own thread with an 8 MB stack and the worker waits for it.
+    nonisolated private static let decodeStackSize = 8 * 1024 * 1024 // [cover-decode-big-stack]
+
     nonisolated private static func downsample(_ source: CGImageSource, pixelWidth: Int) -> UIImage? {
+        final class Result: @unchecked Sendable { var image: UIImage? }
+        let result = Result()
+        let done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            result.image = downsampleOnThisThread(source, pixelWidth: pixelWidth)
+            done.signal()
+        }
+        thread.stackSize = decodeStackSize
+        thread.qualityOfService = .userInitiated
+        thread.start()
+        done.wait()
+        return result.image
+    }
+
+    nonisolated private static func downsampleOnThisThread(_ source: CGImageSource, pixelWidth: Int) -> UIImage? {
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let w = properties[kCGImagePropertyPixelWidth] as? CGFloat, let h = properties[kCGImagePropertyPixelHeight] as? CGFloat,
               w > 0, h > 0 else { return nil }
