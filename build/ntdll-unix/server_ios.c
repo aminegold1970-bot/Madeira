@@ -4562,7 +4562,7 @@ unsigned int server_select( const union select_op *select_op, data_size_t size, 
  * table, fixed slots, no allocation, no locks. A slot is only ever written
  * by its owning thread; the reader tolerates torn reads by re-checking seq.
  */
-#define IOS_WAITREG_SLOTS 512
+#define IOS_WAITREG_SLOTS 4096   /* bnet-waitreg-claim: was 512 (must match queue_ios.c) */
 struct ios_wait_entry
 {
     volatile unsigned int  seq;        /* even = idle, odd = in a wait  */
@@ -4578,13 +4578,50 @@ struct ios_wait_entry
 };
 struct ios_wait_entry ios_wait_reg[IOS_WAITREG_SLOTS];
 
+/* bnet-waitreg-claim: ONE OWNER PER SLOT.
+ *
+ * The old slot was (teb >> 16) % 512. Every 32-bit pseudo-process lays its
+ * TEBs out at the same offsets inside its own 4 GB window (B + 0x300000 for
+ * the main thread, B + 0x2f0000 for the next...), so the same thread index in
+ * EVERY process landed in the SAME slot: Battle.net's CrBrowserMain, the
+ * renderer's CrRendererMain and both utility CrUtilityMain shared one entry.
+ * Each wait does seq++ on entry and on exit, so with two owners the even/odd
+ * "in a wait" bit is meaningless and the handles are whoever wrote last:
+ * bnettest13 log f13d88ec (logo freeze, 2026-11-15) never reported
+ * CrBrowserMain or any IO thread, and showed a renderer tile worker
+ * "waiting" on a Section and on unresolvable handles.
+ * Now a thread claims a free slot once (compare-and-swap on an owner table,
+ * linear probe of up to 64 slots from its hash) and keeps it in TLS; a new
+ * thread on a reused TEB takes over that TEB's slot. If 64 slots near its
+ * hash are all owned it falls back to the old shared slot. 4096 slots.
+ * MADEIRA_WAITREG_CLAIM=0 restores the old hashing. Log only: the table
+ * feeds [srv-stuck] and nothing else. */
+static void *volatile ios_wait_owner[IOS_WAITREG_SLOTS];
+static __thread struct ios_wait_entry *ios_wait_mine;
+static __thread void *ios_wait_mine_teb;
+static int ios_wait_claim = -1;
+
 static struct ios_wait_entry *ios_wait_slot(void)
 {
-    /* Stable per-thread slot: TEB pointer hashed. Collisions only cost
-     * fidelity of the report, never correctness — a colliding thread
-     * overwrites the entry and the stuck one is simply not reported. */
     uintptr_t t = (uintptr_t)NtCurrentTeb();
-    return &ios_wait_reg[(t >> 16) % IOS_WAITREG_SLOTS];
+    unsigned int h, i;
+    if (ios_wait_mine && ios_wait_mine_teb == (void *)t) return ios_wait_mine;
+    if (ios_wait_claim < 0) { const char *e = getenv( "MADEIRA_WAITREG_CLAIM" ); ios_wait_claim = !(e && e[0] == '0'); }
+    if (!ios_wait_claim) return &ios_wait_reg[(t >> 16) % IOS_WAITREG_SLOTS];
+    h = (unsigned int)((t >> 16) ^ ((t >> 32) * 0x9e37u));
+    for (i = 0; i < 64; i++)
+    {
+        unsigned int s = (h + i) % IOS_WAITREG_SLOTS;
+        void *o = ios_wait_owner[s];
+        if (o == (void *)t || (!o && __sync_bool_compare_and_swap( &ios_wait_owner[s], NULL, (void *)t )))
+        {
+            struct ios_wait_entry *e = &ios_wait_reg[s];
+            if (e->seq & 1) { e->seq++; __sync_synchronize(); }   /* a dead owner left it "in a wait" */
+            ios_wait_mine = e; ios_wait_mine_teb = (void *)t;
+            return e;
+        }
+    }
+    return &ios_wait_reg[h % IOS_WAITREG_SLOTS];   /* neighbourhood full: old shared behaviour */
 }
 
 static void ios_wait_enter( const union select_op *op, data_size_t size,

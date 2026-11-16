@@ -4435,7 +4435,7 @@ void ios_dump_msg_queues(void)
  * that lasts minutes cannot flood the log it is being diagnosed in.
  * ============================================================ */
 
-#define IOS_WAITREG_SLOTS 512
+#define IOS_WAITREG_SLOTS 4096   /* bnet-waitreg-claim: must match server_ios.c */
 struct ios_wait_entry
 {
     volatile unsigned int  seq;
