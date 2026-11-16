@@ -1536,6 +1536,8 @@ extension GameRecommendations {
                    programs: [], steamPrograms: [], list: minecraftDungeons2),
         SteamTitle(appIDs: [2524850], folders: ["denshattack"],
                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
+        SteamTitle(appIDs: [460920], folders: ["steep"],
+                   programs: ["steep.exe"], steamPrograms: [], list: steep),
         SteamTitle(appIDs: [242760], folders: ["the forest"],
                    programs: ["theforest.exe"], steamPrograms: [], list: theForest),
         SteamTitle(appIDs: [292030], folders: ["the witcher 3"],
@@ -1945,6 +1947,21 @@ extension GameRecommendations {
         exe-window-mb = 336
         """,
         avx: true)
+
+    /// Steep (Ubisoft; Epic and Steam 460920): the session ended about 1 s after start because the
+    /// program it starts is a stub that hands off to Ubisoft Connect and exits at once (a community fork's
+    /// report from the Epic library; idea only). env.MADEIRA_WAIT_CHILDREN = 1 is our existing rule for that
+    /// (WineProcessBridge.m: a stub's live child keeps the session). Whether Ubisoft Connect then signs in
+    /// and starts the game here is unknown. Program name steep.exe not checked against one of our logs.
+    /// Not device-tested.
+    static let steep = GameRecommendation(
+        id: "steep", title: "Steep", version: 1,
+        config: """
+        # Madeira's recommended settings for Steep.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_WAIT_CHILDREN = 1
+        """)
 
     /// The Forest (Steam 242760, Unity): its ~400 short-lived threads each load and unload avrt.dll, and
     /// every load takes JIT pool space that comes back only when the game exits (~146 MB over a run), so the
