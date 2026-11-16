@@ -659,6 +659,11 @@ final class LibraryModel {
     static var drive: URL { URL(fileURLWithPath: ProcessInfo.processInfo.environment["MADEIRA_TEST_DRIVE"]!, isDirectory: true) }
 }
 
+// cfg-lossy-ini-utf16: GameProfiles reads the game's config through MadeiraConfig.readText (lossy UTF-8)
+enum MadeiraConfig {
+    static func readText(_ url: URL) -> String? { (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } }
+}
+
 // (shared-configs) SharedConfigs.swift has its own check (check-shared-configs.py); here only what Apply asks.
 enum SharedConfigs {
     static var table: [String: GameRecommendation] = [:]

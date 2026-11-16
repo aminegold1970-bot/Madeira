@@ -119,6 +119,8 @@ enum MadeiraConfig {
     // DockGameSession.swift (compiled with the production installers for isMicrosoftKey)
     static func flag(_ name: String, fallback: Bool = true) -> Bool { getenv(name).map { String(cString: $0) != "0" } ?? fallback }
     static func parse(_ text: String) -> [String: String] { [:] }
+    // cfg-lossy-ini-utf16: the production readers go through readText (lossy UTF-8)
+    static func readText(_ url: URL) -> String? { (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } }
 }
 struct LogEntry { enum Level { case info, success, error, debug } }
 @MainActor final class LogStore {
