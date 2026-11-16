@@ -1536,6 +1536,8 @@ extension GameRecommendations {
                    programs: [], steamPrograms: [], list: minecraftDungeons2),
         SteamTitle(appIDs: [2524850], folders: ["denshattack"],
                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
+        SteamTitle(appIDs: [292030], folders: ["the witcher 3"],
+                   programs: ["witcher3.exe"], steamPrograms: [], list: witcher3),
         SteamTitle(appIDs: [1569580], folders: ["blue prince"],
                    programs: ["blue prince.exe"], steamPrograms: [], list: bluePrince),
         SteamTitle(appIDs: [2679460], folders: ["metaphor refantazio", "metaphor: refantazio"],
@@ -1939,6 +1941,20 @@ extension GameRecommendations {
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         pool-split = 1
         exe-window-mb = 336
+        """,
+        avx: true)
+
+    /// The Witcher 3: Wild Hunt (Steam 292030): the game uses AVX without checking CPUID, so with the
+    /// library's AVX off it stops at its first AVX instruction with c000001d (illegal instruction) (a
+    /// community fork's report; idea only). The standard line with the game's AVX switch on (Game details).
+    /// Program name witcher3.exe from the game's bin\x64 / bin\x64_dx12 layout, not from one of our logs.
+    /// Not device-tested.
+    static let witcher3 = GameRecommendation(
+        id: "witcher-3", title: "The Witcher 3", version: 1,
+        config: """
+        # Madeira's recommended settings for The Witcher 3.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
         """,
         avx: true)
 
