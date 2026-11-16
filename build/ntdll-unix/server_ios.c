@@ -1056,7 +1056,7 @@ static int ios_ts_sym(uint64_t a, char *out, size_t cap)
  * faulting), bounded buffers, capped loops, on the sampler thread after the
  * target thread was resumed. MADEIRA_WOW_STACK=0 turns it off. */
 struct ios_ts_map32 { uint64_t peb32; uint64_t wbase; int n; struct ios_ts_mod m[160]; };
-static struct ios_ts_map32 ios_ts_maps32[6];
+static struct ios_ts_map32 ios_ts_maps32[12];
 static int ios_ts_nmaps32;
 static int ios_ts_wow_off = -1;
 
@@ -1065,7 +1065,7 @@ static struct ios_ts_map32 *ios_ts_map32_for(uint64_t wbase, uint32_t peb32g)
     uint64_t peb32 = wbase + peb32g, head, cur; uint32_t ldr = 0, g = 0; int i, guard = 0; struct ios_ts_map32 *mp;
     if (!peb32g) return NULL;
     for (i = 0; i < ios_ts_nmaps32; i++) if (ios_ts_maps32[i].peb32 == peb32) return &ios_ts_maps32[i];
-    if (ios_ts_nmaps32 >= 6 || !ios_ts_read(peb32 + 0x0c, &ldr, 4) || !ldr) return NULL;
+    if (ios_ts_nmaps32 >= 12 || !ios_ts_read(peb32 + 0x0c, &ldr, 4) || !ldr) return NULL;
     mp = &ios_ts_maps32[ios_ts_nmaps32]; memset(mp, 0, sizeof(*mp)); mp->peb32 = peb32; mp->wbase = wbase;
     head = wbase + ldr + 0x0c;
     if (!ios_ts_read(head, &g, 4) || !g) return NULL;
@@ -1146,7 +1146,9 @@ static void ios_thread_sampler_pass(int burst)
     if (task_threads(mach_task_self(), &tlist, &tcount) != KERN_SUCCESS) return;
     ios_ts_nmaps = 0;                                   /* fresh maps every pass */
     ios_ts_nmaps32 = 0;                                 /* bnet-wowstack: 32-bit maps too */
-    for (k = 0; k < tcount && printed < 64; k++) {
+    static unsigned ts_max;                             /* bnet-wowstack-cap: 64 hid every Battle.net child process */
+    if (!ts_max) { const char *e = getenv("MADEIRA_TS_MAX_THREADS"); ts_max = e && atoi(e) > 0 ? (unsigned)atoi(e) : 256; }
+    for (k = 0; k < tcount && printed < ts_max; k++) {
         thread_basic_info_data_t bi; mach_msg_type_number_t bic = THREAD_BASIC_INFO_COUNT;
         arm_thread_state64_t st; mach_msg_type_number_t cnt = ARM_THREAD_STATE64_COUNT;
         char tname[40] = ""; pthread_t pt; int running, is_game;
