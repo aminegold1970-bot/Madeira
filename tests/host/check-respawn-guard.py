@@ -17,6 +17,7 @@ check('off switch MADEIRA_RESPAWN_GUARD = 0', 'getenv( "MADEIRA_RESPAWN_GUARD" )
 check('3 fast copies, 6 s, 60 s', '#define IOS_RESPAWN_FAST   3' in block and '#define IOS_RESPAWN_SHORT  6.0' in block and '#define IOS_RESPAWN_WINDOW 60.0' in block)
 check('the ended ring is read under ios_child_lock', 'pthread_mutex_lock( &ios_child_lock );' in block and 'ios_child_ended[at].ended_at - ios_child_ended[at].started >= IOS_RESPAWN_SHORT' in block)
 check('--type= helpers skipped', 'ios_respawn_has_type_arg( cmdline )' in block)
+check('C:\\windows\\ programs skipped', 'if (ios_respawn_is_system( path )) return 0;' in block)
 nt = src[src.index('NTSTATUS WINAPI NtCreateUserProcess('):]
 call = nt.index('if (ios_respawn_guard_stop( &params->ImagePathName, &params->CommandLine )) return STATUS_ACCESS_DENIED;')
 check('refused before anything is allocated or opened', nt.index('if (!process_attr) process_attr = &empty_attr;') < call < nt.index('alloc_object_attributes('))
@@ -89,6 +90,10 @@ int main(void)
     pp.ImagePathName = us("C:\\x\\dxsetup.exe", a); UNICODE_STRING inf = us("C:\\x\\infinst.exe", b);
     for (int i = 0; i < 7; i++) ended("C:\\x\\infinst.exe", 500 + i, 500.5 + i);
     fake_now = 508; printf("other %d\n", ios_respawn_guard_stop(&inf, &none));
+    /* a system program that starts itself (cmd.exe /c ...), however fast */
+    pp.ImagePathName = us("C:\\windows\\system32\\cmd.exe", a); UNICODE_STRING cmd = us("\\??\\C:/Windows/System32/cmd.exe", b);
+    for (int i = 0; i < 6; i++) ended("C:\\windows\\system32\\cmd.exe", 550 + i, 550.2 + i);
+    fake_now = 557; printf("system %d\n", ios_respawn_guard_stop(&cmd, &none));
     setenv("MADEIRA_RESPAWN_GUARD", "0", 1);
     pp.ImagePathName = us("C:\\Games\\FNV\\FalloutNVLauncher.exe", a);
     for (int i = 0; i < 4; i++) ended("C:\\Games\\FNV\\FalloutNVLauncher.exe", 600 + i, 600.5 + i);
@@ -108,5 +113,6 @@ with tempfile.TemporaryDirectory() as d:
         check('a --type= helper of the same image never counts', 'helper 0' in out)
         check('copies that lived 6 s or more never count', 'long 0' in out)
         check('a different program never counts', 'other 0' in out)
+        check('a C:\\windows\\ program never counts', 'system 0' in out)
         check('MADEIRA_RESPAWN_GUARD=0: nothing refused', 'off 0' in out)
 sys.exit(0 if ok else 1)

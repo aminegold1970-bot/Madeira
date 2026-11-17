@@ -762,6 +762,8 @@ int madeira_live_user_processes( char *buf, int len )
  *  - its image is the spawning process's own image (a self-respawn);
  *  - its command line has no "--type=" (Chromium/CEF helpers: Battle.net.exe starts 6 copies
  *    of itself with --type= in one session, bnettest16 log 41384ecd);
+ *  - its image is not under C:\windows\ (cmd.exe, start.exe, conhost.exe and the other
+ *    system programs Wine and launchers start again and again);
  *  - at least IOS_RESPAWN_FAST copies of that image already ENDED inside the last
  *    IOS_RESPAWN_WINDOW seconds, each after living less than IOS_RESPAWN_SHORT seconds
  *    (the ended ring, ios_child_slot_note_exit). Long-lived helpers never count.
@@ -779,6 +781,22 @@ static const char *ios_respawn_path_body( const char *p )
 {
     if ((p[0] == '\\') && (p[1] == '?' || p[1] == '\\') && p[2] == '?' && p[3] == '\\') return p + 4;
     return p;
+}
+
+/* A system program: the path starts with C:\windows\ (any case, / or \, prefixes ignored). */
+static int ios_respawn_is_system( const char *p )
+{
+    static const char want[] = "c:\\windows\\";
+    unsigned k;
+    p = ios_respawn_path_body( p );
+    for (k = 0; k < sizeof(want) - 1; k++)
+    {
+        char c = p[k];
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if (c == '/') c = '\\';
+        if (c != want[k]) return 0;
+    }
+    return 1;
 }
 
 /* Same Windows path, ASCII case folded, / = \, prefixes ignored. */
@@ -825,6 +843,7 @@ static int ios_respawn_guard_stop( const UNICODE_STRING *image, const UNICODE_ST
     ios_child_path_text( path, image );
     ios_child_path_text( own, &self->ImagePathName );
     if (!ios_respawn_same_path( path, own )) return 0;
+    if (ios_respawn_is_system( path )) return 0;
     if (ios_respawn_has_type_arg( cmdline )) return 0;
     now = ios_child_now();
     pthread_mutex_lock( &ios_child_lock );
