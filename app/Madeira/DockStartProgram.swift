@@ -171,3 +171,39 @@ enum DockStartProgram {
         !path.isEmpty && !path.hasPrefix("/") && !path.split(separator: "/").contains("..")
     }
 }
+
+/// respawn-guard: the Wine side refused the 4th copy a program started of itself inside
+/// 60 s (Fallout: New Vegas with FalloutNV.exe swapped in for FalloutNVLauncher.exe started
+/// itself 32 times until one copy ran out of memory). At the session's end the player is
+/// told, and for a Steam game with a Steam starts choice the choice is cleared, so the next
+/// Dock start puts the kept launcher back (DockStartProgram.apply with no program).
+/// env.MADEIRA_RESPAWN_GUARD = 0 turns the guard and this note off.
+enum RespawnGuard {
+    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_RESPAWN_GUARD", fallback: true) }
+
+    static func reset() { madeira_respawn_guard_reset() }
+
+    /// The stopped program's file name, nil when the guard did not act this session.
+    static func stoppedProgram() -> String? {
+        guard enabled else { return nil }
+        var buf = [CChar](repeating: 0, count: 512)
+        guard madeira_respawn_guard_image(&buf, Int32(buf.count)) > 0 else { return nil }
+        let path = String(cString: buf)
+        return path.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? path
+    }
+
+    /// The note for the player (nil: nothing to say); clears the game's Steam starts choice.
+    static func finish(_ entry: LibraryEntry?) -> String? {
+        guard let program = stoppedProgram(), let entry else { return nil }
+        var restored = false
+        if let appID = entry.steamAppID, DockStartProgram.chosen(appID) != nil {
+            DockStartProgram.setChosen(appID, nil)
+            restored = true
+        }
+        LogStore.shared.log("[respawn-guard] \(entry.title): \(program) kept starting itself; stopped" + (restored ? ", Steam starts set back to Steam's own program" : ""))
+        return restored
+            ? String(format: L("%@ kept restarting itself (%@), so Madeira stopped it. Madeira set Steam starts back to Steam's own program; the original launcher is put back the next time you start the game."), entry.title, program)
+            : String(format: L("%@ kept restarting itself (%@), so Madeira stopped it."), entry.title, program)
+    }
+}
+

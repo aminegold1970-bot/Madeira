@@ -754,6 +754,97 @@ int madeira_live_user_processes( char *buf, int len )
  *   T                                                                    the text was cut: the snapshot is incomplete
  * <helper> is 1 for a crash reporter or helper by the file-name rule above; where a program lives is judged by the
  * library from its path. Returns the number of process lines. Paths go nowhere else (no log line carries them). */
+/* respawn-guard (pending-prs/respawn-guard): a program that keeps starting a new copy of
+ * itself (Fallout: New Vegas with FalloutNV.exe in the launcher's place: 32 copies of
+ * FalloutNVLauncher.exe, each living 1-5 s, until a copy dies out of memory; GET-HELP-LOGS-137).
+ * A spawn whose image is the spawning process's own image is a self-respawn. The 4th one inside
+ * IOS_RESPAWN_WINDOW seconds is refused (STATUS_ACCESS_DENIED, as a failed CreateProcess) and
+ * logged once; every later one in the window is refused too. The app reads the image after the
+ * session (madeira_respawn_guard_image) to tell the player. A different program (a launcher
+ * starting its game, a helper) never counts. env.MADEIRA_RESPAWN_GUARD = 0: no counting. */
+#define IOS_RESPAWN_LIMIT  3
+#define IOS_RESPAWN_WINDOW 60.0
+static pthread_mutex_t ios_respawn_lock = PTHREAD_MUTEX_INITIALIZER;
+static char ios_respawn_image[IOS_CHILD_PATH], ios_respawn_tripped[IOS_CHILD_PATH];
+static double ios_respawn_at[IOS_RESPAWN_LIMIT];
+static int ios_respawn_count, ios_respawn_logged;
+
+/* Same Windows path, ASCII case folded, "\??\" prefixes ignored. */
+static int ios_respawn_same_image( const UNICODE_STRING *a, const UNICODE_STRING *b )
+{
+    const WCHAR *x = a->Buffer, *y = b->Buffer;
+    unsigned i, xl = a->Length / sizeof(WCHAR), yl = b->Length / sizeof(WCHAR);
+
+    if (!x || !y) return 0;
+    if (xl >= 4 && x[0] == '\\' && x[1] == '?' && x[2] == '?' && x[3] == '\\') { x += 4; xl -= 4; }
+    if (yl >= 4 && y[0] == '\\' && y[1] == '?' && y[2] == '?' && y[3] == '\\') { y += 4; yl -= 4; }
+    if (!xl || xl != yl) return 0;
+    for (i = 0; i < xl; i++)
+    {
+        WCHAR c = x[i], d = y[i];
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if (d >= 'A' && d <= 'Z') d += 32;
+        if (c == '/') c = '\\';
+        if (d == '/') d = '\\';
+        if (c != d) return 0;
+    }
+    return 1;
+}
+
+static int ios_respawn_guard_stop( const UNICODE_STRING *image )
+{
+    const char *e = getenv( "MADEIRA_RESPAWN_GUARD" );
+    const RTL_USER_PROCESS_PARAMETERS *self = NtCurrentTeb()->Peb ? NtCurrentTeb()->Peb->ProcessParameters : NULL;
+    char path[IOS_CHILD_PATH];
+    double now;
+    int i, n, stop = 0, log = 0;
+
+    if (e && e[0] == '0' && !e[1]) return 0;
+    if (!image || !self || !ios_respawn_same_image( &self->ImagePathName, image )) return 0;
+    ios_child_path_text( path, image );
+    now = ios_child_now();
+    pthread_mutex_lock( &ios_respawn_lock );
+    if (strcmp( path, ios_respawn_image ))
+    {
+        memcpy( ios_respawn_image, path, sizeof(path) );
+        ios_respawn_count = 0;
+    }
+    for (i = n = 0; i < ios_respawn_count; i++)
+        if (now - ios_respawn_at[i] <= IOS_RESPAWN_WINDOW) ios_respawn_at[n++] = ios_respawn_at[i];
+    ios_respawn_count = n;
+    if (ios_respawn_count >= IOS_RESPAWN_LIMIT)
+    {
+        stop = 1;
+        memcpy( ios_respawn_tripped, path, sizeof(path) );
+        if (!ios_respawn_logged) log = ios_respawn_logged = 1;
+    }
+    else ios_respawn_at[ios_respawn_count++] = now;
+    pthread_mutex_unlock( &ios_respawn_lock );
+    if (log) ERR( "[respawn-guard] image=%s spawns=%d stopped (it started itself %d times in %.0f s; MADEIRA_RESPAWN_GUARD=0 turns this off)\n",
+                  path, IOS_RESPAWN_LIMIT + 1, IOS_RESPAWN_LIMIT, IOS_RESPAWN_WINDOW );
+    return stop;
+}
+
+/* The image the guard stopped this session, "" when none. Read by the app at the session's end. */
+int madeira_respawn_guard_image( char *buf, int len )
+{
+    int n;
+    if (!buf || len <= 0) return 0;
+    pthread_mutex_lock( &ios_respawn_lock );
+    n = snprintf( buf, len, "%s", ios_respawn_tripped );
+    pthread_mutex_unlock( &ios_respawn_lock );
+    return n < 0 ? 0 : (n < len ? n : len - 1);
+}
+
+/* A new session starts with nothing counted (the app calls it as a game starts). */
+void madeira_respawn_guard_reset( void )
+{
+    pthread_mutex_lock( &ios_respawn_lock );
+    ios_respawn_image[0] = ios_respawn_tripped[0] = 0;
+    ios_respawn_count = ios_respawn_logged = 0;
+    pthread_mutex_unlock( &ios_respawn_lock );
+}
+
 int madeira_child_report( char *buf, int len )
 {
     double now = ios_child_now();
@@ -1857,6 +1948,7 @@ NTSTATUS WINAPI NtCreateUserProcess( HANDLE *process_handle_ptr, HANDLE *thread_
 #ifdef WINE_IOS
     ERR("NtCreateUserProcess: image=%s cmdline=%s\n",
         debugstr_us( &params->ImagePathName ), madeira_debugstr_cmdline_us( &params->CommandLine ));
+    if (ios_respawn_guard_stop( &params->ImagePathName )) return STATUS_ACCESS_DENIED;   /* respawn-guard */
 
     /* TEMP HACK (Steam S3 2026-07-10, task #29): refuse to spawn Steam's
      * minidump reporter. The reporter child hits the deep guest-exception-
