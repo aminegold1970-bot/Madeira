@@ -1535,6 +1535,14 @@ extension GameRecommendations {
                    programs: ["swgr-win64-shipping.exe"], steamPrograms: [], list: starWarsGalacticRacer),
         SteamTitle(appIDs: [], folders: ["minecraft dungeons ii"],
                    programs: [], steamPrograms: [], list: minecraftDungeons2),
+        SteamTitle(appIDs: [71340], folders: ["sonic generations"],
+                   programs: ["sonicgenerations.exe"], steamPrograms: [], list: sonicGenerations),
+        SteamTitle(appIDs: [1222140], folders: ["detroit become human"],
+                   programs: ["detroitbecomehuman.exe"], steamPrograms: [], list: detroitBecomeHuman),
+        SteamTitle(appIDs: [1145350], folders: ["hades ii"],
+                   programs: ["hades2.exe"], steamPrograms: ["f10.exe"], list: hadesII),
+        SteamTitle(appIDs: [110800], folders: ["l.a.noire", "l.a. noire"],
+                   programs: ["lanoire.exe", "playlan.exe"], steamPrograms: [], list: laNoire),
         SteamTitle(appIDs: [2524850], folders: ["denshattack"],
                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
         SteamTitle(appIDs: [8190], folders: ["just cause 2"],
@@ -1889,6 +1897,92 @@ extension GameRecommendations {
         env.MADEIRA_WAIT_CHILDREN = 1
         env.MADEIRA_JIT_DUMP = 0
         """)
+
+    /// Sonic Generations (Steam App ID 71340). Its start-up Configuration tool and the game itself look for a
+    /// controller only once, when they start (Discord report by SeeTheBridges, iPhone 17 Pro, 0.2.23, 2026-11-15/16:
+    /// the tool's Input Type list held only "Keyboard"; the log's dinput enumeration found "slot0=empty" about 13 s
+    /// before touch slot 0 connected, and the touch controller connects only once the landscape overlay shows).
+    /// Player 1 is published from the first frame (MADEIRA_PAD_EARLY_SLOT, as Dark Souls: Remastered).
+    /// NOT device-tested; checked in the player's logs only.
+    static let sonicGenerations = GameRecommendation(
+        id: "sonic-generations", title: "Sonic Generations", version: 1,
+        config: """
+        # Madeira's recommended settings for Sonic Generations.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_PAD_EARLY_SLOT = 1
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        """)
+
+
+    /// Detroit: Become Human (Steam 1222140) renders only through Vulkan, and Madeira keeps Vulkan off unless the game's
+    /// config asks for it: tsun's log (Test 18) shows "[winios-vk] Vulkan is off for this session", then the game's own
+    /// "Unable to find a suitable graphics card with Vulkan 1.1 support" and exit 0xFFFFFFFF (Sentry 7850385210 be90c32c,
+    /// bbdc4a0a; 7850383115 16a025e4). Off switch: put `vulkan = off` in the game's config. Not device-tested.
+    static let detroitBecomeHuman = GameRecommendation(
+        id: "detroit-become-human", title: "Detroit: Become Human", version: 1,
+        config: """
+        # Madeira's recommended settings for Detroit: Become Human.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        vulkan = moltenvk
+        """,
+        avx: false, nvidia: false, wineVCRT: false, display: "fit")
+
+
+    /// Hades II (Steam 1145350; Release/Hades2.exe is 64-bit, Release/F10.exe is a 32-bit .NET program Steam starts).
+    /// Sentry Nov 16 (0.2.26, iPhone19,4, iOS 27.2, thermal serious): "[wow-window] refused: map too small (5582 MB free VA; a
+    /// window needs 4096 MB plus MADEIRA_WOW_MIN_FREE_GB=8 left over)", then F10.exe "BOOT FAILED at stage
+    /// 'guest-window-reserve'" (0xc0000017). 5582 MB is 1486 MB above the window, so a 1 GB margin passes the rule (the
+    /// MIN_FREE_GB = 2 other lists use would still refuse). Whether F10.exe then runs is not known. Not device-tested.
+    static let hadesII = GameRecommendation(
+        id: "hades-ii", title: "Hades II", version: 1,
+        config: """
+        # Madeira's recommended settings for Hades II.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_WOW_MIN_FREE_GB = 1
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        avx: false, nvidia: false, wineVCRT: false, display: "fit")
+
+    /// L.A. Noire (Steam 110800, 32-bit LANoire.exe started by PlayLAN.exe, Rockstar Games Launcher + Social Club).
+    /// Sentry Nov 16 (0.2.26, iPhone17,1): the launcher's x64 SocialClubHelper.exe fails to load libcef.dll (252 MB image,
+    /// "[jit-pool] EXHAUSTED", then 0xC0000135) and starts again about every 5 s. With the auto-added pool-split + NOCOPY lines the
+    /// next run loads libcef but Chromium's 32 GB PartitionAlloc pool is refused ("[brp-contain]", 5 large reservations
+    /// failed, SC_INIT_ERR_WEBSITE_FAILED_LOAD). So the Rockstar lines GTA IV's tested list uses (Social Club layout 2,
+    /// pool placement, helper block, Dock service manager), without its swap lines. Not device-tested.
+    static let laNoire = GameRecommendation(
+        id: "la-noire", title: "L.A. Noire", version: 1,
+        config: """
+        # Madeira's recommended settings for L.A. Noire.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        pool-low = 1
+        pool-page-fit = 1
+        pool-split = 1
+        env.MADEIRA_DOCK_GAME_SCM = 1
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_EXECREQ_LEAVE = 1
+        env.MADEIRA_LOCK_ORPHAN = stamped
+        env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
+        env.MADEIRA_POOL_LOW_IMAGES = 1
+        env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+        env.MADEIRA_SC_PA_POOLS = 2
+        env.MADEIRA_SPAWN_BLOCK = RockstarErrorHandler;.be\\vc_redist
+        env.MADEIRA_WOW_MIN_FREE_GB = 2
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        avx: false, nvidia: false, wineVCRT: false, display: "fit")
+
 
     /// Denshattack! (Steam App ID 2524850). Ported on 2026-10-26 from the tested list for it in thebcd69's BCD (its version
     /// 1); not device-tested here.
