@@ -28,9 +28,11 @@ import os
 enum LogTrail {
     static let enabled = MadeiraConfig.flag("MADEIRA_LOG_TRAIL")
 
-    enum Kind: String { case pad, focus, screen, tap, app, step }
+    enum Kind: String { case pad, focus, screen, tap, app, step, tapDiag = "tap-diag" }
+    /// A tap that hit a bare hosting view: what is under the finger (env.MADEIRA_TAP_DIAG = 0 turns it off).
+    static let tapDiag = MadeiraConfig.flag("MADEIRA_TAP_DIAG")
     /// Lines per kind per app run. A run of a few games stays at a few hundred lines.
-    private static let caps: [Kind: Int] = [.pad: 250, .focus: 120, .screen: 150, .tap: 120, .app: 60, .step: 160]
+    private static let caps: [Kind: Int] = [.pad: 250, .focus: 120, .screen: 150, .tap: 120, .app: 60, .step: 160, .tapDiag: 40]
     private static let lock = NSLock()
     private static var used: [Kind: Int] = [:]
     private static var capped = Set<Kind>()
@@ -262,6 +264,35 @@ enum LogTrail {
         text += " on \(screen)"
         if !lastOnTop.isEmpty { text += ", over \(lastOnTop)" }
         write(.tap, text)
+        // A tap that landed on a bare hosting view: say what the window looks like and which views
+        // sit under the finger (frames in window points), so a dead edge can be told apart from a
+        // control drawn where UIKit does not hit-test it. SwiftUI controls are not UIViews: the list
+        // shows UIKit and platform containers.
+        if tapDiag, let hit, shortType(hit).hasSuffix("HostingView") {
+            let traits = window.traitCollection
+            var under: [String] = []
+            var visited = 0
+            func walk(_ view: UIView, depth: Int) {
+                guard depth < 14, visited < 600, !view.isHidden, view.alpha > 0.01 else { return }
+                visited += 1
+                if view !== window {
+                    let frame = view.convert(view.bounds, to: window)
+                    if frame.contains(point), view.isUserInteractionEnabled,
+                       frame.width < size.width - 1 || frame.height < size.height - 1 {
+                        under.append("\(shortType(view)) \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))")
+                    }
+                }
+                for sub in view.subviews { walk(sub, depth: depth + 1) }
+            }
+            walk(window, depth: 0)
+            let shown = under.suffix(8).joined(separator: " | ")
+            let more = under.count > 8 ? " (+\(under.count - 8) outer)" : ""
+            let insets = window.safeAreaInsets
+            let root = window.rootViewController.map { shortType($0) } ?? "-"
+            let sizes = "h-size=\(traits.horizontalSizeClass.rawValue) v-size=\(traits.verticalSizeClass.rawValue) idiom=\(traits.userInterfaceIdiom.rawValue)"
+            let edges = "dir=\(window.effectiveUserInterfaceLayoutDirection.rawValue) insets=\(Int(insets.top)),\(Int(insets.left)),\(Int(insets.bottom)),\(Int(insets.right))"
+            write(.tapDiag, "[tap-diag] window \(Int(size.width))x\(Int(size.height)) \(sizes) \(edges) rootVC=\(root) under: \(shown.isEmpty ? "-" : shown)\(more)")
+        }
     }
 
     // MARK: Controller
