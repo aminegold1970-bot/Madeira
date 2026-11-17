@@ -98,14 +98,6 @@ PATCHED_FILES=(
     # forensics were reading three-week-old mystery code. The submodule
     # copy adds the [srv-conn]/[tcp-state]/[tcp-enum] probes.
     "sock:$WINE_SRC/server/sock.c:sock.o"
-    # [stored-acl] (Battle.net launcher freeze): Wine Staging server-Stored_ACLs
-    # (bug 33576) keeps file/dir security descriptors in xattr user.wine.sd, so
-    # Battle.net Agent's one-time ACL fix on its install folder survives restarts.
-    # OFF unless env.MADEIRA_STORED_ACLS = 1 (Battle.net's own list sets it).
-    # file.c + change.c carry the port; object.c (already listed) gets the
-    # set_sd_from_token_internal helper. Both lists, as for every entry here.
-    "file:$WINE_SRC/server/file.c:file.o"
-    "change:$WINE_SRC/server/change.c:change.o"
     # ml2101: the opt-in HID controller (MADEIRA_PAD_MODE = hid) and Wine's
     # hidparse.sys parser it builds its preparsed data with. New objects, not
     # replacements: both lists, as for every entry here.
@@ -202,8 +194,6 @@ REPLACEMENTS=(
     "winstation.o:winstation.o"
     "thread.o:thread.o"
     "sock.o:sock.o"
-    "file.o:file.o"               # [stored-acl]
-    "change.o:change.o"           # [stored-acl]
     "object.o:object.o"
     "async.o:async.o"
     # ml805: BOTH lists matter. PATCHED_FILES only compiles; REPLACEMENTS is what
