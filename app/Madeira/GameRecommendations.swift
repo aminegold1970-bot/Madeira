@@ -1731,6 +1731,8 @@ extension GameRecommendations {
                    programs: ["elliot-win64-shipping.exe"], steamPrograms: [], list: theAdventuresOfElliot),
         SteamTitle(appIDs: [], folders: [],
                    programs: ["innerspace.exe"], steamPrograms: [], list: innerSpace),
+        SteamTitle(appIDs: [], folders: [],
+                   programs: ["emuera.exe"], steamPrograms: [], list: dotnetLargeHeap),
     ]
 
     /// Microsoft Flight Simulator 2024 (Steam App ID 2537590). Ported on 2026-10-26 from thebcd69's (BCD) tested list
@@ -2939,6 +2941,24 @@ extension GameRecommendations {
         id: "goals", title: "GOALS", version: 1,
         config: """
         # Madeira's recommended settings for GOALS.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.DOTNET_GCRegionRange = 400000000
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """)
+
+    /// A .NET 7+ program that is not on Steam (matched by program name, like InnerSpace). Sentry Nov 17 (Nightly 0.2.29,
+    /// iPhone19,4): CoreCLR asks for its default 256 GB GC region ("[jumbo#1] ... size=0x3fdd258000 (261586 MB) ... st=0xc0000017"),
+    /// then "GC heap initialization failed with error 0x8007000E"; 6 of 8 runs. Same line as GOALS and Slay the Spire 2. Not device-tested here.
+    /// Off switch: delete the DOTNET_GCRegionRange line.
+    static let dotnetLargeHeap = GameRecommendation(
+        id: "dotnet-large-heap", title: ".NET program", version: 1,
+        config: """
+        # Madeira's recommended settings for this .NET program.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.DOTNET_GCRegionRange = 400000000
         env.MADEIRA_EC_HOOK_TRACE = 0
