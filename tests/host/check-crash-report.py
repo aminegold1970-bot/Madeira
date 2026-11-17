@@ -12,7 +12,7 @@ def ok(c, m):
     print(("PASS " if c else "FAIL ") + m); fails += (not c)
 m = re.search(r"/\* crash-report-pure-begin \*/(.*?)/\* crash-report-pure-end \*/", src, re.S)
 ok(bool(m), "pure helper region present")
-ok('L"MADEIRA_CRASH_REPORT"' in src and "on[0] == '0') return;" in src, "switch env.MADEIRA_CRASH_REPORT = 0 read")
+ok('L"MADEIRA_CRASH_REPORT"' in src and "on[0] == '0') crash_report_off = TRUE;" in src and 'if (crash_report_off) return;' in src, "switch env.MADEIRA_CRASH_REPORT = 0 read once at start")
 i = src.index("static BOOL start_debugger( EXCEPTION_POINTERS *epointers, HANDLE event )")
 ok("crash_report( epointers );" in src[i:i + 1500], "crash_report is called at the top of start_debugger")
 ok("InterlockedCompareExchange( &crash_report_done, 1, 0 )" in src, "printed once")
