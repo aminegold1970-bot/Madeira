@@ -1652,6 +1652,8 @@ extension GameRecommendations {
                    programs: ["sekiro.exe"], steamPrograms: [], list: sekiroShadowsDieTwice),
         SteamTitle(appIDs: [413150], folders: ["stardew valley"],
                    programs: ["stardew valley.exe"], steamPrograms: [], list: stardewValley),
+        SteamTitle(appIDs: [2753000], folders: ["goals"],
+                   programs: ["goals.exe"], steamPrograms: [], list: goals),
         SteamTitle(appIDs: [2868840], folders: ["slay the spire 2"],
                    programs: ["slaythespire2.exe"], steamPrograms: [], list: slayTheSpire2),
         SteamTitle(appIDs: [2400160], folders: ["glyphica"],
@@ -2830,6 +2832,24 @@ extension GameRecommendations {
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         env.DOTNET_GCRegionRange = 400000000
         env.DOTNET_EnableWriteXorExecute = 0
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """)
+
+    /// GOALS (Steam App ID 2753000, GOALS.exe, a .NET game). Sentry GET-HELP-LOGS-14T (Nightly 0.2.29, iPhone14,8): CoreCLR asks for
+    /// its default 256 GB GC region ("[jumbo#1] ... size=0x3fe3754000 (261687 MB) ... st=0xc0000017"), then "GC heap
+    /// initialization failed with error 0x8007000E". The same line got Slay the Spire 2 past this. Not device-tested on GOALS.
+    /// Off switch: delete the DOTNET_GCRegionRange line (or Reset to Recommended after removing this list).
+    static let goals = GameRecommendation(
+        id: "goals", title: "GOALS", version: 1,
+        config: """
+        # Madeira's recommended settings for GOALS.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.DOTNET_GCRegionRange = 400000000
         env.MADEIRA_EC_HOOK_TRACE = 0
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
