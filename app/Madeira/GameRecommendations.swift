@@ -2869,13 +2869,15 @@ extension GameRecommendations {
     /// GOALS (Steam App ID 2753000, GOALS.exe, a .NET game). Sentry GET-HELP-LOGS-14T (Nightly 0.2.29, iPhone14,8): CoreCLR asks for
     /// its default 256 GB GC region ("[jumbo#1] ... size=0x3fe3754000 (261687 MB) ... st=0xc0000017"), then "GC heap
     /// initialization failed with error 0x8007000E". The same line got Slay the Spire 2 past this. Not device-tested on GOALS.
-    /// Off switch: delete the DOTNET_GCRegionRange line (or Reset to Recommended after removing this list).
+    /// v2: env.DOTNET_EnableWriteXorExecute = 0 too (a tester log on Mods Test 1: "CLR: Assert failure ... m_pRegionToGenTableImmediate", 0xC0000602 four seconds in; the run with the line worked; same line as Slay the Spire 2).
+    /// Off switch: delete the DOTNET_GCRegionRange and DOTNET_EnableWriteXorExecute lines (or Reset to Recommended after removing this list).
     static let goals = GameRecommendation(
-        id: "goals", title: "GOALS", version: 1,
+        id: "goals", title: "GOALS", version: 2,
         config: """
         # Madeira's recommended settings for GOALS.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.DOTNET_GCRegionRange = 400000000
+        env.DOTNET_EnableWriteXorExecute = 0
         env.MADEIRA_EC_HOOK_TRACE = 0
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
@@ -2887,13 +2889,15 @@ extension GameRecommendations {
     /// A .NET 7+ program that is not on Steam (matched by program name, like InnerSpace). Sentry Nov 17 (Nightly 0.2.29,
     /// iPhone19,4): CoreCLR asks for its default 256 GB GC region ("[jumbo#1] ... size=0x3fdd258000 (261586 MB) ... st=0xc0000017"),
     /// then "GC heap initialization failed with error 0x8007000E"; 6 of 8 runs. Same line as GOALS and Slay the Spire 2. Not device-tested here.
-    /// Off switch: delete the DOTNET_GCRegionRange line.
+    /// v2: env.DOTNET_EnableWriteXorExecute = 0 too (the same CLR assert 0xC0000602 as in the GOALS note).
+    /// Off switch: delete the DOTNET_GCRegionRange and DOTNET_EnableWriteXorExecute lines.
     static let dotnetLargeHeap = GameRecommendation(
-        id: "dotnet-large-heap", title: ".NET program", version: 1,
+        id: "dotnet-large-heap", title: ".NET program", version: 2,
         config: """
         # Madeira's recommended settings for this .NET program.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.DOTNET_GCRegionRange = 400000000
+        env.DOTNET_EnableWriteXorExecute = 0
         env.MADEIRA_EC_HOOK_TRACE = 0
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
