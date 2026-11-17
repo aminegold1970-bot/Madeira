@@ -35,6 +35,9 @@ int main(int argc, char **argv) {
     madeira_bepinex_auto(argv[1], argv[2]);
     const char *w = getenv("WINEDLLOVERRIDES");
     printf("RESULT=%s\n", w ? w : "(unset)");
+    madeira_bepinex_restore();   /* the session's end */
+    w = getenv("WINEDLLOVERRIDES");
+    printf("AFTER=%s\n", w ? w : "(unset)");
     return 0;
 }
 '''
@@ -59,14 +62,17 @@ def run(prefix, exe=r"C:\Games\Foo\Foo.exe", env=None):
     e = {k: v for k, v in os.environ.items() if not k.startswith(("WINEDLLOVERRIDES", "MADEIRA_"))}
     e.update(env or {})
     o = subprocess.run([str(tmp / "h"), prefix, exe], capture_output=True, text=True, env=e)
+    run.after = re.search(r"AFTER=(.*)", o.stdout).group(1)
     return re.search(r"RESULT=(.*)", o.stdout).group(1), o.stderr
 
 p = game("a", ["Foo.exe", "winhttp.dll", "doorstop_config.ini"], ["BepInEx"])
 res, err = run(p)
 req(res == "winhttp=n,b", "winhttp.dll + BepInEx folder + doorstop_config.ini: winhttp=n,b")
+req(run.after == "(unset)", "session end: was unset before, unset again")
 req("[bepinex-auto]" in err and "winhttp" in err, "logged")
 res, _ = run(p, env={"WINEDLLOVERRIDES": "video64="})
 req(res == "video64=;winhttp=n,b", "joins the game's own list")
+req(run.after == "video64=", "session end: WINEDLLOVERRIDES is back to what it was (no leak to the next game)")
 res, _ = run(p, env={"WINEDLLOVERRIDES": "winhttp=n,b;video64="})
 req(res == "winhttp=n,b;video64=", "Mods page's own winhttp entry is not doubled")
 res, _ = run(p, env={"WINEDLLOVERRIDES": "winhttp=d"})
@@ -107,6 +113,13 @@ req(res == "version=n,b", "doorstop with a version.dll proxy: version=n,b")
 p = game("h", ["Foo.exe", "winmm.dll", "dinput8.dll", "d3d9.dll", "dxgi.dll"], ["BepInEx"])
 res, _ = run(p)
 req(res == "winmm=n,b;dinput8=n,b", "winmm and dinput8 proxies; d3d9/dxgi are never touched")
+
+p = game("hh", ["Foo.exe", "winhttp.dll", "dinput8.dll", "winmm.dll", "version.dll"], ["BepInEx"])
+res, _ = run(p)
+req(res == "winhttp=n,b", "winhttp.dll present: only winhttp (an ASI loader's dinput8 / another mod's winmm, version stay builtin)")
+for own in ("video64= ; winhttp=d", "winhttp.dll=d", "video64=;WINHTTP.DLL=n,b"):
+    res, _ = run(p, env={"WINEDLLOVERRIDES": own})
+    req(res == own, "the player's own entry %r is recognised (spaces, .dll, case)" % own)
 
 p = game("i", ["Foo.exe", "winhttp.dll"], ["BepInEx"])
 res, _ = run(p, exe=r"D:\Games\Foo\Foo.exe")

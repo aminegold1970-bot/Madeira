@@ -945,9 +945,13 @@ static int madeira_bi_names(const char *list, const char *dll)
         const char *eq = memchr(p, '=', len);
         size_t nl = eq ? (size_t)(eq - p) : len, i = 0;
         while (i <= nl) {
-            size_t j = i;
+            size_t j = i, a = i, z;
             while (j < nl && p[j] != ',') j++;
-            if (j - i == n && !strncasecmp(p + i, dll, n)) return 1;
+            z = j;
+            while (a < z && p[a] == ' ') a++;           /* "video64= ; winhttp=d" */
+            while (z > a && p[z - 1] == ' ') z--;
+            if (z - a == n + 4 && !strncasecmp(p + a + n, ".dll", 4)) z -= 4;   /* "winhttp.dll=d" */
+            if (z - a == n && !strncasecmp(p + a, dll, n)) return 1;
             i = j + 1;
         }
         p = end ? end + 1 : NULL;
@@ -979,7 +983,7 @@ static int madeira_bepinex_scan(const char *dir, const char *current, char *out,
     closedir(d);
     if (!(bep || ds) || melon) return 0;
     for (int i = 0; i < 4; i++) {
-        if (!has[i]) continue;
+        if (!has[i] || (i > 0 && has[0])) continue;   /* winhttp.dll present: the other names are some other mod's, left as they are */
         size_t fl = strlen(found);
         if (fl + strlen(proxies[i]) + 2 < foundsz) snprintf(found + fl, foundsz - fl, "%s%s", fl ? " " : "", proxies[i]);
         if (madeira_bi_names(out, proxies[i])) continue;
@@ -991,6 +995,20 @@ static int madeira_bepinex_scan(const char *dir, const char *current, char *out,
     return added;
 }
 /* bepinex-auto end */
+
+/* The value WINEDLLOVERRIDES had before this launch's addition, put back at the session's end
+ * so a later game in the same app run does not inherit winhttp=n,b. */
+static int g_bepinex_added = 0;
+static char *g_bepinex_saved = NULL;
+
+static void madeira_bepinex_restore(void)
+{
+    if (!g_bepinex_added) return;
+    if (g_bepinex_saved) setenv("WINEDLLOVERRIDES", g_bepinex_saved, 1); else unsetenv("WINEDLLOVERRIDES");
+    free(g_bepinex_saved);
+    g_bepinex_saved = NULL;
+    g_bepinex_added = 0;
+}
 
 static void madeira_bepinex_auto(const char *prefix, const char *exe)
 {
@@ -1013,7 +1031,12 @@ static void madeira_bepinex_auto(const char *prefix, const char *exe)
         dprintf(STDERR_FILENO, "[WineProc] [bepinex-auto] BepInEx folder (%s) left alone: MADEIRA_BEPINEX_AUTO=%s\n", found, sw);
         return;
     }
-    if (added) setenv("WINEDLLOVERRIDES", out, 1);
+    if (added) {
+        madeira_bepinex_restore();
+        g_bepinex_saved = cur ? strdup(cur) : NULL;
+        g_bepinex_added = 1;
+        setenv("WINEDLLOVERRIDES", out, 1);
+    }
     dprintf(STDERR_FILENO, "[WineProc] [bepinex-auto] BepInEx folder (%s): WINEDLLOVERRIDES=%s (%d added; MADEIRA_BEPINEX_AUTO=0 turns it off)\n",
             found, out, added);
 }
@@ -3040,6 +3063,8 @@ static void *wine_process_thread(void *arg) {
         unsetenv("MADEIRA_CPU_COUNT"); unsetenv("DXMT_D9_ANISO_LIMIT");
         unsetenv("FEX_X87REDUCEDPRECISION");   /* ml1184 */
         unsetenv("MADEIRA_DINPUT_PAD");        /* ml1240 */
+        madeira_bepinex_restore();             /* [bepinex-auto] WINEDLLOVERRIDES as it was before this launch */
+        unsetenv("MADEIRA_BEPINEX_AUTO");      /* a game's own off line must not reach the next game */
         unsetenv("MADEIRA_DESKTOP");           /* each launch chooses its own presentation mode */
         unsetenv("MADEIRA_DIRECT_WINDOW_SIZE"); /* a game's opt-in must not resize the next game */
         /* madeira-bcd: Horizon Zero Dawn's per-game switches must not reach a later game
