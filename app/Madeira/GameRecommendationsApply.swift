@@ -42,10 +42,14 @@ extension GameRecommendations {
     /// The recommendation for a game in drive_c: a program, or a Steam game's install folder.
     /// A game Madeira has no list for gets the standard one; a path that names nothing, none.
     static func recommendation(windowsPath: String, steamAppID: Int?) -> GameRecommendation? {
-        if let rec = match(windowsPath: windowsPath, steamAppID: steamAppID, fileExists: driveFileExists) { return rec }
-        let parts = windowsPath.replacingOccurrences(of: "/", with: "\\").split(separator: "\\")
-        guard parts.count > 1 else { return nil }
-        return enginePreset(windowsPath: windowsPath, fileExists: driveFileExists) ?? standard
+        var base = match(windowsPath: windowsPath, steamAppID: steamAppID, fileExists: driveFileExists)
+        if base == nil {
+            let parts = windowsPath.replacingOccurrences(of: "/", with: "\\").split(separator: "\\")
+            // [engine-presets] a game with no list of its own gets its engine's preset when its folder shows one, else the standard list.
+            if parts.count > 1 { base = enginePreset(windowsPath: windowsPath, fileExists: driveFileExists) ?? standard }
+        }
+        // (remote-recs) A newer list for the game from the signed file the Get Help server serves (RemoteRecs.swift).
+        return RemoteRecs.replacement(base: base, steamAppID: steamAppID) ?? base
     }
 
     /// [engine-presets] The preset of the engine a game's folder shows, for a game with no list of its own that

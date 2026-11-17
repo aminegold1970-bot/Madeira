@@ -71,6 +71,7 @@ struct MadeiraApp: App {
                     CrashReports.start()                          // crashes, freezes and own errors go to the team (CrashReports.swift)
                     GetHelpUpload.resendLate()                    // (late-zip) Get Help zips Madeira closed before sending (GetHelpView.swift)
                     SharedConfigs.refresh()                       // (shared-configs) approved settings from other players (SharedConfigs.swift)
+                    RemoteRecs.refresh()                          // (remote-recs) newest game lists from the Get Help server (RemoteRecs.swift)
                     KillList.refresh()                            // (kill-list) newest signed list of switches to keep off (KillList.swift)
                 }
                 // madeira://jit-network/... (the Madeira JIT shortcut returning, JITNetwork.swift),

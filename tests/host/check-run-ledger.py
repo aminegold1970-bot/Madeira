@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host check for shared-logs-ledger: patch applies to test18, markers/switches present, ledger line + rotation model.
+"""Host check for shared-logs-ledger: patch applies to test18 (or, with the patch merged, the tree as it is), markers/switches present, ledger line + rotation model.
 Usage: python3 check-run-ledger.py <test18 app/Madeira dir parent (repo root)>   (Swift typecheck is NOT done here)"""
 import subprocess, sys, tempfile, shutil, os, re
 root = sys.argv[1] if len(sys.argv) > 1 else "/mnt/project-files/source/test18"
@@ -10,10 +10,17 @@ def ok(c, m):
     print(("PASS " if c else "FAIL ") + m); fails += (not c)
 tmp = tempfile.mkdtemp()
 os.makedirs(tmp + "/app/Madeira")
-for f in ("LogTrail", "GetHelpView", "LogsView"):
-    shutil.copy(f"{root}/app/Madeira/{f}.swift", tmp + "/app/Madeira/")
-r = subprocess.run(["patch", "-p1", "-s"], input=open(here + "/shared-logs-ledger.patch").read(), text=True, cwd=tmp, capture_output=True)
-ok(r.returncode == 0, "patch applies to " + root)
+patch_file = here + "/shared-logs-ledger.patch"
+if os.path.exists(patch_file):
+    for f in ("LogTrail", "GetHelpView", "LogsView"):
+        shutil.copy(f"{root}/app/Madeira/{f}.swift", tmp + "/app/Madeira/")
+    r = subprocess.run(["patch", "-p1", "-s"], input=open(patch_file).read(), text=True, cwd=tmp, capture_output=True)
+    ok(r.returncode == 0, "patch applies to " + root)
+else:
+    # the patch is merged into the tree (0.2.30 on): check the sources as they are
+    repo = os.path.abspath(os.path.join(here, "..", ".."))
+    for f in ("LogTrail", "GetHelpView", "LogsView"):
+        shutil.copy(f"{repo}/app/Madeira/{f}.swift", tmp + "/app/Madeira/")
 lt = open(tmp + "/app/Madeira/LogTrail.swift").read()
 for sw in ("MADEIRA_RUN_LEDGER", "MADEIRA_KEEP_LASTGOOD", "MADEIRA_LOG_SETTINGS", "MADEIRA_LOG_LASTRUN"):
     ok(f'flag("{sw}")' in lt, f"switch {sw} read via MadeiraConfig.flag")
