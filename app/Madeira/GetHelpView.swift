@@ -64,6 +64,21 @@ enum GetHelp {
         defaults.set(id, forKey: "get-help-install-id")
         return id
     }
+    // MARK: Player ID (player-id)
+    /// Off switch: `env.MADEIRA_PLAYER_ID = 0` in madeira.cfg hides the ID and stops sending it.
+    static var playerIDOn: Bool { MadeiraConfig.flag("MADEIRA_PLAYER_ID") }
+    private static let idAlphabet = Array("23456789ABCDEFGHJKMNPQRSTUVWXYZ")   // no 0 O 1 I L
+    /// A short code a player can read out ("MD-7K3F-Q2"), made from the random install id above:
+    /// no hardware identifier, so it is not tied to the device or a person. nil when switched off.
+    static var playerID: String? {
+        guard playerIDOn, let u = UUID(uuidString: installID)?.uuid else { return nil }
+        let bytes = [u.0, u.1, u.2, u.3, u.4, u.5]
+        let c = bytes.map { idAlphabet[Int($0) % idAlphabet.count] }
+        return "MD-" + String(c[0...3]) + "-" + String(c[4...5])
+    }
+    /// Reset ID: a fresh install id, so the short code changes with it.
+    static func resetPlayerID() { defaults.set(UUID().uuidString, forKey: "get-help-install-id") }
+
     /// The player has seen what Get Help sends, and that reports are kept (keep-reports-30:
     /// a new key, so players who agreed to the old "only if ticked" screen see it once more).
     static var consented: Bool {
@@ -1639,6 +1654,7 @@ struct GetHelpSheet: View {
         lookingCloser = false
         var request = GetHelpCore.Request(install_id: GetHelp.installID, game: target.title, app_version: BuildStamp.text,
                                           reason: target.reason, report: report, keep_report: true)
+        request.player_id = GetHelp.playerID   // (player-id) beside install_id, nil when switched off
         if let places { request.can_send = GetHelpFiles.available(places) }
         task?.cancel()
         task = GetHelp.send(request) { outcome, _ in

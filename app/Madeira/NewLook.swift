@@ -1823,6 +1823,7 @@ struct NewLookSettingsList: View {
     @ObservedObject private var jit = LibraryJITState.shared
     @ObservedObject private var starter = NewLookJITStart.shared
     @ObservedObject private var games = NewLookGames.shared
+    @State private var playerID: String? = GetHelp.playerID
     @State private var memory: Bool?
     @State private var free: Int64?
     var body: some View {
@@ -1869,6 +1870,16 @@ struct NewLookSettingsList: View {
                 // Which Madeira is installed (BuildStamp), where a player looks for it and can copy it
                 // into a report (Apple rulebook 9.49).
                 LabeledContent(L("Version")) { Text(BuildStamp.text).textSelection(.enabled) }
+                // (player-id) Read out as "my ID is ..." so a player's logs and reports can be found.
+                if let id = playerID {
+                    LabeledContent(L("Player ID")) {
+                        HStack {
+                            Text(id).font(.body.monospaced()).textSelection(.enabled)
+                            Button(L("Copy")) { UIPasteboard.general.string = id }
+                        }
+                    }
+                    Button(L("Reset ID")) { GetHelp.resetPlayerID(); playerID = GetHelp.playerID }
+                }
             }
         }
         .task {

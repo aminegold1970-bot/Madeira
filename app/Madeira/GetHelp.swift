@@ -49,6 +49,8 @@ enum GetHelpCore {
 
     struct Request: Encodable {
         var install_id: String
+        /// (player-id) The short code shown in Settings; sent beside install_id, never instead of it.
+        var player_id: String? = nil
         var game: String
         var app_version: String
         var reason: String   // "crash" (after a game stopped by itself) or "player" (the game page)
