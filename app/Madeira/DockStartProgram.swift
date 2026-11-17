@@ -172,12 +172,11 @@ enum DockStartProgram {
     }
 }
 
-/// respawn-guard: the Wine side refused the 4th copy a program started of itself inside
-/// 60 s (Fallout: New Vegas with FalloutNV.exe swapped in for FalloutNVLauncher.exe started
-/// itself 32 times until one copy ran out of memory). At the session's end the player is
-/// told, and for a Steam game with a Steam starts choice the choice is cleared, so the next
-/// Dock start puts the kept launcher back (DockStartProgram.apply with no program).
-/// env.MADEIRA_RESPAWN_GUARD = 0 turns the guard and this note off.
+/// respawn-guard: the Wine side refused a new copy of a program that had already started
+/// itself again 3 times inside 60 s with each copy closing within 6 s (Fallout: New Vegas
+/// with FalloutNV.exe swapped in for FalloutNVLauncher.exe started itself 32 times until one
+/// copy ran out of memory). At the session's end the player is told; nothing else changes
+/// (a Steam starts choice stays as it is). env.MADEIRA_RESPAWN_GUARD = 0 turns it off.
 enum RespawnGuard {
     static var enabled: Bool { MadeiraConfig.flag("MADEIRA_RESPAWN_GUARD", fallback: true) }
 
@@ -192,18 +191,10 @@ enum RespawnGuard {
         return path.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? path
     }
 
-    /// The note for the player (nil: nothing to say); clears the game's Steam starts choice.
+    /// The note for the player, nil when the guard did not act.
     static func finish(_ entry: LibraryEntry?) -> String? {
         guard let program = stoppedProgram(), let entry else { return nil }
-        var restored = false
-        if let appID = entry.steamAppID, DockStartProgram.chosen(appID) != nil {
-            DockStartProgram.setChosen(appID, nil)
-            restored = true
-        }
-        LogStore.shared.log("[respawn-guard] \(entry.title): \(program) kept starting itself; stopped" + (restored ? ", Steam starts set back to Steam's own program" : ""))
-        return restored
-            ? String(format: L("%@ kept restarting itself (%@), so Madeira stopped it. Madeira set Steam starts back to Steam's own program; the original launcher is put back the next time you start the game."), entry.title, program)
-            : String(format: L("%@ kept restarting itself (%@), so Madeira stopped it."), entry.title, program)
+        LogStore.shared.log("[respawn-guard] \(entry.title): \(program) kept starting itself; stopped")
+        return String(format: L("%@ kept restarting itself (%@), so Madeira stopped it."), entry.title, program)
     }
 }
-
