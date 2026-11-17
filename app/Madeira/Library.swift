@@ -3473,7 +3473,20 @@ struct LibraryDetail: View {
         if entry.steamAppID == nil && entry.desktop != true {
             Section("Executable") { Text(entry.windowsPath).font(.caption.monospaced()).textSelection(.enabled) }
             if model.entries.contains(where: { $0.id == entry.id }) { GameMoveSection(entry: $entry) }
-            Section { Button("Remove from library", role: .destructive) { remove = true }.padItem("gb-remove", cornerRadius: 12, inset: -6) { remove = true } }
+            // Hidden only while the game's store page shows its own Uninstall (same condition as EpicEntrySection,
+            // GOGEntrySection, ItchEntrySection, EAEntrySection: installed record, no download running); this button did
+            // nothing there (cause unproven). A stale or missing record, or a manual game, keeps the button.
+            // MADEIRA_HIDE_STORE_REMOVE=0 shows it for all.
+            let storeUninstall: Bool = {
+                if let app = entry.epicAppName { return EpicLibrary.shared.installed[app] != nil && EpicLibrary.shared.downloads[app] == nil }
+                if let id = entry.gogProductID { return GOGLibrary.shared.installed[id] != nil && GOGLibrary.shared.downloads[id] == nil }
+                if let id = entry.itchGameID { return ItchLibrary.shared.installed[id] != nil && ItchLibrary.shared.downloads[id] == nil }
+                if let id = entry.eaOfferID { return EALibrary.shared.installed[id] != nil && EALibrary.shared.downloads[id] == nil }
+                return false
+            }()
+            if !(storeUninstall && MadeiraConfig.flag("MADEIRA_HIDE_STORE_REMOVE")) {
+                Section { Button("Remove from library", role: .destructive) { remove = true }.padItem("gb-remove", cornerRadius: 12, inset: -6) { remove = true } }
+            }
         }
         if let error { Section { Text(error).foregroundStyle(.red) } }
     }
