@@ -9568,6 +9568,40 @@ static void ios_log_guest_exception( const char *via, const EXCEPTION_RECORD *re
                     (unsigned long long)pc, rec->ExceptionAddress, line);
         }
     }
+    /* rev=illegal-x64-bytes: the [illegal-insn] line above shows only the ARM words at the pool pc
+     * (a fixed stub, "...50c" in every run), never the x64 instruction the game ran. Read the FEX
+     * State.rip of this thread (teb+0x1788 -> cpuarea+0x30 -> state+0x18, the same chain the
+     * [fault_rip] probe uses) and print 16 bytes before and 32 bytes from it. A rip in the JIT
+     * pool would mean a leaked host pc (the bytes are then ARM, not x64).
+     * Every read goes through mach_vm_read_overwrite, which cannot fault. First 6 per session.
+     * Off: env MADEIRA_ILLEGAL_X64_BYTES=0. Reads only. */
+    if (rec->ExceptionCode == 0xc000001d)
+    {
+        static volatile int x64b_n;
+        const char *off = getenv( "MADEIRA_ILLEGAL_X64_BYTES" );
+        if ((!off || off[0] != '0') && __sync_add_and_fetch( &x64b_n, 1 ) <= 6)
+        {
+            mach_vm_size_t got = 0;
+            uint64_t cpuarea = 0, state = 0, rip = 0;
+            char line[48 * 3 + 1];
+            unsigned i;
+            uint64_t teb = (uint64_t)(uintptr_t)NtCurrentTeb();
+            if (!teb || mach_vm_read_overwrite( mach_task_self(), teb + 0x1788, 8, (mach_vm_address_t)&cpuarea, &got ) != KERN_SUCCESS || got != 8) cpuarea = 0;
+            if (cpuarea && (mach_vm_read_overwrite( mach_task_self(), cpuarea + 0x30, 8, (mach_vm_address_t)&state, &got ) != KERN_SUCCESS || got != 8)) state = 0;
+            if (state && (mach_vm_read_overwrite( mach_task_self(), state + 0x18, 8, (mach_vm_address_t)&rip, &got ) != KERN_SUCCESS || got != 8)) rip = 0;
+            for (i = 0; i < 48; i++)
+            {
+                unsigned char c = 0;
+                got = 0;
+                if (rip >= 16 && mach_vm_read_overwrite( mach_task_self(), rip - 16 + i, 1, (mach_vm_address_t)&c, &got ) == KERN_SUCCESS && got == 1)
+                    snprintf( line + i * 3, 4, "%02x ", c );
+                else memcpy( line + i * 3, "?? ", 3 );
+            }
+            line[48 * 3] = 0;
+            dprintf(2, "[illegal-x64] c000001d state.rip=%llx bytes(-16..+31, rip is 17th)=%s rev=illegal-x64-bytes\n",
+                    (unsigned long long)rip, line);
+        }
+    }
     /* madeira-bcd [guest-data]: for an access violation, describe the address it
      * touched (ios_describe_fault_data). Once per distinct fault (raise and
      * dispatch both come here), the first 8 per session. */

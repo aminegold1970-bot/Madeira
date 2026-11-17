@@ -1484,6 +1484,7 @@ struct ContentView: View {
                 entitlements = EntitlementStatus.check()
                 logEntitlementStatus()
                 logStore.log("[build] \(BuildStamp.text)")
+                if let id = GetHelp.playerID { logStore.log("[player-id] \(id)") }
                 DeviceDiagnostics.logStartup()
                 DockOffline.begin()
                 FrontendChoice.logStartup()

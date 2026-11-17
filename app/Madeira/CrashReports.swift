@@ -58,6 +58,7 @@ enum CrashReports {
         subscribed = true
         _ = started
         info.appVersion = BuildStamp.text
+        info.playerID = GetHelp.playerID ?? ""
         info.build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         info.bundle = Bundle.main.bundleIdentifier ?? "?"
         info.device = CompatReport.device
