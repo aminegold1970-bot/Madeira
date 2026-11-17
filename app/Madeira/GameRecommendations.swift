@@ -1221,8 +1221,14 @@ enum GameRecommendations {
     /// The home page and the sign-in page drew their images but none of their text (grey
     /// boxes, buttons without labels) and stayed that way; without downloaded fonts the
     /// pages use the installed ones and drew completely, and StarCraft started from Play.
+    /// v6 (ow2-shared-section): env.MADEIRA_SHARED_SECTION_EXEC = 1. Overwatch 2 (started by Battle.net, same session)
+    /// maps one 1 MB section twice in Overwatch_loader.dll, an execute view and a write view; without the switch the
+    /// execute view is replaced by a JIT-pool copy (ml634 PRE-REMAP), so the code the loader writes through the other view
+    /// never reaches it and the jump lands in zeros (bnettest17 log d6474f0f: "alias ... NEVER WRITTEN AT ALL", c0000005,
+    /// "Overwatch_loader.dll failed to initialize"). With it the view keeps its shared backing ([guest-section]); FEX is told
+    /// the range is code by map-exec-view (wine c856b2aa). env.MADEIRA_SHARED_SECTION_EXEC = 0 turns it off. Not device-tested.
     static let battleNet = GameRecommendation(
-        id: "battle-net", title: "Battle.net", version: 5,
+        id: "battle-net", title: "Battle.net", version: 6,
         config: """
         # Madeira's recommended settings for Battle.net.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -1237,6 +1243,7 @@ enum GameRecommendations {
         env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
         env.WINEDLLOVERRIDES = locationapi=d
         env.MADEIRA_CHILD_ARGS = Battle.net.exe --renderer-process-limit=1 --in-process-gpu --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --disable-remote-fonts
+        env.MADEIRA_SHARED_SECTION_EXEC = 1
         env.MADEIRA_EC_HOOK_TRACE = 0
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
