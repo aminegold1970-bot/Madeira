@@ -21,6 +21,8 @@ struct MadeiraApp: App {
     @UIApplicationDelegateAdaptor(MadeiraAppDelegate.self) private var appDelegate
 
     init() {
+        // (kill-list) switches the team turned off for this build, from the signed kept file; before anything reads a switch.
+        KillList.apply()
         // [main-stack-move] crash guard (JITAllocator.c): still alive a few seconds after opening, so the
         // next start may move the stack again. Logs what the move did when it was asked for.
         let msmNote = String(cString: madeira_stack_move_note())
@@ -69,6 +71,7 @@ struct MadeiraApp: App {
                     CrashReports.start()                          // crashes, freezes and own errors go to the team (CrashReports.swift)
                     GetHelpUpload.resendLate()                    // (late-zip) Get Help zips Madeira closed before sending (GetHelpView.swift)
                     SharedConfigs.refresh()                       // (shared-configs) approved settings from other players (SharedConfigs.swift)
+                    KillList.refresh()                            // (kill-list) newest signed list of switches to keep off (KillList.swift)
                 }
                 // madeira://jit-network/... (the Madeira JIT shortcut returning, JITNetwork.swift),
                 // else a shared game setup (a .madeirasetup file or madeira://setup?d=..., GameSetupShare.swift),
