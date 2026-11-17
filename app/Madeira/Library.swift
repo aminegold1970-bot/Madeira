@@ -2056,6 +2056,13 @@ final class LibraryModel: ObservableObject {
         if launching && !launchDismissLogged {
             launchDismissLogged = true
             fputs("[launch-view] dismissed reason=\(reason) logs=\(launchLogs ? 1 : 0)\n", stderr)
+            // The step also comes from LogTrail.see reading the line above back from the log
+            // file, which missed it in some runs (FlatOut 2, FlatOut, Portal 2; Nov 17).
+            // Recording it here needs no log read; step() ignores a name it already has.
+            // env.MADEIRA_SHOWN_STEP_DIRECT = 0 goes back to the log read alone.
+            // Only where a frame or the game's window made the screen go (a button, show-desktop or a
+            // Steam window means the player revealed it, which proves no picture).
+            if ["present", "surface", "game-window"].contains(reason), MadeiraConfig.flag("MADEIRA_SHOWN_STEP_DIRECT") { LogTrail.step("game shown (\(reason))") }
         }
         LogStore.shared.setDisplayActive(liveLogs)
         var transaction = Transaction(); transaction.disablesAnimations = true
