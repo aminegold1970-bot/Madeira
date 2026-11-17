@@ -34,6 +34,7 @@
 //
 
 import SwiftUI
+import CryptoKit
 import UIKit
 
 enum GetHelp {
@@ -43,6 +44,9 @@ enum GetHelp {
     /// The "<game> Stopped. Get Help?" offer in the library after a game stopped by itself or Madeira
     /// closed while it ran. 0 hides only the offer.
     static let offers = MadeiraConfig.flag("MADEIRA_GET_HELP_OFFER")
+    /// (rate-after-run) The one-tap "How did <game> go?" card after a clean run of 60 s or more.
+    /// env.MADEIRA_RATE_PROMPT = 0: the card never shows and nothing is recorded or sent.
+    static let rateEnabled = MadeiraConfig.flag("MADEIRA_RATE_PROMPT") && enabled
 
     /// The key the server asks for, from the build's Info.plist; nil when the build has none.
     static var key: String? {
@@ -386,6 +390,68 @@ struct GetHelpTarget: Identifiable, Equatable {
     @Published var fixAsk: FixAsk?
     /// (works-now) "Does <game> work now?" after a good play of a game with a report.
     @Published var worksAsk: GetHelp.Reported?
+    /// (rate-after-run) "How did <game> go?" card.
+    @Published var rateAsk: RateAsk?
+    struct RateAsk: Identifiable, Equatable {
+        let id = UUID()
+        var title: String
+        var windowsPath: String
+        var steamApp: Int?
+        var seconds: Double
+    }
+
+    /// (rate-after-run) From LogTrail's [game-end], only for a CLEAN run: the player quit it or it ended
+    /// with exit code 0, a window showed, and no Windows error. Never after a crash or failed start
+    /// (the "<game> Stopped" offer and Get Help's auto-open own those). Runs after gameFinished (same
+    /// queue), so a "Did the fix work?" / "Does it work now?" alert that was just set wins: no second ask.
+    /// 60 s or more, once per game per day.
+    nonisolated static func ratePrompt(title: String, windowsPath: String?, seconds: Double) {
+        guard GetHelp.rateEnabled, let windowsPath, seconds >= 60 else { return }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard shared.fixAsk == nil, shared.worksAsk == nil, shared.offer == nil,
+                      shared.open == nil, shared.startOpen == nil, shared.rateAsk == nil else { return }
+                let key = "rate.asked." + windowsPath
+                let last = UserDefaults.standard.double(forKey: key)
+                guard Date().timeIntervalSince1970 - last > 86_400 else { return }
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key)
+                let entry = LibraryModel.shared.entries.first { $0.windowsPath == windowsPath }
+                shared.rateAsk = RateAsk(title: title, windowsPath: windowsPath, steamApp: entry?.steamAppID, seconds: seconds)
+                LogStore.shared.log("[rate] ask: \(title), ran \(Int(seconds)) s")
+            }
+        }
+    }
+
+    /// (rate-after-run) The answer: "worked" or "problems" (with the chips), or nil = skipped / timed out.
+    /// Appended to Documents/run-history/answers.txt (tab-separated, scrubbed, newest 300 lines) and
+    /// POSTed to /rate. Nothing personal: game title, Steam app id, build, device model, answer, chips,
+    /// seconds, a short hash of the game's own config. No name, no path, no log.
+    @MainActor func answerRate(_ ask: RateAsk, answer: String?, problems: [String]) {
+        guard rateAsk?.id == ask.id else { return }
+        rateAsk = nil
+        guard let answer else { LogStore.shared.log("[rate] skipped: \(ask.title)"); return }
+        let cfg = GameProfile(windowsPath: ask.windowsPath).text
+        let hash = SHA256.hash(data: Data(cfg.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
+        let fields: [String] = [ISO8601DateFormatter().string(from: Date()), BuildStamp.text, LogRuns.device, ask.title,
+                                ask.steamApp.map(String.init) ?? "", answer, problems.joined(separator: ","),
+                                String(Int(ask.seconds)), hash]
+        LogStore.shared.log("[rate] \(ask.title): \(answer)\(problems.isEmpty ? "" : " (" + problems.joined(separator: ", ") + ")"), ran \(Int(ask.seconds)) s, config \(hash)")
+        if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let dir = docs.appendingPathComponent("run-history", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let file = dir.appendingPathComponent("answers.txt")
+            let line = PrivacyScrub.line(fields.map { $0.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ") }.joined(separator: "\t"))
+            var lines = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+            lines.append(line)
+            try? (lines.suffix(300).joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+        }
+        guard let key = GetHelp.key else { return }
+        let body: [String: Any] = ["game": ask.title, "steam_app": ask.steamApp.map { $0 as Any } ?? NSNull(), "answer": answer,
+                                   "problems": problems, "ran_seconds": Int(ask.seconds), "build": BuildStamp.text,
+                                   "device": LogRuns.device, "config_hash": hash]
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+        URLSession.shared.dataTask(with: GetHelpCore.urlRequest("rate", key: key, body: data)) { _, _, _ in }.resume()
+    }
     struct FixAsk: Identifiable, Equatable {
         var check: GetHelp.FixCheck
         var seconds: Double
@@ -419,6 +485,59 @@ struct GetHelpTarget: Identifiable, Equatable {
     func openOnStartScreen(_ entry: LibraryEntry, error: String?) {
         lastShown = (entry.title, Date())
         startOpen = GetHelpTarget(title: entry.title, windowsPath: entry.windowsPath, reason: "crash", error: error, onStartScreen: true)
+    }
+}
+
+/// (rate-after-run) "How did <game> go?": Worked / Problems / Skip, then optional chips. Never blocks:
+/// no alert, gone by itself after 20 s. Controller: A = Worked (or Send), X = Problems, B = Skip.
+struct RateCard: View {
+    let ask: GetHelpCenter.RateAsk
+    @State private var choosing = false
+    @State private var picked: Set<String> = []
+    private static let chips = ["Crashed", "Black screen", "Too slow", "No sound", "Controls", "Won't start"]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(choosing ? L("What went wrong?") : String(format: L("How did %@ go?"), ask.title)).font(.headline)
+            if choosing {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(Self.chips, id: \.self) { chip in
+                        Button { if picked.contains(chip) { picked.remove(chip) } else { picked.insert(chip) } } label: {
+                            Text(L(chip)).font(.subheadline).padding(.horizontal, 12).padding(.vertical, 7)
+                                .background(picked.contains(chip) ? Color.orange : Color.gray.opacity(0.35), in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                HStack(spacing: 8) {
+                    button(L("Send"), .orange) { send("problems") }
+                    button(L("Skip"), .gray) { send(nil) }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    button(L("Worked"), .green) { send("worked") }
+                    button(L("Problems"), .orange) { choosing = true }
+                    button(L("Skip"), .gray) { send(nil) }
+                }
+            }
+        }
+        .padding(16)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        .task(id: "\(ask.id)\(choosing)\(picked.count)") {
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            if !Task.isCancelled { send(nil) }
+        }
+        // The controller through PadHighlight's layer (its own onReceive would also let the library act on the press).
+        .modifier(PadLayerModifier(name: "rate-card", back: { send(nil) },
+                                   play: { if choosing { send("problems") } else { choosing = true } },
+                                   accept: { send(choosing ? "problems" : "worked") }))
+    }
+    private func button(_ title: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
+                .background(color.opacity(0.85), in: RoundedRectangle(cornerRadius: 14))
+        }.buttonStyle(.plain)
+    }
+    private func send(_ answer: String?) {
+        GetHelpCenter.shared.answerRate(ask, answer: answer, problems: answer == "problems" ? Self.chips.filter(picked.contains) : [])
     }
 }
 
@@ -474,6 +593,15 @@ struct GetHelpOffer: ViewModifier {
                         Text("Get Help looked at this game before. If it runs well now, Yes sends its last run's logs, with personal details taken out, so the team can see what fixed it.")
                     }
             }
+            // (rate-after-run) The one-tap card. Hidden while any Get Help alert, sheet or error shows.
+            .overlay(alignment: .bottom) {
+                if let ask = center.rateAsk, center.offer == nil, center.fixAsk == nil, center.worksAsk == nil,
+                   model.error == nil, model.current == nil, center.open == nil, center.startOpen == nil {
+                    RateCard(ask: ask).padding(.horizontal, 14).padding(.bottom, 24)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: center.rateAsk)
             .sheet(item: $center.open, onDismiss: startPlayAgain) { target in
                 GetHelpSheet(target: target)
                     .modifier(ClaimGamepadEvents())
