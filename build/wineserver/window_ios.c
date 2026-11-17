@@ -626,7 +626,7 @@ void post_desktop_message( struct desktop *desktop, unsigned int message,
  * MADEIRA_KEEP_INPUT_DESKTOP=0 brings back the old behaviour. */
 static void ios_claim_input_desktop( struct desktop *desktop )
 {
-    static int keep = -1;
+    static int keep = -1, log = -1;
     struct winstation *visible;
     struct desktop *input;
 
@@ -637,6 +637,21 @@ static void ios_claim_input_desktop( struct desktop *desktop )
         const char *env = madeira_cfg_get( "env.MADEIRA_KEEP_INPUT_DESKTOP", buf, sizeof(buf) )
                           ? buf : getenv( "MADEIRA_KEEP_INPUT_DESKTOP" );
         keep = !(env && env[0] == '0' && !env[1]);
+    }
+    if (log < 0)
+    {
+        char lbuf[16];
+        const char *lenv = madeira_cfg_get( "env.MADEIRA_INPUT_DESKTOP_LOG", lbuf, sizeof(lbuf) )
+                           ? lbuf : getenv( "MADEIRA_INPUT_DESKTOP_LOG" );
+        log = lenv && lenv[0] == '1' && !lenv[1];
+    }
+    if (log)
+    {
+        struct desktop *cur = (visible = get_visible_winstation()) ? visible->input_desktop : NULL;
+        fprintf( stderr, "[input-desktop-log] claim: new desktop %p (winstation %p, top window %08x); "
+                 "visible winstation %p input desktop %p (top window %08x); keep=%d\n",
+                 desktop, desktop->winstation, desktop->top_window ? desktop->top_window->handle : 0,
+                 visible, cur, cur && cur->top_window ? cur->top_window->handle : 0, keep );
     }
     if (keep && (visible = get_visible_winstation()) &&
         (input = visible->input_desktop) && input != desktop && input->top_window)
