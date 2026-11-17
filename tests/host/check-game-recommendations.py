@@ -688,11 +688,6 @@ enum MadeiraConfig {
     static func flag(_ name: String, fallback: Bool = true) -> Bool { !off.contains(name) }
 }
 
-// (remote-recs) RemoteRecs.swift has its own check (check-remote-recs.py); here no signed list is ever kept.
-enum RemoteRecs {
-    static func replacement(base: GameRecommendation?, steamAppID: Int?) -> GameRecommendation? { nil }
-}
-
 // (shared-configs) SharedConfigs.swift has its own check (check-shared-configs.py); here only what Apply asks.
 enum SharedConfigs {
     static var table: [String: GameRecommendation] = [:]
