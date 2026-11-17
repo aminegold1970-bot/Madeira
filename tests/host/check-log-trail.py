@@ -97,7 +97,7 @@ require('LogStore.shared.flushRepeats()' in store, 'the count is written when Ma
 require('LogTrail.during()' in log_fn and 'level == .error' in log_fn, 'an error line says what was going on')
 caps = dict(re.findall(r'\.(\w+): (\d+)', trail[trail.index('private static let caps'):].split('\n')[0]))
 total = sum(int(v) for v in caps.values())
-require(set(caps) == {'pad', 'focus', 'screen', 'tap', 'app', 'step'} and total <= 900, f'caps per run: {caps} = {total} lines at most')
+require(set(caps) - {'tapDiag'} == {'pad', 'focus', 'screen', 'tap', 'app', 'step'} and total <= 900, f'caps per run: {caps} = {total} lines at most')
 
 # Markers: literal segments longer than 15 bytes, so they are in the binary's string table.
 for marker in ['[log-trail] on: [pad] [focus] [screen] [tap] [app] [step]', '[focus] system focus -> ',
