@@ -1221,25 +1221,34 @@ enum GameRecommendations {
     /// The home page and the sign-in page drew their images but none of their text (grey
     /// boxes, buttons without labels) and stayed that way; without downloaded fonts the
     /// pages use the installed ones and drew completely, and StarCraft started from Play.
+    /// Version 8 (Nightly 0.2.29 build 89): the list is exactly the config Cameron tested on the iPad (games/battlenet/try10-alert-recheck.txt).
+    /// v6 had dropped MADEIRA_X64_IMAGE_NOCOPY, every MADEIRA_POOL_* line, pool-low, MADEIRA_SPAWN_BLOCK and MADEIRA_ALERT_RECHECK_MS and changed
+    /// the child arguments, so Reset to Recommended broke Battle.net. MADEIRA_SHARED_SECTION_EXEC is not in this list (Overwatch 2 is not proven).
     static let battleNet = GameRecommendation(
-        id: "battle-net", title: "Battle.net", version: 6,
+        id: "battle-net", title: "Battle.net", version: 8,
         config: """
         # Madeira's recommended settings for Battle.net.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         swap-mb = 4096
         swap-min-mb = 1
         pool-split = 1
+        pool-low = 1
         env.MADEIRA_SWAP_COVERAGE = broad
         env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_TOUCH_MOUSE = 1
         env.MADEIRA_WOW_MIN_FREE_GB = 2
         env.MADEIRA_WOW_PLACEHOLDERS = 1
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.MADEIRA_POOL_BIG_MAX = 1
+        env.MADEIRA_POOL_CODE_KEEP_BIG = 0
+        env.MADEIRA_POOL_HEAD_RESERVE_MB = 256
+        env.MADEIRA_POOL_LOW_IMAGES = 1
+        env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+        env.MADEIRA_SPAWN_BLOCK = ClientSdkFirewallHelper
         env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
         env.WINEDLLOVERRIDES = locationapi=d
-        env.MADEIRA_CHILD_ARGS = Battle.net.exe --renderer-process-limit=1 --in-process-gpu --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --disable-remote-fonts
-        env.MADEIRA_ALERT_RECHECK_MS = 200
-        env.MADEIRA_EC_HOOK_TRACE = 0
-        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_ALERT_RECHECK_MS = 500
+        env.MADEIRA_CHILD_ARGS = Battle.net.exe --enable-logging=stderr --v=0 --use-angle=d3d11 --in-process-gpu --renderer-process-limit=2 --disable-gpu-process-for-dx12-info-collection --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --log-severity=info --disable-remote-fonts --disable-quic --disable-gpu-rasterization
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2
         env.MADEIRA_WAIT_CHILDREN = 1
