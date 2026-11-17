@@ -963,10 +963,15 @@ enum LogRuns {
         if !header.isEmpty { out.append("") }
         out.append("--- One game run: Madeira's lines, Wine's errors, and its last \(tailLines) lines ---")
         var errors = 0
+        var crashLines = 0
+        // (crash-capture) Wine's "[crash-report]" block is kept line for line (80 lines at most); it has no
+        // time stamp, so without this rule it would be cut with the other Wine lines.
+        let keepCrash = MadeiraConfig.flag("MADEIRA_REPORT_CRASH_BLOCK")
         for i in run.indices {
             let line = lines[i]
             let madeira = line.hasPrefix("[") && line.dropFirst().prefix(12).filter({ $0 == ":" }).count == 2
             let wineError = line.contains(":err:") || line.contains("wine: ") || line.contains("Unhandled ")
+            if keepCrash, crashLines < 80, line.contains("[crash-report]") { out.append(line); crashLines += 1; continue }
             if i >= tailStart || madeira { out.append(line) }
             else if wineError, errors < wineErrors { out.append(line); errors += 1 }
         }

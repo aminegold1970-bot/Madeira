@@ -499,6 +499,16 @@ OVERLAY = {
                         "furniture, the V8 and Oilpan cages, the FEX arena), the largest free gap, and whether Red "
                         "Dead Redemption 2's 8960 MB reserve fits; 64 censuses at most. Logging only, changes no "
                         "placement; read at session start."},
+    "env.MADEIRA_RUN_LEDGER": {"category": "Debugging / logs", "title": "Keep a one-line history of game runs", "kind": "bool", "default": "1",
+                "note": "One line per game launch (game, build, result, length) kept in a small file for Get Help and shared logs. 0 stops keeping it. Read at app start."},
+    "env.MADEIRA_KEEP_LASTGOOD": {"category": "Debugging / logs", "title": "Keep the last good and last failed log per game", "kind": "bool", "default": "1",
+                "note": "Saves the log of each game's last run that worked and last run that failed, so Get Help can show both. 0 stops saving them."},
+    "env.MADEIRA_LOG_SETTINGS": {"category": "Debugging / logs", "title": "Put the game's settings in the log summary", "kind": "bool", "default": "1",
+                "note": "Adds the game's settings to the top of its run in the log. 0 leaves them out."},
+    "env.MADEIRA_LOG_LASTRUN": {"category": "Debugging / logs", "title": "Add the last run to Get Help reports", "kind": "bool", "default": "1",
+                "note": "Adds the game's previous run to a Get Help report and shared log. 0 leaves it out."},
+    "env.MADEIRA_REPORT_CRASH_BLOCK": {"category": "Debugging / logs", "title": "Keep the crash report block in Get Help", "kind": "bool", "default": "1",
+                "note": "Keeps Wine's [crash-report] block, line for line, in Get Help reports and shared logs. 0 treats it like any other lines."},
     "env.MADEIRA_EC_HOOK_TRACE": {"category": "Debugging / logs", "title": "Log code patches the emulated copy misses",
                 "kind": "bool", "default": "0",
                 "note": "Default off, logging only. 1 compares executable PE sections and their pool copies before "

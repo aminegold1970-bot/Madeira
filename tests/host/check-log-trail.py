@@ -131,9 +131,12 @@ def slice_run(lines, game, tail=3):
         return None
     end = next((i for i in range(start, len(lines)) if f'[run-end] #{number}' in lines[i]), len(lines) - 1)
     out = []
+    crash = 0
     for i in range(start, end + 1):
         line = lines[i]
         madeira = line.startswith('[') and line[1:13].count(':') == 2
+        if '[crash-report]' in line and crash < 80:
+            out.append(line); crash += 1; continue
         if i >= end - tail + 1 or madeira or ':err:' in line:
             out.append(line)
     return out
@@ -146,6 +149,12 @@ require(s1 is not None and s1[0].endswith('#1 Stardew Valley') and '0108:err:y' 
         'a named game\'s run is cut from its start to its end, with Wine errors')
 s2 = slice_run(log, None)
 require(s2 is not None and s2[0].endswith('#2 Satisfactory') and 'noise1' not in s2 and s2[-1] == 'last2', 'no name: the last run, to the end of the file, with its last lines')
+
+# (crash-capture) the Wine crash block has no time stamp and is still kept, up to 80 lines.
+cr = ['[00:00:01.000] [INFO] [run-start] #1 G'] + ['[crash-report] line %d' % n for n in range(90)] + ['noise', 'x1', 'x2', 'x3', '[00:00:09.000] [INFO] [run-end] #1']
+sc = slice_run(cr, 'G')
+require(sc is not None and sum('[crash-report]' in l for l in sc) == 80 and 'noise' not in sc, 'the crash block is kept (80 lines), other plain lines are cut')
+require('line.contains("[crash-report]")' in trail and 'MADEIRA_REPORT_CRASH_BLOCK' in trail, 'LogTrail.slice keeps the crash block (source) with its off switch')
 
 # The timestamp reader, mirrored.
 def time_of(line):
