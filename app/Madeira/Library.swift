@@ -1815,6 +1815,9 @@ final class LibraryModel: ObservableObject {
     /// failed, so the starting screen says so in plain words at once and offers Close
     /// Madeira, which keeps the game (NextLibraryGame) so the next app run starts it.
     @Published var poolRestartNote: String?
+    /// The starting screen's heading for poolRestartNote when it is not "Not enough memory" (short-map-notice).
+    var poolRestartHeadline: String?
+    private var shortMapChecked = false
     private var poolRestartEntry: UUID?
     /// CS_DEBUGGED is set but no debugger is attached (JIT was enabled outside
     /// Madeira): the text of the alert that offers Madeira's own Enable JIT.
@@ -1878,7 +1881,7 @@ final class LibraryModel: ObservableObject {
     func begin(_ entry: LibraryEntry, remember: Bool = true, dock: DockGame? = nil) {
         wine_exit_status_reset()
         LogTrail.began(entry, dock: dock != nil)
-        JITPoolMeter.reset(); smallPoolNoted = false; poolAutoChecked = false; poolAutoTitle = nil; poolRestartNote = nil; poolRestartEntry = nil
+        JITPoolMeter.reset(); smallPoolNoted = false; poolAutoChecked = false; poolAutoTitle = nil; poolRestartNote = nil; poolRestartHeadline = nil; shortMapChecked = false; poolRestartEntry = nil
         quitRequested = false
  quitRequestedAt = nil; forceCloseOffered = false; dockGameEnded = false; dockGameEndedAt = nil; installsRestartReady = false
         LibraryController.shared.configure(enabled: enabled, ownsInput: false)
@@ -1983,6 +1986,19 @@ final class LibraryModel: ObservableObject {
                     LogStore.shared.log("[jit-pool-auto] \(entry.title): the starting screen says so now and offers Close Madeira (\(added ? "lines added" : "no lines added"))")
                 } else if added { poolAutoTitle = entry.title }
             }
+        }
+        // short-map-notice: iOS gave this run a shorter address map than the usual 512 GB (454 GB on an
+        // iPhone19,4 in Nov 2026) and the start has failed. Big games (Slay the Spire 2, Tetris Effect,
+        // Mina the Hollower) failed on every launch in that state and ran when it was 512 GB again.
+        // Say so with Close Madeira, instead of a bare Dock code. env.MADEIRA_SHORT_MAP_NOTICE = 0 turns it off.
+        if !shortMapChecked, startingScreen, poolRestartNote == nil, DockStartScreen.shared.failure != nil,
+           MadeiraConfig.flag("MADEIRA_SHORT_MAP_NOTICE", fallback: true), let gb = ShortMap.gigabytes,
+           let entry = activeEntry, entry.desktop != true, entries.contains(where: { $0.id == entry.id }) {
+            shortMapChecked = true
+            poolRestartEntry = entry.id
+            poolRestartHeadline = ShortMap.headline
+            poolRestartNote = ShortMap.message(entry.title, gigabytes: gb)
+            LogStore.shared.log("[short-map] \(entry.title): the start failed on a \(gb) GB address map; the starting screen says so and offers Close Madeira")
         }
         if wine_process_is_running() != 0 {
             sawProcess = true
@@ -2182,7 +2198,7 @@ final class LibraryModel: ObservableObject {
         else if let title = poolAutoTitle { error = JITPoolAuto.message(title) }
         else if sawProcess, let hint = steamNeededHint() { steamNeeded = hint }
         else if sawProcess, let report = exitReport() { if !getHelpInstead(report, entry: activeEntry) { error = report } }
-        poolAutoTitle = nil; poolRestartNote = nil; poolRestartEntry = nil
+        poolAutoTitle = nil; poolRestartNote = nil; poolRestartHeadline = nil; poolRestartEntry = nil
         timer?.invalidate(); timer = nil
         if MadeiraConfig.flag("MADEIRA_PAD_OUTPUT_END") { madeira_pad_output_session_end() }   // ml2108: a crashed game leaves the pad rumbling
         saveCurrentProfile()
@@ -6797,7 +6813,7 @@ extension LibraryHUD {
     fileprivate func lookFailure(_ entry: LibraryEntry) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let note = model.poolRestartNote {
-                Label(JITPoolAuto.startHeadline, systemImage: "exclamationmark.triangle.fill").font(.headline)
+                Label(model.poolRestartHeadline ?? JITPoolAuto.startHeadline, systemImage: "exclamationmark.triangle.fill").font(.headline)
                 Text(note).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             } else if let failure = dockStart.failure {

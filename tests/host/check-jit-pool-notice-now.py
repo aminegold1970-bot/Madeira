@@ -39,9 +39,10 @@ check("poll: the notice keeps the game and logs",
 check("poll: a game already on screen keeps the alert after the session",
       "} else if added { poolAutoTitle = entry.title }" in poll)
 begin = body(lib, "    func begin(_ entry: LibraryEntry, remember: Bool = true, dock: DockGame? = nil) {")
-check("begin resets the notice", "poolRestartNote = nil; poolRestartEntry = nil" in begin)
+check("begin resets the notice", "poolRestartNote = nil;" in begin and "poolRestartEntry = nil" in begin
+      and "poolRestartHeadline = nil" in begin)   # short-map-notice adds the headline reset
 fin = body(lib, "    private func finish() {")
-check("finish clears the notice", "poolRestartNote = nil; poolRestartEntry = nil" in fin)
+check("finish clears the notice", "poolRestartNote = nil; poolRestartHeadline = nil; poolRestartEntry = nil" in fin)   # short-map-notice
 close = body(lib, "    func closeForPoolRestart() {")
 check("Close Madeira keeps the game for the next run, then exits",
       close.index("NextLibraryGame.set(id)") < close.index("exit(0)"))
@@ -55,7 +56,7 @@ check("the starting screen offers Close Madeira for it",
 check("the note replaces the controls and comes before the Dock failure",
       "let failed = dockStart.failure != nil || model.poolRestartNote != nil" in screen
       and "if failed { lookFailure(entry) } else { lookControls }" in screen
-      and re.search(r"if let note = model\.poolRestartNote \{\n\s*Label\(JITPoolAuto\.startHeadline[^\n]*\n[^\n]*\n[^\n]*\n\s*\} else if let failure = dockStart\.failure \{", screen) is not None)
+      and re.search(r"if let note = model\.poolRestartNote \{\n\s*Label\((?:model\.poolRestartHeadline \?\? )?JITPoolAuto\.startHeadline[^\n]*\n[^\n]*\n[^\n]*\n\s*\} else if let failure = dockStart\.failure \{", screen) is not None)
 
 auto = body(bcd, "enum JITPoolAuto {", "\n}\n")
 A = "%@ ran out of JIT memory, so Madeira gave it bigger memory settings. Tap Close Madeira (the round arrow below), then open Madeira again: %@ starts by itself."

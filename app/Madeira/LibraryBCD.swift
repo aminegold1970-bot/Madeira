@@ -349,3 +349,22 @@ enum JITPoolAuto {
         "\(title) ran out of JIT memory, so Madeira gave it bigger JIT memory settings. To use them, close Madeira (swipe it away in the app switcher), open it again and start \(title)."
     }
 }
+
+/// short-map-notice: the user address map (TASK_VM_INFO.max_address) is shorter than 512 GB although the
+/// extended-virtual-addressing entitlement is there. Sentry, Nov 16 2026: an iPhone19,4 launched with
+/// address-map=[...,0x7180000000) 454GB and 3.3 GB free for every Slay the Spire 2, Tetris Effect, Mina
+/// the Hollower and Hades II start (0 of 33 worked) and with 512GB and 8.1 GB free earlier that day.
+/// Madeira's guest band [0x7000000000, 0x8000000000) is then 6 GB instead of 16 GB. A 63 GB map (iOS 26
+/// without the entitlement) is a different case and is not covered here.
+enum ShortMap {
+    /// The map's size in GB when it is shorter than 512 GB but still past 0x7000000000, else nil.
+    static var gigabytes: UInt64? {
+        var low: UInt64 = 0, high: UInt64 = 0
+        guard jit_task_map_range(&low, &high), high > 0x7000000000, high < 0x8000000000 else { return nil }
+        return high >> 30
+    }
+    static var headline: String { L("Less memory space than usual") }
+    static func message(_ title: String, gigabytes: UInt64) -> String {
+        String(format: L("iOS gave Madeira a smaller memory map for this start (%llu GB instead of 512 GB), and big games like %@ often fail that way. Tap Close Madeira (the round arrow below), restart the iPhone, open Madeira first, then start %@."), gigabytes, title, title)
+    }
+}
