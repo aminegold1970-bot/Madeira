@@ -1032,26 +1032,18 @@ static void madeira_bepinex_restore(void)
     g_bepinex_added = 0;
 }
 
-static void madeira_bepinex_auto(const char *prefix, const char *exe)
+/* One folder: when it is a BepInEx folder, add the names (unless the switch is off) and log it.
+ * Returns 1 for a BepInEx folder, whether or not anything was added. */
+static int madeira_bepinex_folder(const char *dir)
 {
-    /* The program must be a C:\ path ("C:\dir\game.exe"); anything else is left alone. */
-    if (!exe || (exe[0] != 'C' && exe[0] != 'c') || exe[1] != ':' || exe[2] != '\\') return;
-    const char *last = strrchr(exe, '\\');
-    if (!last || last <= exe + 2) return;
-    char dir[1024], out[1024], found[128];
-    int n = snprintf(dir, sizeof(dir), "%s/drive_c/", prefix);
-    size_t len = (size_t)(last - (exe + 3));
-    if (n < 0 || (size_t)n + len + 1 > sizeof(dir)) return;
-    memcpy(dir + n, exe + 3, len);
-    dir[n + len] = 0;
-    for (char *p = dir + n; *p; p++) if (*p == '\\') *p = '/';
+    char out[1024], found[128];
     const char *cur = getenv("WINEDLLOVERRIDES");
     int added = madeira_bepinex_scan(dir, cur, out, sizeof(out), found, sizeof(found));
-    if (!found[0]) return;
-    const char *sw = getenv("MADEIRA_BEPINEX_AUTO");   /* 0: a game folder with BepInEx (Doorstop proxy winhttp.dll/version.dll/winmm.dll/dinput8.dll + a BepInEx folder or doorstop_config.ini) is not given name=n,b in WINEDLLOVERRIDES; default on; put it in one game's own config to turn it off for that game only */
+    if (!found[0]) return 0;
+    const char *sw = getenv("MADEIRA_BEPINEX_AUTO");   /* 0: a game folder with BepInEx (Doorstop proxy winhttp.dll, or version/winmm/dinput8.dll when there is no winhttp.dll, + a BepInEx folder or doorstop_config.ini) is not given name=n,b in WINEDLLOVERRIDES; default on; put it in one game's own config to turn it off for that game only */
     if (madeira_cfg_off_word(sw)) {
         dprintf(STDERR_FILENO, "[WineProc] [bepinex-auto] BepInEx folder (%s) left alone: MADEIRA_BEPINEX_AUTO=%s\n", found, sw);
-        return;
+        return 1;
     }
     if (added) {
         madeira_bepinex_restore();
@@ -1059,8 +1051,38 @@ static void madeira_bepinex_auto(const char *prefix, const char *exe)
         g_bepinex_added = 1;
         setenv("WINEDLLOVERRIDES", out, 1);
     }
-    dprintf(STDERR_FILENO, "[WineProc] [bepinex-auto] BepInEx folder (%s): WINEDLLOVERRIDES=%s (%d added; MADEIRA_BEPINEX_AUTO=0 turns it off)\n",
-            found, out, added);
+    dprintf(STDERR_FILENO, "[WineProc] [bepinex-auto] BepInEx folder (%s) in %s: WINEDLLOVERRIDES=%s (%d added; MADEIRA_BEPINEX_AUTO=0 turns it off)\n",
+            found, dir, out, added);
+    return 1;
+}
+
+static void madeira_bepinex_auto(const char *prefix, const char *exe)
+{
+    /* A Madeira Dock start: its program is explorer.exe, and Valve's client starts the game later from its own
+     * folder, so the app names the game's folders (host paths, one per line) for this one start. */
+    char dirs[2048] = "";
+    const char *given = getenv("MADEIRA_BEPINEX_DIRS");   /* set by the app for one Dock start; not a setting */
+    if (given) snprintf(dirs, sizeof(dirs), "%s", given);
+    unsetenv("MADEIRA_BEPINEX_DIRS");
+    if (!exe) return;
+    if ((exe[0] == 'C' || exe[0] == 'c') && exe[1] == ':' && exe[2] == '\\') {
+        /* A C:\ program ("C:\dir\game.exe"): its own folder. */
+        const char *last = strrchr(exe, '\\');
+        char dir[1024];
+        if (!last || last <= exe + 2) return;
+        int n = snprintf(dir, sizeof(dir), "%s/drive_c/", prefix);
+        size_t len = (size_t)(last - (exe + 3));
+        if (n < 0 || (size_t)n + len + 1 > sizeof(dir)) return;
+        memcpy(dir + n, exe + 3, len);
+        dir[n + len] = 0;
+        for (char *p = dir + n; *p; p++) if (*p == '\\') *p = '/';
+        madeira_bepinex_folder(dir);
+        return;
+    }
+    if (strcasecmp(exe, "explorer.exe")) return;   /* anything else that is not a path: left alone */
+    char *save = NULL;
+    for (char *line = strtok_r(dirs, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
+        if (line[0] == '/' && madeira_bepinex_folder(line)) return;
 }
 
 /* C:\windows\<farm>: links whose bundle file is gone. Each session relinks

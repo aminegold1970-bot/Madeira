@@ -2878,6 +2878,7 @@ struct ContentView: View {
     private func runWineFullSequence(profile: LibraryEntry? = nil) {
         guard jit_check_debugged() else {
             logStore.log("JIT not enabled. Press 'Enable JIT' first.", level: .error)
+            unsetenv("MADEIRA_BEPINEX_DIRS")   // [bepinex-auto] a Dock start's folder list must not reach the next launch
             if profile != nil { LibraryModel.shared.launchFailed() }
             return
         }
@@ -3840,6 +3841,24 @@ struct ContentView: View {
             // is unchanged; env.MADEIRA_GDI_SHARED_SECTION = 0 in madeira.cfg, exported after
             // this, keeps the default for Dock sessions too.
             setenv("MADEIRA_GDI_SHARED_SECTION", "1", 1)
+            // [bepinex-auto] This session's program is explorer.exe; Valve's client starts the game later from
+            // its own folder. The bridge looks in these folders (the one holding Steam's launch program, which
+            // a chosen "Steam starts" program takes the place of, then the install folder) for a BepInEx install
+            // and adds winhttp=n,b to WINEDLLOVERRIDES for this session; it clears the variable when it has read
+            // it (and runWineFullSequence clears it when the session cannot start).
+            // env.MADEIRA_BEPINEX_AUTO = 0 leaves it out: in madeira.cfg, or in the game's file for a library start.
+            if DockInstallers.installsOnly {
+                unsetenv("MADEIRA_BEPINEX_DIRS")
+            } else {
+                var bepinexDirs = [gameFolder.path]
+                if let launchProgram = steamEntry?.program {
+                    let parts = launchProgram.replacingOccurrences(of: "\\", with: "/").split(separator: "/").dropLast()
+                    if !parts.isEmpty {
+                        bepinexDirs.insert(gameFolder.appendingPathComponent(parts.joined(separator: "/"), isDirectory: true).path, at: 0)
+                    }
+                }
+                setenv("MADEIRA_BEPINEX_DIRS", bepinexDirs.joined(separator: "\n"), 1)
+            }
             // ml1185: without desktop-size or a game's Resolution, this screen's shape
             // (ml1172's default: 1408x648 on a 19.5:9 iPhone, 1152x800 on an 11-inch
             // iPad), as every library entry defaults to; a fixed 1280x720 left bars
