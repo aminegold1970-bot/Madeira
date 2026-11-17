@@ -626,17 +626,23 @@ void post_desktop_message( struct desktop *desktop, unsigned int message,
  * MADEIRA_KEEP_INPUT_DESKTOP=0 brings back the old behaviour. */
 static void ios_claim_input_desktop( struct desktop *desktop )
 {
-    static int keep = -1, log = -1;
+    static int keep = 1, log = -1;
+    static timeout_t keep_checked_at;
     struct winstation *visible;
     struct desktop *input;
 
     if (!desktop->winstation) return;
-    if (keep < 0)
+    /* Read again when more than a second old (as ios_ctx_fp_enabled): this server runs again
+     * for the next session in the same app run, and Just Cause 2's own list sets
+     * env.MADEIRA_KEEP_INPUT_DESKTOP = 0 for its session only, so a value kept from the game
+     * before would ignore it. madeira_cfg_get reads the game's own lines ($MADEIRA_CFG_GAME). */
+    if (!keep_checked_at || monotonic_time - keep_checked_at >= TICKS_PER_SEC)
     {
         char buf[16];
         const char *env = madeira_cfg_get( "env.MADEIRA_KEEP_INPUT_DESKTOP", buf, sizeof(buf) )
                           ? buf : getenv( "MADEIRA_KEEP_INPUT_DESKTOP" );
         keep = !(env && env[0] == '0' && !env[1]);
+        keep_checked_at = monotonic_time ? monotonic_time : 1;
     }
     if (log < 0)
     {
