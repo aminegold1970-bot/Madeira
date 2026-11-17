@@ -43,7 +43,7 @@ assert "enabled = e && e[0] == '1';" in patch, 'opt-in'
 assert '"libcef.dll"' in patch and 'ios_cef_pa_listed( pp->ImagePathName.Buffer' in patch
 call = native.index('    ios_cef_cmdline_patch( ptr, total_size, nt, sec, nt_name );')
 assert native.index('    ios_sc_render_handler_patch( ptr, total_size, nt, sec, nt_name );') < call
-assert call < native.index('if (ios_x64_image_nocopy_enabled() && !ios_map_resource_view', call), \
+assert call < native.index('if ((ios_x64_image_nocopy_enabled() || ios_x64_image_auto_nocopy( total_size )) && !ios_map_resource_view', call), \
     'before the [x64-image] early return'
 print('PASS: [cef-cmdline] is opt-in, libcef.dll in a listed program only, applied before protections')
 

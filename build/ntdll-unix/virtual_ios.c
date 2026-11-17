@@ -19589,6 +19589,30 @@ static int ios_x64_image_nocopy_enabled(void)
     return cached;
 }
 
+/* x64-image-auto: Hatsune Miku Project DIVA Mega Mix+ (Sentry 7850233569-fdec1d98,
+ * 7850232970-7aa2f842, Nov 16 2026): DivaMegaMix.exe is 0x23e73000 bytes and the
+ * pool held 416 MB, so the copy failed ([jit-pool] EXHAUSTED, c0000017) on the first
+ * launch; Madeira then added env.MADEIRA_X64_IMAGE_NOCOPY = 1 and the next launch ran.
+ * Same images, same pool, no copy needed. So when a pure-x64 image alone is larger than
+ * what is left of the pool, mark just that image like the switch would, this launch.
+ * env.MADEIRA_X64_IMAGE_NOCOPY_AUTO = 0 turns it off. Defined before the pool globals
+ * it reads are used; declared extern here. */
+extern size_t ios_jit_pool_size_global;
+static int ios_x64_image_auto_nocopy( size_t image_size )
+{
+    static int cached = -1;
+    size_t pool = ios_jit_pool_size_global, used = jit_pool_offset, tail = ios_jit_tail_reserved;
+
+    if (cached < 0)
+    {
+        const char *s = getenv( "MADEIRA_X64_IMAGE_NOCOPY_AUTO" );
+        cached = (s && s[0] == '0' && !s[1]) ? 0 : 1;
+    }
+    if (!cached || !pool) return 0;
+    if (used + tail >= pool) return 1;
+    return image_size > pool - used - tail;
+}
+
 /* The request is host-page rounded (16 KB) while SizeOfImage is only 4 KB
  * aligned, so a last section's request ends up to 12 KB past the view: GTA V
  * Enhanced build 423 (2026-10-07 09:18), GTA5_Enhanced.exe 0x72d4840000+
@@ -19616,7 +19640,7 @@ static int ios_x64_image_is_host_data( const void *base, size_t size )
 #ifdef WINE_IOS
     struct file_view *view;
 
-    if (!ios_x64_image_nocopy_enabled()) return 0;
+    /* VPROT_X64DATA is only ever set under the switch or by x64-image-auto, so the flag alone decides. */
     if (!(view = find_view( base, 0 ))) return 0;
     if (!(view->protect & VPROT_X64DATA)) return 0;
     return ios_x64_image_view_covers( (uintptr_t)view->base, view->size, (uintptr_t)base, size );
@@ -28280,7 +28304,7 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
      * the section pass and the eager copy loop below see the mark (see
      * ios_x64_image_is_host_data). update_arm64ec_ranges has run: a hybrid
      * image carries VPROT_ARM64EC by now. */
-    if (ios_x64_image_nocopy_enabled() && !ios_map_resource_view && !ios_wow_base() &&
+    if ((ios_x64_image_nocopy_enabled() || ios_x64_image_auto_nocopy( total_size )) && !ios_map_resource_view && !ios_wow_base() &&
         nt->FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64 &&
         nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
         !(view->protect & VPROT_ARM64EC) && !image_info->is_hybrid && !image_info->wine_builtin)
@@ -28289,8 +28313,10 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
         view->protect |= VPROT_X64DATA;
         if (x64_images++ < 64)
             dprintf( 2, "[x64-image] %s %p+0x%lx mapped without a pool copy (pure x64: the emulator runs "
-                        "it at the PE VA; MADEIRA_X64_IMAGE_NOCOPY)\n",
-                     debugstr_us(nt_name), ptr, (unsigned long)total_size );
+                        "it at the PE VA; %s)\n",
+                     debugstr_us(nt_name), ptr, (unsigned long)total_size,
+                     ios_x64_image_nocopy_enabled() ? "MADEIRA_X64_IMAGE_NOCOPY" :
+                     "x64-image-auto: the image is larger than the free pool");
     }
     ios_fft_arena_patch( ptr, nt, sec, total_size, nt_name );   /* ml1299 */
 #endif
@@ -35876,6 +35902,24 @@ void ios_reserve_fex_arena(void)
         SIZE_T size = plan[i].size;
         void *base;
         kern_return_t kr;
+
+        /* short-map-arena: on a 454 GB map (task ceiling between 64 GB and 496 GB)
+         * every step above 4 GB fails and the 4 GB step leaves only ~1 GB of the ~5 GB
+         * band for the guest (StS2 on iPhone19,4: its 895 MB image then fails to map).
+         * Working StS2 runs use 1.4 to 2.1 GB of their arena, so a 3 GB arena is enough
+         * there. Never taken on a 512 GB map (the 16 GB step succeeds first) or a 63 GB
+         * map (ceiling below 64 GB). env.MADEIRA_SHORT_MAP_ARENA_3GB = 0 turns it off. */
+        if (size == 0x100000000ull && arena_task_max > 0x1000000000ull && arena_task_max < 0x7c00000000ull)
+        {
+            const char *sm = getenv( "MADEIRA_SHORT_MAP_ARENA_3GB" );
+            if (!(sm && sm[0] == '0'))
+            {
+                size = 0xc0000000ull;
+                dprintf( 2, "[fex-arena] short-map-arena: task ceiling 0x%llx, using a 3 GB arena for %s "
+                            "(MADEIRA_SHORT_MAP_ARENA_3GB=0 keeps 4 GB)\n",
+                         arena_task_max, plan[i].what );
+            }
+        }
 
         /* madeira-bcd: env.MADEIRA_SC_PA_POOLS = 1 moves the first candidate 4 GB
          * up and holds the 4 GB below it (ios_sc_pa_hold_arena); without it this
