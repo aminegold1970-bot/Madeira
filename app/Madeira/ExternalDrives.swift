@@ -188,6 +188,16 @@ final class ExternalDrives: ObservableObject {
     private static func listInSteamClient(_ relative: [String]) {
         guard !relative.isEmpty else { return }
         let paths = [SteamRuntimeFiles.relativeRoot] + relative
+        // DJMAX RESPECT V (Sentry Nov 16, 0.2.26): a drive held a library at its top (SteamLibrary_Win) and Madeira's
+        // own one inside it (SteamLibrary_Win/SteamLibrary); both were written, but Valve's client later listed only the
+        // top one and the game in the inner one stopped with code 41. Log such pairs so the next report shows whether
+        // the client dropped the inner library (cause not proven).
+        // env.MADEIRA_EXTERNAL_NESTED_LOG = 0 turns the line off.
+        for outer in relative where MadeiraConfig.flag("MADEIRA_EXTERNAL_NESTED_LOG", fallback: true) {
+            for inner in relative where inner.hasPrefix(outer + "/") {
+                LogStore.shared.log("[external] nested libraries: C:\\\(outer.replacingOccurrences(of: "/", with: "\\")) holds C:\\\(inner.replacingOccurrences(of: "/", with: "\\")); both are listed in libraryfolders.vdf")
+            }
+        }
         // Drive libraries: a leftover entry above a drive's Steam library (C:\External\steam
         // when the games are in C:\External\steam\SteamLibrary) is removed from Steam's
         // libraryfolders.vdf, so Valve's client lists the real library and Dock does not stop
@@ -652,15 +662,35 @@ struct ExternalDrivesSection: View {
                     guard copied == size else { throw Failure(errorDescription: "The copy of \(file.lastPathComponent) does not match.") }
                 }
             }
-            // Check the whole copy before anything is deleted.
+            // Check the whole copy before anything is deleted. Both sides are listed by
+            // path relative to their own folder (no shared path prefix to mismatch, such
+            // as /private/var vs /var through the drive's link) and by Unicode-normalized
+            // name, so a drive that stores names in another form is not a false mismatch.
             for (index, item) in items.enumerated() {
-                func listing(_ list: [(URL, Int64)], base: URL) -> [String: Int64] {
-                    Dictionary(list.map { (String($0.0.path.dropFirst(base.path.count)), $0.1) }, uniquingKeysWith: { a, _ in a })
+                func tree(_ root: URL) -> [String: Int64] {
+                    var out: [String: Int64] = [:], isDir: ObjCBool = false
+                    guard fm.fileExists(atPath: root.path, isDirectory: &isDir) else { return out }
+                    func size(_ path: String) -> Int64 { ((try? fm.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? -1 }
+                    if !isDir.boolValue { out[""] = size(root.path); return out }
+                    guard let walker = fm.enumerator(atPath: root.path) else { return out }
+                    while let relative = walker.nextObject() as? String {
+                        let full = root.appendingPathComponent(relative).path
+                        guard (try? fm.attributesOfItem(atPath: full))?[.type] as? FileAttributeType == .typeRegular else { continue }
+                        out[relative.precomposedStringWithCanonicalMapping] = size(full)
+                    }
+                    return out
                 }
-                let copied = listing(files(item.to), base: item.to)
+                let copied = tree(item.to)
                 // The original is listed again, in case it changed or was only partly read.
-                let original = listing(files(item.from), base: item.from)
-                guard failure == nil, copied == original, original == listing(sources[index], base: item.from) else {
+                let original = tree(item.from)
+                guard copied == original, original.count == sources[index].count else {
+                    let missing = original.keys.filter { copied[$0] == nil }.sorted()
+                    let extra = copied.keys.filter { original[$0] == nil }.sorted()
+                    let sizes = original.keys.filter { copied[$0] != nil && copied[$0] != original[$0] }.sorted()
+                    LogStore.shared.log("[move] check failed for \(item.from.lastPathComponent): copy \(copied.count) files, original \(original.count), first listing \(sources[index].count); missing \(missing.count) extra \(extra.count) size-differs \(sizes.count)")
+                    for name in missing.prefix(5) { LogStore.shared.log("[move] check: missing from the copy: \(name) (\(original[name] ?? -1) bytes)") }
+                    for name in extra.prefix(5) { LogStore.shared.log("[move] check: only in the copy: \(name) (\(copied[name] ?? -1) bytes)") }
+                    for name in sizes.prefix(5) { LogStore.shared.log("[move] check: size differs: \(name) copy \(copied[name] ?? -1) original \(original[name] ?? -1)") }
                     throw Failure(errorDescription: "The copy is incomplete (\(copied.count) of \(original.count) files).")
                 }
             }
