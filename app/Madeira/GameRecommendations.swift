@@ -1224,8 +1224,12 @@ enum GameRecommendations {
     /// Version 8 (Nightly 0.2.29 build 89): the list is exactly the config Cameron tested on the iPad (games/battlenet/try10-alert-recheck.txt).
     /// v6 had dropped MADEIRA_X64_IMAGE_NOCOPY, every MADEIRA_POOL_* line, pool-low, MADEIRA_SPAWN_BLOCK and MADEIRA_ALERT_RECHECK_MS and changed
     /// the child arguments, so Reset to Recommended broke Battle.net. MADEIRA_SHARED_SECTION_EXEC is not in this list (Overwatch 2 is not proven).
+    /// v9 (bnettest20): v8 plus env.MADEIRA_SHARED_SECTION_EXEC = 1, which is exactly the config Cameron tested for Overwatch 2
+    /// (games/battlenet/try11-ow2.txt). Overwatch_loader.dll maps one 1 MB section twice (an execute view and a write view); without
+    /// the switch the execute view is replaced by a JIT-pool copy, so the code written through the other view never reaches it.
+    /// env.MADEIRA_SHARED_SECTION_EXEC = 0 turns it off. Not in the Nightly list until an Overwatch 2 device run is clean.
     static let battleNet = GameRecommendation(
-        id: "battle-net", title: "Battle.net", version: 8,
+        id: "battle-net", title: "Battle.net", version: 9,
         config: """
         # Madeira's recommended settings for Battle.net.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -1248,6 +1252,7 @@ enum GameRecommendations {
         env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
         env.WINEDLLOVERRIDES = locationapi=d
         env.MADEIRA_ALERT_RECHECK_MS = 500
+        env.MADEIRA_SHARED_SECTION_EXEC = 1
         env.MADEIRA_CHILD_ARGS = Battle.net.exe --enable-logging=stderr --v=0 --use-angle=d3d11 --in-process-gpu --renderer-process-limit=2 --disable-gpu-process-for-dx12-info-collection --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --log-severity=info --disable-remote-fonts --disable-quic --disable-gpu-rasterization
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2
