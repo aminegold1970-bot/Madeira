@@ -116,14 +116,17 @@ bnet_lines = presets['battle-net']['lines']
 # Version 5 (BattleNet Test 9, 2026-11-15): web fonts off, or its pages draw no text.
 assert presets['battle-net']['version'] == 7   # v7: exactly games/battlenet/try11-ow2.txt (try10 + SHARED_SECTION_EXEC = 1)
 assert 'env.MADEIRA_SHARED_SECTION_EXEC = 1' in presets['battle-net']['lines']
-for line in ('pool-split = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
+# v7 is exactly the config tested on the iPad (games/battlenet/try11-ow2.txt = try10 + SHARED_SECTION_EXEC): these lines,
+# the 32-bit Chromium arguments from try10, and the pool lines v6 had wrongly dropped (bnettest18 log e03441ee).
+for line in ('pool-split = 1', 'pool-low = 1', 'swap-mb = 4096', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
+             'env.MADEIRA_X64_IMAGE_NOCOPY = 1', 'env.MADEIRA_POOL_BIG_MAX = 1', 'env.MADEIRA_POOL_CODE_KEEP_BIG = 0',
+             'env.MADEIRA_POOL_HEAD_RESERVE_MB = 256', 'env.MADEIRA_POOL_LOW_IMAGES = 1', 'env.MADEIRA_POOL_RECYCLE_IMAGES = 1',
+             'env.MADEIRA_SPAWN_BLOCK = ClientSdkFirewallHelper', 'env.MADEIRA_ALERT_RECHECK_MS = 500',
              'env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe'):
     assert line in bnet_lines, ('battle-net', line)
 child = [l for l in bnet_lines if l.startswith('env.MADEIRA_CHILD_ARGS = Battle.net.exe ')]
-assert len(child) == 1 and '--renderer-process-limit=1' in child[0] and '--jitless' not in child[0] \
-    and 'MAP *.googlevideo.com ~NOTFOUND' in child[0] and child[0].endswith(' --disable-remote-fonts'), child
-assert not any(l.startswith(('env.MADEIRA_SC_PA_POOLS', 'pool-low', 'env.MADEIRA_X64_IMAGE_NOCOPY')) for l in bnet_lines), \
-    'a 32-bit Chromium: none of the 64-bit Chromium lines'
+assert len(child) == 1 and '--renderer-process-limit=2' in child[0] and '--jitless' not in child[0] \
+    and 'MAP *.googlevideo.com ~NOTFOUND' in child[0] and '--disable-remote-fonts' in child[0], child
 assert 'if let mode = rec.launchMode { entry.launchMode = mode == "desktop" ? mode : nil }' in apply_src
 assert 'if let on = rec.startServices { entry.startServices = on ? true : nil }' in apply_src
 # Each list in the Steam title table is recognised once.
