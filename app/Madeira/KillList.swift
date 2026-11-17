@@ -36,24 +36,44 @@ enum KillList {
     static let maxEntries = 30
 
     /// Names no list may touch: the kill list itself, the config plumbing, the Get Help channel.
-    static let neverKill: Set<String> = ["MADEIRA_KILLLIST", "MADEIRA_ENV_LOCKED", "MADEIRA_CFG_GAME", "MADEIRA_SHARED_CONFIGS", "MADEIRA_GET_HELP"]
-
+    static let neverKill: Set<String> = ["MADEIRA_KILLLIST", "MADEIRA_ENV_LOCKED", "MADEIRA_CFG_GAME", "MADEIRA_SHARED_CONFIGS",
+                                          "MADEIRA_RESPAWN_GUARD", "MADEIRA_JIT_SIGNING_CHECK", "MADEIRA_JIT_SHORTCUT", "MADEIRA_JITLESS", "MADEIRA_JIT_ENV_INHERIT"]
+    /// ...and every name starting with one of these: the front end (controller and keyboard navigation), the
+    /// signing refresh, Get Help and its offer, the new look's pad. Turning these off can lock a player out of
+    /// the app, so a list can never touch them (review finding: neverKill was too thin).
+    static let neverKillPrefixes = ["MADEIRA_FRONTEND", "MADEIRA_SIGNING", "MADEIRA_GET_HELP", "MADEIRA_NEW_LOOK"]
     struct Entry: Codable, Equatable { let name: String; let builds: [String]?; let reason: String }
-    struct File: Codable { let format: Int; let made: String; let entries: [Entry] }
+    struct File: Codable { let format: Int; let kind: String; let made: String; let entries: [Entry] }
 
     /// A switch name Madeira will set: MADEIRA_ then capitals, digits and underscores.
     static func safeName(_ name: String) -> Bool {
-        guard name.hasPrefix("MADEIRA_"), name.count <= 70, !neverKill.contains(name) else { return false }
+        guard name.hasPrefix("MADEIRA_"), name.count <= 70, !neverKill.contains(name),
+              !neverKillPrefixes.contains(where: { name.hasPrefix($0) }) else { return false }
         return name.unicodeScalars.allSatisfy { ("A"..."Z").contains($0) || ("0"..."9").contains($0) || $0 == "_" }
     }
 
     /// The entries of a file, or nil when it is not a file Madeira knows. A file with one unsafe entry is refused whole.
     static func parse(_ data: Data) -> [Entry]? {
-        guard let file = try? JSONDecoder().decode(File.self, from: data), file.format == 1,
-              file.entries.count <= maxEntries,
-              file.entries.allSatisfy({ safeName($0.name) && $0.reason.count <= 200 && ($0.builds.map { !$0.isEmpty && $0.allSatisfy { !$0.isEmpty && $0.count >= 3 && $0.count <= 80 } } ?? true) })
+        guard let file = try? JSONDecoder().decode(File.self, from: data), file.format == 1, file.kind == "killlist",
+              madeDate(file.made) != nil, file.entries.count <= maxEntries,
+              file.entries.allSatisfy({ safeName($0.name) && !$0.reason.isEmpty && $0.reason.count <= 200 && oneLine($0.reason)
+                                        && ($0.builds.map { !$0.isEmpty && $0.allSatisfy(goodBuildToken) } ?? true) })
         else { return nil }
         return file.entries
+    }
+
+    /// One line of plain text: no newline, no control character.
+    static func oneLine(_ text: String) -> Bool { text.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) } }
+
+    /// A build token names a version: 4 to 80 characters with at least one digit (so "0.2.29", not "0" or "Madeira").
+    static func goodBuildToken(_ t: String) -> Bool { t.count >= 4 && t.count <= 80 && t.contains(where: \.isNumber) && oneLine(t) }
+
+    /// `made` as a date: ISO 8601 UTC like 2026-11-17T17:00:00.000Z (the server's toISOString), else nil.
+    static func madeDate(_ text: String) -> Date? {
+        guard text.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$"#, options: .regularExpression) != nil else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = text.contains(".") ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
+        return f.date(from: text)
     }
 
     /// The entries that apply to `build` (its label), in file order.
@@ -102,12 +122,18 @@ enum KillList {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("KillList", isDirectory: true)
     }
-    private static var dataURL: URL { folder.appendingPathComponent("kill-list.json") }
-    private static var signatureURL: URL { folder.appendingPathComponent("kill-list.sig") }
+    /// One file, written in one atomic step: the signature on the first line, then the signed body exactly as received.
+    private static var signedURL: URL { folder.appendingPathComponent("kill-list.signed") }
 
+    /// (signature, body) of the kept file, or nil.
+    private static func keptParts() -> (String, Data)? {
+        guard let all = try? Data(contentsOf: signedURL), let nl = all.firstIndex(of: 0x0A),
+              let sig = String(data: all[..<nl], encoding: .utf8) else { return nil }
+        return (sig, all[all.index(after: nl)...])
+    }
     /// The kept list's entries, checked against the signature; nil when there is none or it fails.
     static func keptEntries() -> [Entry]? {
-        guard let data = try? Data(contentsOf: dataURL), let sig = try? String(contentsOf: signatureURL, encoding: .utf8) else { return nil }
+        guard let (sig, data) = keptParts() else { return nil }
         guard SharedConfigs.verify(data, signature: sig) else {
             fputs("[killlist] kept file failed its signature check; not used\n", stderr)
             return nil
@@ -133,8 +159,8 @@ enum KillList {
         say("[killlist] \(turnedOff.count) switch\(turnedOff.count == 1 ? "" : "es") off by the team's list (a game's own config line still wins)")
     }
 
-    /// The file's `made` time (ISO 8601 UTC, so text order is time order), or nil.
-    static func madeStamp(_ data: Data) -> String? { (try? JSONDecoder().decode(File.self, from: data))?.made }
+    /// The file's `made` time, or nil.
+    static func madeStamp(_ data: Data) -> Date? { (try? JSONDecoder().decode(File.self, from: data)).flatMap { madeDate($0.made) } }
 
     /// Asks the Get Help server for the newest list, at most every `refreshEvery`. Does not wait.
     static func refresh() {
@@ -148,20 +174,24 @@ enum KillList {
         request.setValue(key, forHTTPHeaderField: "x-madeira-key")
         URLSession.shared.dataTask(with: request) { data, response, _ in
             let http = response as? HTTPURLResponse
+            // A redirect to another host is not our server: ignore.
+            guard http?.url?.host == GetHelpCore.server.host else {
+                LogStore.shared.log("[killlist] newest list: answered by another host; ignored")
+                return
+            }
             guard http?.statusCode == 200, let data, let sig = http?.value(forHTTPHeaderField: "x-madeira-signature"),
                   SharedConfigs.verify(data, signature: sig), let entries = parse(data) else {
                 LogStore.shared.log("[killlist] newest list: not used (status \(http?.statusCode ?? 0)); the kept one stays")
                 return
             }
             // An older signed file than the kept one is a replay: keep what we have.
-            if let made = madeStamp(data), let keptMade = (try? Data(contentsOf: dataURL)).flatMap(madeStamp), made < keptMade {
+            if let made = madeStamp(data), let keptMade = keptParts().flatMap({ madeStamp($0.1) }), made < keptMade {
                 LogStore.shared.log("[killlist] newest list is older than the kept one; ignored")
                 return
             }
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try data.write(to: dataURL, options: .atomic)
-                try Data(sig.utf8).write(to: signatureURL, options: .atomic)
+                try (Data((sig.trimmingCharacters(in: .whitespacesAndNewlines) + "\n").utf8) + data).write(to: signedURL, options: .atomic)
                 LogStore.shared.log("[killlist] newest list kept: \(entries.count) entr\(entries.count == 1 ? "y" : "ies"); applies from the next start")
             } catch {
                 LogStore.shared.log("[killlist] could not keep the list: \(error.localizedDescription)", level: .error)
