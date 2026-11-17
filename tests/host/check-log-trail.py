@@ -110,7 +110,7 @@ require(store.count('try? LogRuns.initialHeader().write(to: logFileURL, atomical
         'the log starts with the summary block (at start and after Clear)')
 require('static let headerBytes = 4096' in trail and 'data.count == headerBytes' in trail, 'the block is a fixed size, rewritten in place')
 require('String(decoding: head, as: UTF8.self) == firstLine' in trail, 'the block is rewritten only while the file still starts with it')
-require('LogRuns.start(title: entry.title, store: store, windowsPath: entry.windowsPath)' in trail
+require('LogRuns.start(title: entry.title, store: store, windowsPath: entry.windowsPath, settings: RunLedger.settingsText(entry))' in trail
         and 'LogRuns.began(title: entry.title)' in trail and 'LogRuns.stepped(name, seconds: seconds)' in trail
         and 'LogRuns.ended(why + ", " + code' in trail and 'LogRuns.previousRun(' in trail, 'runs start, step, end, and the previous run is noted')
 require('static func lastRunText(game: String? = nil, maxBytes: Int = 200_000' in trail, 'one game\'s last run for Get Help: LogRuns.lastRunText(game:)')
