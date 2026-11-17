@@ -114,16 +114,19 @@ for ident in ('battle-net', 'battle-net-setup'):
     assert presets[ident]['switches'].endswith('launchMode: "desktop", startServices: true'), (ident, presets[ident]['switches'])
 bnet_lines = presets['battle-net']['lines']
 # Version 5 (BattleNet Test 9, 2026-11-15): web fonts off, or its pages draw no text.
-assert presets['battle-net']['version'] == 6   # v6: env.MADEIRA_ALERT_RECHECK_MS = 200 (battle-net-alert-recheck / woa-recheck, the freeze fix)
-assert 'env.MADEIRA_ALERT_RECHECK_MS = 200' in presets['battle-net']['lines']
-for line in ('pool-split = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
-             'env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe'):
+assert presets['battle-net']['version'] == 8   # v8 (Nightly 0.2.29 build 89): exactly the proven try10 config (games/battlenet/try10-alert-recheck.txt)
+assert 'env.MADEIRA_ALERT_RECHECK_MS = 500' in presets['battle-net']['lines']
+for line in ('pool-split = 1', 'pool-low = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
+             'env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe',
+             'env.MADEIRA_X64_IMAGE_NOCOPY = 1', 'env.MADEIRA_POOL_BIG_MAX = 1', 'env.MADEIRA_POOL_CODE_KEEP_BIG = 0',
+             'env.MADEIRA_POOL_HEAD_RESERVE_MB = 256', 'env.MADEIRA_POOL_LOW_IMAGES = 1', 'env.MADEIRA_POOL_RECYCLE_IMAGES = 1',
+             'env.MADEIRA_SPAWN_BLOCK = ClientSdkFirewallHelper'):
     assert line in bnet_lines, ('battle-net', line)
+# Overwatch 2's shared-section line is not proven: it stays in the Battle.net test builds only.
+assert not any('MADEIRA_SHARED_SECTION_EXEC' in l for l in bnet_lines)
 child = [l for l in bnet_lines if l.startswith('env.MADEIRA_CHILD_ARGS = Battle.net.exe ')]
-assert len(child) == 1 and '--renderer-process-limit=1' in child[0] and '--jitless' not in child[0] \
-    and 'MAP *.googlevideo.com ~NOTFOUND' in child[0] and child[0].endswith(' --disable-remote-fonts'), child
-assert not any(l.startswith(('env.MADEIRA_SC_PA_POOLS', 'pool-low', 'env.MADEIRA_X64_IMAGE_NOCOPY')) for l in bnet_lines), \
-    'a 32-bit Chromium: none of the 64-bit Chromium lines'
+assert len(child) == 1 and '--renderer-process-limit=2' in child[0] and '--use-angle=d3d11' in child[0] and '--jitless' not in child[0] \
+    and 'MAP *.googlevideo.com ~NOTFOUND' in child[0] and '--disable-remote-fonts' in child[0] and child[0].endswith(' --disable-gpu-rasterization'), child
 assert 'if let mode = rec.launchMode { entry.launchMode = mode == "desktop" ? mode : nil }' in apply_src
 assert 'if let on = rec.startServices { entry.startServices = on ? true : nil }' in apply_src
 # Each list in the Steam title table is recognised once.
