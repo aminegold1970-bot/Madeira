@@ -190,6 +190,10 @@ for ident, p in presets.items():
     if ident in ('dark-souls-remastered', 'dark-souls-iii'):
         p['tested'], p['fork'] = [line for line in p['lines'][2:] if not line.startswith('#')], []
         continue
+    # Battle.net v7 is the iPad-tested file as it is (try11-ow2.txt): its four defaults are plain lines with no comment before them.
+    if ident == 'battle-net':
+        p['tested'], p['fork'] = p['lines'][2:], []
+        continue
     # These lists were tested without madeira-bcd's defaults.
     if ident in ('standard', 'fallout-new-vegas', 'fallout-3', 'black-ops-1', 'black-ops-2', 'borderlands-2', 'persona-3-reload', 'avicii-invector',
                   'satisfactory-steam', 'melonloader', 'final-fantasy-resonance', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3', 'blue-prince'):
