@@ -53,6 +53,8 @@ OVERLAY = {
                         "restart; every other game starts right after them in the same session. 1: always a session of their "
                         "own; 0: never"},
     # (shared-configs) app/Madeira/SharedConfigs.swift.
+    "env.MADEIRA_BULK_ACTIONS": {"category": "App & front end", "title": "All games: Reset All and Verify All", "kind": "bool", "default": "1",
+                "note": "The Settings section that resets or verifies every game at once. 0 hides it (madeira.cfg only). Read when Settings opens."},
     "env.MADEIRA_SHARED_CONFIGS": {"category": "App & front end", "title": "Shared settings from other players", "kind": "bool", "default": "1",
                 "note": "Settings other players said work for a game, approved by Madeira, used as that game's recommended settings when it has no list of its own; Madeira asks Keep or Undo the first time. 0 turns it off. Read at app start."},
     "env.MADEIRA_KILLLIST": {"category": "App & front end", "title": "Switches the team turned off", "kind": "bool", "default": "1",
