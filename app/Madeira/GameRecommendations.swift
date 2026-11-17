@@ -1554,6 +1554,8 @@ extension GameRecommendations {
                    programs: ["lanoire.exe", "playlan.exe"], steamPrograms: [], list: laNoire),
         SteamTitle(appIDs: [2524850], folders: ["denshattack"],
                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
+        SteamTitle(appIDs: [400], folders: ["portal"],
+                   programs: [], steamPrograms: [], list: portal),
         SteamTitle(appIDs: [8190], folders: ["just cause 2"],
                    programs: ["justcause2.exe"], steamPrograms: [], list: justCause2),
         SteamTitle(appIDs: [460920], folders: ["steep"],
@@ -1994,6 +1996,28 @@ extension GameRecommendations {
         """,
         avx: false, nvidia: false, wineVCRT: false, display: "fit")
 
+
+    /// Portal (Steam 400; hl2.exe is a 32-bit program).
+    /// Sentry Nov 16-17 (0.2.26, iPhone14,5, iOS 27.0.1; GET-HELP-LOGS-119 and -13J): when the map ended at 0x7180000000 (454 GB),
+    /// "[wow-window] refused: map too small (5893 MB free VA; a window needs 4096 MB plus MADEIRA_WOW_MIN_FREE_GB=8 left over)",
+    /// then "BOOT FAILED at stage 'guest-window-reserve'" (0xc0000017) and Dock code 45. 5893 MB is 1797 MB above the window,
+    /// so a 1 GB margin passes the rule (the MIN_FREE_GB = 2 other lists use would still refuse). The log also shows the JIT
+    /// pool's RW alias at 0x7000000000, the only slot a short map offers, so the window may still not fit: not proven that
+    /// Portal then runs. On a 512 GB map (report 13K) the line does nothing. Not device-tested.
+    static let portal = GameRecommendation(
+        id: "portal", title: "Portal", version: 1,
+        config: """
+        # Madeira's recommended settings for Portal.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_WOW_MIN_FREE_GB = 1
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        avx: false, nvidia: false, wineVCRT: false, display: "fit")
 
     /// Denshattack! (Steam App ID 2524850). Ported on 2026-10-26 from the tested list for it in thebcd69's BCD (its version
     /// 1); not device-tested here.
