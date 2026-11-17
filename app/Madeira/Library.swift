@@ -2799,6 +2799,17 @@ struct LibraryDetail: View {
             LogStore.shared.log("[debug-log] level \(level.title) for \(entry.title)")
         })
     }
+    /// (crash-debug-row) Every build but the test one: the Crash level's lines on or off in this game's own config.
+    private var crashDebug: Binding<Bool> {
+        Binding(get: { DebugLogging.level(of: bcd.configText) == .crash }, set: { on in
+            // Read the file fresh (Mods writes it directly), not the page's copy.
+            let text = DebugLogging.apply(on ? .crash : .off, to: GameProfile(windowsPath: entry.windowsPath).text)
+            bcd.configText = text
+            GameProfile(windowsPath: entry.windowsPath).text = text
+            let own = text.split(whereSeparator: \.isNewline).filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("env.WINEDEBUG") }.count > (on ? 1 : 0)
+            LogStore.shared.log("[debug-log] crash debug \(on ? "on" : "off") for \(entry.title)" + (own ? " (this game's own WINEDEBUG line is overridden while on)" : ""))
+        })
+    }
     private func reloadBCD() {
         bcd = BCDGameValues(windowsPath: entry.windowsPath)
         bcd.unityIL2CPP = BCDLaunch.isUnityIL2CPP(entry)
@@ -3504,6 +3515,16 @@ struct LibraryDetail: View {
                 DebugResetButton(entry: entry) { reloadBCD() }
             } footer: {
                 Text(verbatim: "Test build only. A level adds plain env lines to This game's config (never madeira.cfg); changing it or choosing Off removes exactly those lines. Applies at the next start. Copy debug info copies the game, build, level, how this config differs from Madeira's Recommended settings, and the config. Share this game's logs zips only this game's last run and its config. Reset to clean state removes the Debug logging lines and the lines Get Help added.")
+            }
+        }
+        // (crash-debug-row) Every other build: one switch, Crash debug, for this game only. It writes the same
+        // lines as the test build's "Crash" level (DebugLogging.Level.crash) and Off takes them out again.
+        if !DebugLogging.available {
+            Section {
+                Toggle(isOn: crashDebug) { Text(verbatim: "Crash debug") }
+                    .padItem("ga-crash-debug", cornerRadius: 12, inset: -6) { crashDebug.wrappedValue.toggle() }
+            } footer: {
+                Text(verbatim: "For a game that crashes: turn this on, start the game and play until it crashes, then tap Share Logs below and send that file. While it is on, the log also lists the files the game loads and the errors it hits, so the game can run slower and the log gets bigger. Turn it off when you are done. Takes effect the next time you start the game.")
             }
         }
         // (get-help) While lines Get Help added are in this game's config (GetHelpView.swift).
