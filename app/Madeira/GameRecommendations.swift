@@ -1128,6 +1128,68 @@ enum GameRecommendations {
         env.MADEIRA_EC_HOOK_TRACE = 0
         """)
 
+    // MARK: Engine presets (engine-auto-presets)
+
+    /// [engine-presets] An engine a game's own folder shows (by files only; nothing is run). Used for a game
+    /// with no list of its own and nothing written for it yet (GameRecommendationsApply.enginePreset), never
+    /// for a game that has a list, a config or a mark already.
+    enum Engine: String, CaseIterable {
+        case unity, mono, dotnet, jvm
+
+        /// Files beside the program (or in the game's folder) that show the engine, first match wins by case order.
+        var markers: [String] {
+            switch self {
+            case .unity: return ["UnityPlayer.dll"]
+            case .mono: return ["mono-2.0-bdwgc.dll", "mono-2.0-sgen.dll"]
+            case .dotnet: return ["coreclr.dll", "hostfxr.dll"]
+            case .jvm: return ["jvm.dll", "jre\\bin\\server\\jvm.dll", "runtime\\bin\\server\\jvm.dll", "jre\\bin\\client\\jvm.dll"]
+            }
+        }
+
+        /// The off switch: `env.MADEIRA_ENGINE_PRESET_<ENGINE> = 0` in madeira.cfg (and `MADEIRA_ENGINE_PRESETS = 0` for all).
+        var switchName: String { "MADEIRA_ENGINE_PRESET_" + rawValue.uppercased() }
+
+        /// The lines after the standard list's. None yet: no engine has a line proven for it (a Unity video line,
+        /// MADEIRA_WG_64BIT, is an open idea in INDEX, not a result). The preset is then the standard text with the
+        /// engine in the mark and the log; a proven line is added here, and the version bumped, when a game earns one.
+        var extraLines: [String] { [] }
+
+        var title: String {
+            switch self {
+            case .unity: return "Unity games without a list of their own"
+            case .mono: return "Mono games without a list of their own"
+            case .dotnet: return ".NET games without a list of their own"
+            case .jvm: return "Java games without a list of their own"
+            }
+        }
+    }
+
+    /// The preset for an engine: the standard line, then the engine's own.
+    static func enginePreset(_ engine: Engine) -> GameRecommendation {
+        let name = engine == .dotnet ? ".NET" : engine.rawValue.capitalized
+        // The standard list's own lines (so a newer standard list reaches presets: its version is the preset's).
+        let body = standard.config.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") }
+        let lines = ["# Madeira's settings for a \(name) game without a list of its own.",
+                     "# Reset to Recommended, at the bottom of the game's settings, brings them back."] + body + engine.extraLines
+        return GameRecommendation(id: "engine-" + engine.rawValue, title: engine.title, version: standard.version,
+                                  config: lines.joined(separator: "\n"))
+    }
+
+    /// The engine a game's folder shows, nil for none. `windowsPath`: a program (its folder is looked at) or a
+    /// Steam game's install folder. Installers, redistributables and Unity's crash handler show nothing.
+    static func engine(windowsPath: String, fileExists: (String) -> Bool) -> Engine? {
+        let path = windowsPath.replacingOccurrences(of: "/", with: "\\").trimmingSuffix("\\")
+        guard let cut = path.lastIndex(of: "\\") else { return nil }
+        let last = path[path.index(after: cut)...].lowercased()
+        let isFile = last.hasSuffix(".exe") || last.hasSuffix(".bat")
+        if isFile, ["unitycrashhandler", "unins", "setup", "vc_redist", "dxsetup", "dotnet", "windowsdesktop"].contains(where: last.hasPrefix) {
+            return nil
+        }
+        let folder = isFile ? String(path[..<cut]) : path
+        guard !folder.isEmpty else { return nil }
+        return Engine.allCases.first { e in e.markers.contains { fileExists(folder + "\\" + $0) } }
+    }
+
     /// [melonloader] A game modded with MelonLoader 0.7 (recognised by its version.dll proxy and
     /// MelonLoader folder beside the program), when the game has no list of its own. A Test 8 Get Help
     /// report (PvZ Fusion, PlantsVsZombiesRH.exe, iPhone12,1): ~4 s in, version.dll asks for an unhinted
