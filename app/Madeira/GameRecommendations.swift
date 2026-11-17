@@ -1536,12 +1536,12 @@ extension GameRecommendations {
                    programs: [], steamPrograms: [], list: minecraftDungeons2),
         SteamTitle(appIDs: [2524850], folders: ["denshattack"],
                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
+        SteamTitle(appIDs: [8190], folders: ["just cause 2"],
+                   programs: ["justcause2.exe"], steamPrograms: [], list: justCause2),
         SteamTitle(appIDs: [460920], folders: ["steep"],
                    programs: ["steep.exe"], steamPrograms: [], list: steep),
         SteamTitle(appIDs: [242760], folders: ["the forest"],
                    programs: ["theforest.exe"], steamPrograms: [], list: theForest),
-        SteamTitle(appIDs: [292030], folders: ["the witcher 3"],
-                   programs: ["witcher3.exe"], steamPrograms: [], list: witcher3),
         SteamTitle(appIDs: [1569580], folders: ["blue prince"],
                    programs: ["blue prince.exe"], steamPrograms: [], list: bluePrince),
         SteamTitle(appIDs: [2679460], folders: ["metaphor refantazio", "metaphor: refantazio"],
@@ -1948,6 +1948,21 @@ extension GameRecommendations {
         """,
         avx: true)
 
+    /// Just Cause 2 (Steam 8190): Steam's CEG step for the game's exe ended with
+    /// code 55 on the default settings (three Get Help reports, Madeira Nightly 0.2.23,
+    /// iPhone16,1) and passed with the input-desktop keep switch off (two reports; the
+    /// game then ran 52 s and 203 s). Only this game's list turns it off: Counter-Strike 2
+    /// needs it on. The cause is not proven: no log shows the switch acting
+    /// (notes/jc2-ceg-55-2026-11-16.md).
+    static let justCause2 = GameRecommendation(
+        id: "just-cause-2", title: "Just Cause 2", version: 1,
+        config: """
+        # Madeira's recommended settings for Just Cause 2.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_KEEP_INPUT_DESKTOP = 0
+        """)
+
     /// Steep (Ubisoft; Epic and Steam 460920): the session ended about 1 s after start because the
     /// program it starts is a stub that hands off to Ubisoft Connect and exits at once (a community fork's
     /// report from the Epic library; idea only). env.MADEIRA_WAIT_CHILDREN = 1 is our existing rule for that
@@ -1977,20 +1992,6 @@ extension GameRecommendations {
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.WINEDLLOVERRIDES = avrt=
         """)
-
-    /// The Witcher 3: Wild Hunt (Steam 292030): the game uses AVX without checking CPUID, so with the
-    /// library's AVX off it stops at its first AVX instruction with c000001d (illegal instruction) (a
-    /// community fork's report; idea only). The standard line with the game's AVX switch on (Game details).
-    /// Program name witcher3.exe from the game's bin\x64 / bin\x64_dx12 layout, not from one of our logs.
-    /// Not device-tested.
-    static let witcher3 = GameRecommendation(
-        id: "witcher-3", title: "The Witcher 3", version: 1,
-        config: """
-        # Madeira's recommended settings for The Witcher 3.
-        # Reset to Recommended, at the bottom of the game's settings, brings them back.
-        env.MADEIRA_EC_HOOK_TRACE = 0
-        """,
-        avx: true)
 
     /// Blue Prince (Steam 1569580, Unity IL2CPP): "Unhandled illegal instruction" 0xC000001D ~97 s in, the
     /// bytes at the fault are a VEX (AVX) instruction, log avx=0 (Sentry, Test 18). The game's AVX switch on.

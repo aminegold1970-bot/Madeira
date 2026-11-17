@@ -74,7 +74,7 @@ MERGED = {'msfs-2024', 'counter-strike-2', 'breakneck', 'spelunky-2', 'albion-on
           'batman-arkham-city-goty', 'trails-in-the-sky-1st-chapter', 'subnautica-2', 'rdr1-steam', 'resident-evil-requiem', 'resident-evil-requiem-demo',
           'life-is-strange-remastered', 'life-is-strange-2', 'project-zomboid', 'spiderheck', 'rounds', 'plateup',
           'final-fantasy-tactics-ivalice-chronicles', 'jetboard-joust', 'dead-as-disco', 'tung', 'sekiro-shadows-die-twice', 'stardew-valley', 'slay-the-spire-2',
-          'glyphica-typing-survival', 'the-adventures-of-elliot', 'the-escapists-2', 'garrys-mod', 'persona-3-reload', 'grounded', 'innerspace', 'satisfactory-steam', 'blue-prince', 'witcher-3', 'the-forest', 'steep'}
+          'glyphica-typing-survival', 'the-adventures-of-elliot', 'the-escapists-2', 'garrys-mod', 'persona-3-reload', 'grounded', 'innerspace', 'satisfactory-steam', 'blue-prince', 'the-forest', 'steep', 'just-cause-2'}
 assert set(presets) == {'rdr2-steam', 'rdr2-other', 'gta5e-steam', 'gta5e-other', 'gta5l-steam', 'gta5l-other', 'gta4-steam',
                         'ghost-of-tsushima', 'god-of-war', 'horizon-zero-dawn', 'horizon-forbidden-west', 'ratchet-clank-rift-apart',
                         'crysis-remastered', 'crysis-2-remastered', 'crysis-3-remastered', 'rockstar-launcher', 'rockstar-launcher-setup',
@@ -188,7 +188,7 @@ for ident, p in presets.items():
         continue
     # These lists were tested without madeira-bcd's defaults.
     if ident in ('standard', 'fallout-new-vegas', 'fallout-3', 'black-ops-1', 'black-ops-2', 'borderlands-2', 'persona-3-reload', 'avicii-invector',
-                  'satisfactory-steam', 'melonloader', 'final-fantasy-resonance', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3', 'blue-prince', 'witcher-3', 'the-forest', 'steep'):
+                  'satisfactory-steam', 'melonloader', 'final-fantasy-resonance', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3', 'blue-prince', 'the-forest', 'steep', 'just-cause-2'):
         # steep-epic-launcher-wait: Steep's own fix IS the wait-for-children rule, not the community defaults
         own_fix = {'env.MADEIRA_WAIT_CHILDREN = 1'} if ident == 'steep' else set()
         assert not (set(FORK_DEFAULTS) - own_fix) & set(p['lines']), (ident, "the standard list has none of madeira-bcd's defaults")
@@ -200,6 +200,9 @@ for ident, p in presets.items():
     tail = [FORK_DEFAULTS[0]] + [line for line in FORK_DEFAULTS[1:] if line.partition(' = ')[0] not in own]
     assert p['lines'][c:] == tail, (ident, "the list ends with the community build's defaults it does not set itself")
     p['tested'], p['fork'] = p['lines'][2:c], tail[1:]
+
+# Just Cause 2 turns the input-desktop keep switch off (Steam code 55); no other list does (Counter-Strike 2 needs it on).
+assert [i for i, p in presets.items() if any(l.startswith('env.MADEIRA_KEEP_INPUT_DESKTOP') for l in p['lines'])] == ['just-cause-2']
 
 catalog_keys = set(re.findall(r'ConfigOption\(key: "([^"]+)"', catalog))
 for ident, p in presets.items():
@@ -895,16 +898,17 @@ check(id(#"C:\Program Files\Epic Games\InnerSpace\InnerSpace.exe"#,
          files: [#"C:\Program Files\Epic Games\InnerSpace\version.dll"#, #"C:\Program Files\Epic Games\InnerSpace\MelonLoader"#]) == "innerspace",
       "a game's own list wins over the MelonLoader list")
 check(R.melonLoader.fileText.contains("\noversize-reserve = 1\n"), "the MelonLoader list serves large reservations in part")
-check(R.steamTitles.count == 65 && R.all.count == 94, "65 titles in the Steam table, 94 lists (+ The Witcher 3, The Forest, Steep)")
+check(R.steamTitles.count == 65 && R.all.count == 94, "65 titles in the Steam table, 94 lists (+ The Forest, Steep, Just Cause 2; The Witcher 3 dropped)")
 check(id(#"C:\Program Files\Epic Games\Steep\steep.exe"#) == "steep" && id(steam + #"\Steep"#, 460920) == "steep"
       && R.steep.config.contains("env.MADEIRA_WAIT_CHILDREN = 1"),
       "Steep by program (Epic folder), App ID and folder; the stub's child keeps the session")
 check(id(steam + #"\The Forest"#, 242760) == "the-forest" && id(steam + #"\The Forest\TheForest.exe"#) == "the-forest"
       && R.theForest.config.contains("env.WINEDLLOVERRIDES = avrt=") && R.theForest.avx != true,
       "The Forest by App ID and program; avrt.dll off in its own list")
-check(id(steam + #"\The Witcher 3"#, 292030) == "witcher-3" && id(steam + #"\The Witcher 3"#) == "witcher-3"
-      && id(steam + #"\The Witcher 3\bin\x64\witcher3.exe"#) == "witcher-3"
-      && R.witcher3.avx == true, "The Witcher 3 by App ID, folder and program, AVX on")
+check(id(steam + #"\The Witcher 3"#, 292030) == "standard" || id(steam + #"\The Witcher 3"#, 292030) != "witcher-3",
+      "The Witcher 3 has no list of its own any more (witcher3-avx-drop: AVX did not help in any run)")
+check(id(steam + #"\Just Cause 2"#, 8190) == "just-cause-2" && id(steam + #"\Just Cause 2"#) == "just-cause-2"
+      && id(#"C:\Games\Just Cause 2\JustCause2.exe"#) == "just-cause-2", "Just Cause 2 by App ID, folder and program")
 check(id(steam + #"\\Baldurs Gate 3"#, 1086940) == "baldurs-gate-3"
       && R.baldursGate3.fileText.contains("\nenv.MADEIRA_CEF_PA_EXES = LariLauncher.exe\n"), "Baldur's Gate 3 by App ID and folder, the launcher gets CEF room")
 check(id(steam + #"\Dying Light 2"#, 534380) == "dying-light-2" && id(steam + #"\Dying Light"#, 239140) == "dying-light"
