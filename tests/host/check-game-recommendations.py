@@ -116,6 +116,9 @@ bnet_lines = presets['battle-net']['lines']
 # Version 5 (BattleNet Test 9, 2026-11-15): web fonts off, or its pages draw no text.
 assert presets['battle-net']['version'] == 6   # v6: env.MADEIRA_ALERT_RECHECK_MS = 200 (battle-net-alert-recheck / woa-recheck, the freeze fix)
 assert 'env.MADEIRA_ALERT_RECHECK_MS = 200' in presets['battle-net']['lines']
+# stored-acl is OFF in the server unless env.MADEIRA_STORED_ACLS = 1; Battle.net's list is the only one that sets it.
+assert [i for i, p in presets.items() if any(l.startswith('env.MADEIRA_STORED_ACLS') for l in p['lines'])] == ['battle-net']
+assert 'env.MADEIRA_STORED_ACLS = 1' in presets['battle-net']['lines']
 for line in ('pool-split = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
              'env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe'):
     assert line in bnet_lines, ('battle-net', line)
