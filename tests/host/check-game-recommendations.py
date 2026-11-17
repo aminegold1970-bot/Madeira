@@ -636,8 +636,9 @@ assert 'guard mark != stamp(rec), mark.hasSuffix("#" + fileHash(base)) else { re
 assert '!(base + (ownLines ?? "")).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty' in due and 'setMark("", windowsPath)' in due
 # The standard list for every other game and the Desktop, and later a game's own list over it as on first sight.
 fallback = block(apply_src, '    static func recommendation(windowsPath: String, steamAppID: Int?) -> GameRecommendation? {', '\n    }\n')
-assert 'if let rec = match(windowsPath: windowsPath, steamAppID: steamAppID, fileExists: driveFileExists) { return rec }' in fallback
-assert 'guard parts.count > 1 else { return nil }' in fallback and 'return enginePreset(windowsPath: windowsPath, fileExists: driveFileExists) ?? standard' in fallback
+assert 'var base = match(windowsPath: windowsPath, steamAppID: steamAppID, fileExists: driveFileExists)' in fallback   # (remote-recs) then the remote list over it
+assert 'if parts.count > 1 { base = enginePreset(windowsPath: windowsPath, fileExists: driveFileExists) ?? standard }' in fallback
+assert 'return RemoteRecs.replacement(base: base, steamAppID: steamAppID) ?? base' in fallback
 assert 'let fromStandard = (mark.hasPrefix(standard.id + "#") || mark.hasPrefix("engine-"))' in due
 assert 'if entry.desktop == true { return standard }' in apply_src  # the Desktop's is the standard list (shared-configs: never a shared one)
 assert 'if let found = due(entry.windowsPath, recommendation(for: entry), ownLines: entry.config, title: entry.title),' in apply_src
@@ -685,6 +686,11 @@ enum MadeiraConfig {
     static func readText(_ url: URL) -> String? { (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } }
     static var off: Set<String> = []
     static func flag(_ name: String, fallback: Bool = true) -> Bool { !off.contains(name) }
+}
+
+// (remote-recs) RemoteRecs.swift has its own check (check-remote-recs.py); here no signed list is ever kept.
+enum RemoteRecs {
+    static func replacement(base: GameRecommendation?, steamAppID: Int?) -> GameRecommendation? { nil }
 }
 
 // (shared-configs) SharedConfigs.swift has its own check (check-shared-configs.py); here only what Apply asks.
