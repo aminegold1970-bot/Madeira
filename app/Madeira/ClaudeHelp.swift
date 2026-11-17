@@ -243,6 +243,7 @@ enum ClaudeHelp {
         if let appID = entry.steamAppID { lines.append("# Steam App ID: \(appID)") }
         lines.append("")
         lines.append("## This game's config (Game details > Advanced > This game's config)")
+        lines.append("# This is the file as it is when the report is made. Lines under \"Added by Madeira\" may have been added AFTER the run in this report. What the game launched with is the [game-cfg] line in the log below.")
         let config = GameProfile(windowsPath: entry.windowsPath).text
         lines.append(config.isEmpty ? "# (empty: only madeira.cfg and the defaults apply)" : config)
         lines.append("")
