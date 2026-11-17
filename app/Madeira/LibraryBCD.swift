@@ -368,3 +368,30 @@ enum ShortMap {
         String(format: L("iOS gave Madeira a smaller memory map for this start (%llu GB instead of 512 GB), and big games like %@ often fail that way. Tap Close Madeira (the round arrow below), restart the iPhone, open Madeira first, then start %@."), gigabytes, title, title)
     }
 }
+
+/// respawn-guard: the Wine side refused a new copy of a program that had already started
+/// itself again 3 times inside 60 s with each copy closing within 6 s (Fallout: New Vegas
+/// with FalloutNV.exe swapped in for FalloutNVLauncher.exe started itself 32 times until one
+/// copy ran out of memory). At the session's end the player is told; nothing else changes
+/// (a Steam starts choice stays as it is). env.MADEIRA_RESPAWN_GUARD = 0 turns it off.
+enum RespawnGuard {
+    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_RESPAWN_GUARD", fallback: true) }
+
+    static func reset() { madeira_respawn_guard_reset() }
+
+    /// The stopped program's file name, nil when the guard did not act this session.
+    static func stoppedProgram() -> String? {
+        guard enabled else { return nil }
+        var buf = [CChar](repeating: 0, count: 512)
+        guard madeira_respawn_guard_image(&buf, Int32(buf.count)) > 0 else { return nil }
+        let path = String(cString: buf)
+        return path.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? path
+    }
+
+    /// The note for the player, nil when the guard did not act.
+    static func finish(_ entry: LibraryEntry?) -> String? {
+        guard let program = stoppedProgram(), let entry else { return nil }
+        LogStore.shared.log("[respawn-guard] \(entry.title): \(program) kept starting itself; stopped")
+        return String(format: L("%@ kept restarting itself (%@), so Madeira stopped it."), entry.title, program)
+    }
+}

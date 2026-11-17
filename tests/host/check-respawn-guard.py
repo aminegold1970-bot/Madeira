@@ -24,7 +24,8 @@ check('refused before anything is allocated or opened', nt.index('if (!process_a
 check('reset and getter exported', 'void madeira_respawn_guard_reset( void )' in src and 'int madeira_respawn_guard_image( char *buf, int len )' in src)
 
 lib = (root / 'app/Madeira/Library.swift').read_text()
-dsp = (root / 'app/Madeira/DockStartProgram.swift').read_text()
+dsp = (root / 'app/Madeira/LibraryBCD.swift').read_text()   # RespawnGuard lives beside ShortMap (DockStartProgram.swift is compiled alone by check-dock-start-program)
+assert 'enum RespawnGuard' not in (root / 'app/Madeira/DockStartProgram.swift').read_text()
 hdr = (root / 'app/Madeira/Madeira-Bridging-Header.h').read_text()
 rg = dsp[dsp.index('enum RespawnGuard'):]
 check('bridging header', 'int madeira_respawn_guard_image(char *buf, int len);' in hdr and 'void madeira_respawn_guard_reset(void);' in hdr)
