@@ -46,7 +46,7 @@ check('LibrarySidebar' not in project and not (app / 'LibrarySidebar.swift').exi
 check('struct SettingsSplit' not in pages and 'SettingsSplit(' not in library, "and its iPad Settings split")
 
 # 2. One UI: no switch, no old look.
-app_swift = ''.join(f.read_text(encoding='utf-8') for f in sorted(app.glob('*.swift')) if f.name != 'ConfigCatalog.generated.swift')
+app_swift = ''.join(f.read_text(encoding='utf-8') for f in sorted(app.glob('*.swift')) if f.name not in ('ConfigCatalog.generated.swift', 'KillList.swift'))   # KillList.swift only lists MADEIRA_NEW_LOOK as a name no list may touch
 check('MADEIRA_NEW_LOOK"' not in app_swift and 'NewLook.enabled' not in app_swift and 'NewLook.allowed' not in app_swift
       and 'Toggle("New look"' not in app_swift, 'no New look switch anywhere (no toggle, no env.MADEIRA_NEW_LOOK)')
 check('var body: some View {\n        // Apple\'s tab bar with a page stack in every tab (newLookBody, below).\n        newLookBody\n' in library,
