@@ -416,6 +416,7 @@ enum LogTrail {
             GetHelpCenter.stopped(title: game, windowsPath: fields["path"], why: "Madeira closed while it ran")
         }
         LogRuns.previousRun(String(words.dropFirst("[last-run] ".count)))
+        RunLedger.unknownEnd(game: fields["game"] ?? "?", words: String(words.dropFirst("[last-run] ".count)))   // (run-ledger)
     }
 
     /// Play in the library (ContentView.launchLibraryEntry): the clock starts.
@@ -434,7 +435,7 @@ enum LogTrail {
         else if let id = entry.itchGameID { store = "itch \(id)" }
         else if let id = entry.eaOfferID { store = "EA \(id)" }
         write(.step, "[step] \(entry.title): play (\(store), \(entry.windowsPath))")
-        LogRuns.start(title: entry.title, store: store, windowsPath: entry.windowsPath)
+        LogRuns.start(title: entry.title, store: store, windowsPath: entry.windowsPath, settings: RunLedger.settingsText(entry))
     }
 
     /// The session begins (LibraryModel.begin): the state it starts in.
@@ -452,7 +453,7 @@ enum LogTrail {
         session.inMenu = false; session.began = true
         lock.unlock()
         if !LogRuns.began(title: entry.title) {   // a start without Play: its run starts here
-            LogRuns.start(title: entry.title, store: dock ? "Madeira Dock" : "", windowsPath: entry.windowsPath)
+            LogRuns.start(title: entry.title, store: dock ? "Madeira Dock" : "", windowsPath: entry.windowsPath, settings: RunLedger.settingsText(entry))
             LogRuns.began(title: entry.title)
         }
         step("session")
@@ -556,7 +557,9 @@ enum LogTrail {
             || why == "it stopped before its window showed")
         GetHelpCenter.gameFinished(windowsPath: windowsPath, started: Date().addingTimeInterval(-total), seconds: total,
                                    ended: stoppedByItself ? "crash" : (reason != nil ? "quit" : "normal"))
-        LogRuns.ended(why + ", " + code + (dock.map { ", Madeira Dock result \($0)" } ?? "") + (crash.map { ", Wine: \($0)" } ?? ""), seconds: total)
+        LogRuns.ended(why + ", " + code + (dock.map { ", Madeira Dock result \($0)" } ?? "") + (crash.map { ", Wine: \($0)" } ?? ""), seconds: total,
+                      quit: reason.map { $0.hasPrefix("the start failed") ? "start failed" : (shown == nil ? "user, no window" : "user") }
+                          ?? (stoppedByItself ? "crash" : "normal"))
     }
 
     /// (game-child-exit) In a Madeira Dock or launcher session the program the app started (the Dock host,
@@ -763,6 +766,8 @@ enum LogRuns {
         var title: String
         var store: String
         var config: String
+        /// (log-settings) "32-bit · controller keys · display 1408x648 fit ...": the Game details settings that decide how the game runs.
+        var settings = ""
         /// (debug-logging) "Debug logging Medium · game config 3fa81c2e (14 lines)", test bundle with a level only.
         var debug: String?
         var started: Date
@@ -786,7 +791,7 @@ enum LogRuns {
     }
 
     /// A run starts (Play, or a session that began without Play). Returns its number.
-    static func start(title: String, store: String, windowsPath: String) {
+    static func start(title: String, store: String, windowsPath: String, settings: String = "") {
         guard enabled else { return }
         let config = configText(windowsPath)
         lock.lock()
@@ -797,7 +802,7 @@ enum LogRuns {
         count += 1
         let number = count
         let debug = DebugLogging.stamp(windowsPath: windowsPath)
-        runs.append(Run(number: number, title: title, store: store, config: config, debug: debug, started: Date()))
+        runs.append(Run(number: number, title: title, store: store, config: config, settings: settings, debug: debug, started: Date()))
         lock.unlock()
         LogStore.shared.log("[run-start] #\(number) \(title)")
         if let debug { LogStore.shared.log("[debug-log] #\(number) \(debug)") }
@@ -824,15 +829,17 @@ enum LogRuns {
         writeHeader()
     }
 
-    static func ended(_ words: String, seconds: Double) {
+    static func ended(_ words: String, seconds: Double, quit: String = "?") {
         guard enabled else { return }
         lock.lock()
         guard let i = runs.indices.last, runs[i].ended == nil else { lock.unlock(); return }
         runs[i].ended = words; runs[i].seconds = seconds
         let number = runs[i].number
+        let run = runs[i]
         lock.unlock()
         LogStore.shared.log("[run-end] #\(number)")
         writeHeader()
+        RunLedger.ended(run: run, words: words, seconds: seconds, quit: quit)   // (run-ledger)
     }
 
     /// The previous app run ended in a game ([last-run]).
@@ -858,8 +865,9 @@ enum LogRuns {
                    "madeira.cfg: " + LogTrail.clip(cfg.isEmpty ? "none" : cfg, 600)]
         if let previous { top.append("Previous run: " + LogTrail.clip(previous, 400)) }
         top.append(runs.isEmpty ? "Game runs: none yet" : "Game runs (\(runs.count)):")
-        var lines: [String] = []
+        var groups: [[String]] = []   // (review 7) one group per run, trimmed whole
         for run in runs {
+            var lines: [String] = []
             var line = "  \(run.number). \(run.title)" + (run.store.isEmpty ? "" : " (\(run.store))") + ", started \(LogTrail.clock(run.started)): "
             if let ended = run.ended {
                 line += (run.seconds.map { "ran \(duration($0)), " } ?? "") + ended
@@ -867,14 +875,15 @@ enum LogRuns {
                 line += "running" + (run.lastStep.map { ", last step \($0)" } ?? "")
             }
             lines.append(LogTrail.clip(line, 400))
+            if !run.settings.isEmpty { lines.append("     settings: " + LogTrail.clip(run.settings, 200)) }   // (log-settings)
             lines.append("     its config: " + LogTrail.clip(run.config, 400))
             if let debug = run.debug { lines.append("     " + LogTrail.clip(debug, 200)) }
+            groups.append(lines)
         }
         let end = [lastLine, "(The full log follows.)"]
         func joined(_ body: [String]) -> String { (top + body + end).joined(separator: "\n") + "\n" }
-        var body = lines
-        while joined(body).utf8.count > headerBytes - 2, body.count >= 2 { body.removeFirst(2) }
-        var text = joined(body)
+        while joined(groups.flatMap { $0 }).utf8.count > headerBytes - 2, groups.count >= 2 { groups.removeFirst() }
+        var text = joined(groups.flatMap { $0 })
         while text.utf8.count > headerBytes - 2 { text.removeLast(); }
         let pad = headerBytes - 1 - text.utf8.count
         return text + String(repeating: " ", count: max(0, pad)) + "\n"
@@ -982,5 +991,190 @@ enum PlainTime {
         let hms = String(format: "%02d:%02d:%02d", parts.tm_hour, parts.tm_min, parts.tm_sec)
         guard withDate else { return hms }
         return String(format: "%04d-%02d-%02d ", parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday) + hms
+    }
+}
+
+// MARK: (run-ledger, keep-lastgood, log-settings, log-lastrun) one change, four switches
+//
+// env.MADEIRA_RUN_LEDGER = 0      no run-ledger.txt (one tab-separated line per game launch)
+// env.MADEIRA_KEEP_LASTGOOD = 0   no run-history/<game>/good.txt and fail.txt
+// env.MADEIRA_LOG_SETTINGS = 0    no "settings:" line under each game run in the log's summary block
+// env.MADEIRA_LOG_LASTRUN = 0     shared logs do not get the previous Madeira launch's last game run
+//
+// Files live in Documents/run-history/ (NOT Documents/logs: Get Help reads every .txt there as a
+// game log). Everything written is scrubbed (PrivacyScrub). Nothing here changes the game's launch.
+enum RunLedger {
+    static let ledgerOn = MadeiraConfig.flag("MADEIRA_RUN_LEDGER")
+    static let keepOn = MadeiraConfig.flag("MADEIRA_KEEP_LASTGOOD")
+    static let settingsOn = MadeiraConfig.flag("MADEIRA_LOG_SETTINGS")
+    static let lastRunOn = MadeiraConfig.flag("MADEIRA_LOG_LASTRUN")
+    static let ledgerName = "run-ledger.txt"
+    static let maxLines = 300
+    static let keepCap = 20 * 1024 * 1024
+    static let runCap = 2 * 1024 * 1024
+    static let shareCap = 600 * 1024
+    private static let lock = NSLock()
+    private static let queue = DispatchQueue(label: "madeira.run-ledger", qos: .utility)
+
+    static var folder: URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("run-history", isDirectory: true)
+    }
+
+    /// "32-bit · controller keys · display 1408x648 fit · launch desktop · fps 1": the Game details settings.
+    static func settingsText(_ e: LibraryEntry) -> String {
+        guard settingsOn else { return "" }
+        return ["\(e.bits)-bit", "controller \(e.controllerMode ?? "game's own")", "display \(e.resolution) \(e.display ?? "fit")",
+                "launch \(e.launchMode ?? "direct")", "fps mode \(e.fpsMode)"].joined(separator: " \u{B7} ")
+    }
+
+    static func field(_ s: String) -> String {
+        PrivacyScrub.line(s.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " "))
+    }
+
+    /// One ledger line (pure: check-run-ledger.py mirrors it).
+    static func line(_ f: [String]) -> String { f.map(field).joined(separator: "\t") }
+
+    static func stamp() -> String { PlainTime.text(Date(), utc: true, withDate: true) + "Z" }
+
+    static let header = "# run ledger, one line per game launch, tab separated: time(UTC) | build | game | store | device | "
+        + "madeira.cfg hash | game cfg hash | quit by | seconds | last step | end | ended"
+
+    /// A run reached its [run-end].
+    static func ended(run: LogRuns.Run, words: String, seconds: Double, quit: String) {
+        if ledgerOn {
+            let cfg = MadeiraConfig.all().sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }.joined(separator: "; ")
+            append(line([stamp(), BuildStamp.text, run.title, run.store, LogRuns.device, DebugLogging.configHash(cfg),
+                         DebugLogging.configHash(run.config), quit, String(Int(seconds.rounded())), run.lastStep ?? "-", words, "yes"]))
+        }
+        if keepOn { keepRun(title: run.title, number: run.number, words: words, seconds: seconds, quit: quit) }
+    }
+
+    /// The previous app run ended in a game without a [run-end] ([last-run]).
+    static func unknownEnd(game: String, words: String) {
+        guard ledgerOn else { return }
+        append(line([stamp(), BuildStamp.text, game, "-", "-", "-", "-", "unknown", "-", "-", words, "unknown"]))
+    }
+
+    private static func append(_ text: String) {
+        queue.async {
+            guard let dir = folder else { return }
+            lock.lock(); defer { lock.unlock() }
+            let fm = FileManager.default
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent(ledgerName)
+            var lines = ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") }
+            lines.append(text)
+            if lines.count > maxLines { lines.removeFirst(lines.count - maxLines) }
+            try? ([header] + lines).joined(separator: "\n").appending("\n").write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// The last `count` ledger lines, for shared logs and Get Help.
+    static func tailText(_ count: Int = 40, game: String? = nil) -> String? {
+        guard ledgerOn, let dir = folder, let text = try? String(contentsOf: dir.appendingPathComponent(ledgerName), encoding: .utf8) else { return nil }
+        let lines = text.split(separator: "\n").map(String.init)
+        // (review 6) A share for one game lists only that game's launches; Settings (no game named) lists all.
+        let want = game.map(field)
+        let body = lines.filter { !$0.hasPrefix("#") && (want == nil || $0.split(separator: "\t", omittingEmptySubsequences: false).dropFirst(2).first.map(String.init) == want) }.suffix(count)
+        return body.isEmpty ? nil : "\n\n## Run ledger (last \(body.count) game launches, newest last; \(lines.first ?? ""))\n" + body.joined(separator: "\n") + "\n"
+    }
+
+    // MARK: last good and last fail run per game
+
+    static func gameFolder(_ title: String) -> URL? {
+        let name = ClaudeHelp.safeName(title)
+        return folder?.appendingPathComponent(name.allSatisfy { $0 == "." } ? "Game" : name, isDirectory: true)   // (review 8) never "." or ".."
+    }
+
+    /// Cuts the run from madeira-log.txt a moment later (the [run-end] line is written by then), scrubs it and
+    /// keeps it as good.txt (60 s or more, and a user quit or exit code 0) or fail.txt.
+    static func keepRun(title: String, number: Int, words: String, seconds: Double, quit: String) {
+        queue.asyncAfter(deadline: .now() + 3) {
+            guard let docs = ClaudeHelp.documents, let dir = gameFolder(title) else { return }
+            let log = docs.appendingPathComponent("madeira-log.txt")
+            // (review 1, 3) The run is found by its number, and the log is streamed: only the kept head and
+            // tail are held, and only those lines are scrubbed.
+            let startMark = "[run-start] #\(number) \(title)", endMark = "[run-end] #\(number)"
+            let half = runCap / 2
+            var head: [String] = [], tail: [String] = [], tailStart = 0, headBytes = 0, tailBytes = 0
+            var inRun = false, dropped = 0
+            LogLines.scan(in: log) { l in
+                if !inRun { if l.hasSuffix(startMark) { inRun = true; head = [l]; headBytes = l.utf8.count + 1 }; return true }
+                if tail.isEmpty, headBytes + l.utf8.count + 1 <= half { head.append(l); headBytes += l.utf8.count + 1 }
+                else {
+                    tail.append(l); tailBytes += l.utf8.count + 1
+                    while tailBytes > half, tailStart < tail.count { tailBytes -= tail[tailStart].utf8.count + 1; tailStart += 1; dropped += 1 }
+                    if tailStart > 4096 { tail.removeFirst(tailStart); tailStart = 0 }
+                }
+                return !l.hasSuffix(endMark)
+            }
+            guard inRun else { return }
+            // (review 2) Good = 60 s or more and the player quit with a window up, or it ended itself with exit code 0.
+            let good = seconds >= 60 && (quit == "user" || (quit == "normal" && words.contains("exit code 0")))
+            var out = [PrivacyScrub.line("# \(title), run #\(number), \(good ? "good" : "failed"): \(words), \(Int(seconds.rounded())) s, \(BuildStamp.text)")]   // (review 4) scrubbed
+            out += head.map(PrivacyScrub.line)
+            if dropped > 0 { out.append("--- (cut here: \(dropped) lines of the middle left out, the run was over \(runCap / 1_000_000) MB) ---") }
+            out += tail[tailStart...].map(PrivacyScrub.line)
+            let text = out.joined(separator: "\n") + "\n"
+            lock.lock(); defer { lock.unlock() }
+            let fm = FileManager.default
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? text.write(to: dir.appendingPathComponent(good ? "good.txt" : "fail.txt"), atomically: true, encoding: .utf8)
+            prune()
+        }
+    }
+
+    /// Oldest game folders go first until run-history is under keepCap.
+    private static func prune() {
+        guard let dir = folder else { return }
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .isDirectoryKey]
+        var games = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys)) ?? []).filter {
+            (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        }
+        func size(_ u: URL) -> Int {
+            ((try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
+                .reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+        }
+        func when(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
+        var total = games.reduce(0) { $0 + size($1) }
+        games.sort { when($0) < when($1) }
+        while total > keepCap, let oldest = games.first {
+            total -= size(oldest); try? fm.removeItem(at: oldest); games.removeFirst()
+        }
+    }
+
+    // MARK: what a shared log gets added
+
+    /// "## Last good run" / "## Last failed run" for `title`, each cut to shareCap (newest end kept).
+    static func gameRuns(title: String?, skipping firstLine: String? = nil) -> String {
+        guard keepOn, let title, !title.isEmpty, let dir = gameFolder(title) else { return "" }
+        var out = ""
+        for (name, head) in [("fail.txt", "Last failed run"), ("good.txt", "Last good run")] {
+            guard let text = try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8), !text.isEmpty else { continue }
+            // (review 5) The shared log is this same run: do not add it twice.
+            if let firstLine, text.split(separator: "\n", maxSplits: 2).dropFirst().first.map(String.init) == PrivacyScrub.line(firstLine) { continue }
+            let cut = text.utf8.count > shareCap
+            out += "\n\n## \(head) of \(title) (kept by Madeira" + (cut ? ", start cut to \(shareCap / 1000) KB" : "") + ")\n"
+                + (cut ? String(text.suffix(shareCap)) : text)
+        }
+        return out
+    }
+
+    /// (log-lastrun) The previous Madeira launch's last game run, for a shared log that has none of it
+    /// (this launch's log, or a share made after Madeira was opened again).
+    static func previousLaunchRun() -> String {
+        guard lastRunOn, let docs = ClaudeHelp.documents else { return "" }
+        let prev = docs.appendingPathComponent("madeira-log.prev.txt")
+        guard let text = LogRuns.lastRun(in: prev, game: nil, maxBytes: 300_000, tailLines: 200, wineErrors: 300) else { return "" }
+        return "\n\n## Last game run of the previous Madeira launch (madeira-log.prev.txt)\n" + PrivacyScrub.text(text)
+    }
+
+    /// Bytes a share can add after the full log: reserve them so the file stays near its cap.
+    static func extras(title: String?, log: URL? = nil) -> String {
+        var first: String?
+        if let log { LogLines.scan(in: log) { first = $0; return false } }
+        return (tailText(game: title) ?? "") + gameRuns(title: title, skipping: first)
     }
 }

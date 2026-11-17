@@ -663,13 +663,22 @@ enum DiscordLog {
         let madeira = docs?.appendingPathComponent("madeira-log.txt")
         let madeiraSize = madeira.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
         let wantMadeira = madeira != nil && madeiraSize > 0 && madeira?.standardizedFileURL != log?.standardizedFileURL
-        let reserve = wantMadeira ? min(madeiraSize, madeiraShare) : 0
+        // (log-lastrun, run-ledger, keep-lastgood) After the logs: the run ledger, this game's last good and last
+        // failed run, and (a share with no game named, from this launch's log) the previous launch's last game
+        // run. Their size is kept back first so the file stays near its cap.
+        var extra = RunLedger.extras(title: title, log: log)
+        if title == nil, log?.lastPathComponent == "madeira-log.txt" { extra += RunLedger.previousLaunchRun() }
+        let extraData = Data(extra.utf8)
+        let reserve = (wantMadeira ? min(madeiraSize, madeiraShare) : 0) + extraData.count
         let added = log.map { appendFullLog($0, to: url, after: report.utf8.count, limit: maxBytes - reserve) } ?? 0
         var addedMadeira = 0
         if wantMadeira, let madeira {
-            addedMadeira = appendFullLog(madeira, to: url, after: report.utf8.count + added, limit: maxBytes)
+            addedMadeira = appendFullLog(madeira, to: url, after: report.utf8.count + added, limit: maxBytes - extraData.count)
         }
-        LogStore.shared.log("[logs] share \(name) (\(report.utf8.count) bytes report + \(added) bytes full log + \(addedMadeira) bytes madeira-log.txt, scrubbed)")
+        if !extraData.isEmpty, let out = try? FileHandle(forWritingTo: url) {
+            _ = try? out.seekToEnd(); out.write(extraData); try? out.close()
+        }
+        LogStore.shared.log("[logs] share \(name) (\(report.utf8.count) bytes report + \(added) bytes full log + \(addedMadeira) bytes madeira-log.txt + \(extraData.count) bytes run history, scrubbed)")
         return url
     }
 

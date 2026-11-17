@@ -80,6 +80,11 @@ enum LogFiles {
     static func scrubbedCopy(of url: URL) throws -> URL {
         let out = shareFolder.appendingPathComponent(url.lastPathComponent)
         let changed = try PrivacyScrub.copy(from: url, to: out)
+        // (log-lastrun) This launch's log alone shares none of the game played before Madeira was opened again.
+        let extra = url.lastPathComponent == "madeira-log.txt" ? RunLedger.previousLaunchRun() + (RunLedger.tailText() ?? "") : ""
+        if !extra.isEmpty, let handle = try? FileHandle(forWritingTo: out) {
+            _ = try? handle.seekToEnd(); handle.write(Data(extra.utf8)); try? handle.close()
+        }
         LogStore.shared.log("[logs] share \(url.lastPathComponent) (\(changed) lines with personal details taken out)")
         return out
     }
