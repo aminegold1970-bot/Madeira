@@ -184,6 +184,7 @@ struct SettingsPageView: View {
         case .ea: EASettingsSection(open: { sheet = $0 })
         case .runtimes:
             WineMonoSettingsSection()
+            if DotNet10Model.enabled { DotNet10SettingsSection() }
             if VCRedistModel.enabled { VCRedistSettingsSection() }
             XAudio2SettingsSection()
             WineGeckoSettingsSection()
