@@ -1227,25 +1227,36 @@ enum GameRecommendations {
     /// never reaches it and the jump lands in zeros (bnettest17 log d6474f0f: "alias ... NEVER WRITTEN AT ALL", c0000005,
     /// "Overwatch_loader.dll failed to initialize"). With it the view keeps its shared backing ([guest-section]); FEX is told
     /// the range is code by map-exec-view (wine c856b2aa). env.MADEIRA_SHARED_SECTION_EXEC = 0 turns it off. Not device-tested.
+    /// v7 (bnettest19): the list is now exactly the config Cameron tested on the iPad (games/battlenet/try11-ow2.txt =
+    /// try10 + env.MADEIRA_SHARED_SECTION_EXEC = 1). v6 had dropped MADEIRA_X64_IMAGE_NOCOPY, every MADEIRA_POOL_* line,
+    /// pool-low, MADEIRA_SPAWN_BLOCK and MADEIRA_ALERT_RECHECK_MS and changed the child arguments, so Reset to Recommended
+    /// broke Overwatch 2 (pool ran out, bnettest18 log e03441ee) and the launcher freeze fix.
     static let battleNet = GameRecommendation(
-        id: "battle-net", title: "Battle.net", version: 6,
+        id: "battle-net", title: "Battle.net", version: 7,
         config: """
         # Madeira's recommended settings for Battle.net.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         swap-mb = 4096
         swap-min-mb = 1
         pool-split = 1
+        pool-low = 1
         env.MADEIRA_SWAP_COVERAGE = broad
         env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_TOUCH_MOUSE = 1
         env.MADEIRA_WOW_MIN_FREE_GB = 2
         env.MADEIRA_WOW_PLACEHOLDERS = 1
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.MADEIRA_POOL_BIG_MAX = 1
+        env.MADEIRA_POOL_CODE_KEEP_BIG = 0
+        env.MADEIRA_POOL_HEAD_RESERVE_MB = 256
+        env.MADEIRA_POOL_LOW_IMAGES = 1
+        env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+        env.MADEIRA_SPAWN_BLOCK = ClientSdkFirewallHelper
         env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
         env.WINEDLLOVERRIDES = locationapi=d
-        env.MADEIRA_CHILD_ARGS = Battle.net.exe --renderer-process-limit=1 --in-process-gpu --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --disable-remote-fonts
+        env.MADEIRA_ALERT_RECHECK_MS = 500
         env.MADEIRA_SHARED_SECTION_EXEC = 1
-        env.MADEIRA_EC_HOOK_TRACE = 0
-        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_CHILD_ARGS = Battle.net.exe --enable-logging=stderr --v=0 --use-angle=d3d11 --in-process-gpu --renderer-process-limit=2 --disable-gpu-process-for-dx12-info-collection --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --log-severity=info --disable-remote-fonts --disable-quic --disable-gpu-rasterization
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2
         env.MADEIRA_WAIT_CHILDREN = 1
