@@ -1222,7 +1222,7 @@ enum GameRecommendations {
     /// boxes, buttons without labels) and stayed that way; without downloaded fonts the
     /// pages use the installed ones and drew completely, and StarCraft started from Play.
     static let battleNet = GameRecommendation(
-        id: "battle-net", title: "Battle.net", version: 5,
+        id: "battle-net", title: "Battle.net", version: 6,
         config: """
         # Madeira's recommended settings for Battle.net.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -1237,6 +1237,7 @@ enum GameRecommendations {
         env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
         env.WINEDLLOVERRIDES = locationapi=d
         env.MADEIRA_CHILD_ARGS = Battle.net.exe --renderer-process-limit=1 --in-process-gpu --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --disable-remote-fonts
+        env.MADEIRA_ALERT_RECHECK_MS = 200
         env.MADEIRA_EC_HOOK_TRACE = 0
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000

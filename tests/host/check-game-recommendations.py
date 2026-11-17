@@ -114,7 +114,8 @@ for ident in ('battle-net', 'battle-net-setup'):
     assert presets[ident]['switches'].endswith('launchMode: "desktop", startServices: true'), (ident, presets[ident]['switches'])
 bnet_lines = presets['battle-net']['lines']
 # Version 5 (BattleNet Test 9, 2026-11-15): web fonts off, or its pages draw no text.
-assert presets['battle-net']['version'] == 5
+assert presets['battle-net']['version'] == 6   # v6: env.MADEIRA_ALERT_RECHECK_MS = 200 (battle-net-alert-recheck / woa-recheck, the freeze fix)
+assert 'env.MADEIRA_ALERT_RECHECK_MS = 200' in presets['battle-net']['lines']
 for line in ('pool-split = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
              'env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe'):
     assert line in bnet_lines, ('battle-net', line)
