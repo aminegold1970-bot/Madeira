@@ -9540,6 +9540,34 @@ static void ios_log_guest_exception( const char *via, const EXCEPTION_RECORD *re
             rec->ExceptionAddress, (unsigned long long)pc, (unsigned int)rec->NumberParameters,
             rec->NumberParameters > 0 ? (unsigned long long)rec->ExceptionInformation[0] : 0,
             rec->NumberParameters > 1 ? (unsigned long long)rec->ExceptionInformation[1] : 0);
+    /* rev=illegal-insn-words: an illegal-instruction exception (c000001d) raised from FEX code
+     * names a host pc inside the JIT pool. The report's [guest-insn] line cannot say what executed
+     * there (it needs a registered x64 text window, and the terminate path reads the emulator's
+     * rip, not the faulting one), so print the ARM words around that pc: the faulting word and
+     * 8 before / 7 after. mach_vm_read_overwrite cannot fault. First 6 per session.
+     * Off: env MADEIRA_ILLEGAL_INSN_WORDS=0. Reads only. */
+    if (rec->ExceptionCode == 0xc000001d)
+    {
+        static volatile int words_n;
+        const char *off = getenv( "MADEIRA_ILLEGAL_INSN_WORDS" );
+        if ((!off || off[0] != '0') && __sync_add_and_fetch( &words_n, 1 ) <= 6)
+        {
+            uint32_t w[16];
+            char line[16 * 9 + 1];
+            mach_vm_size_t got = 0;
+            mach_vm_address_t at = ((mach_vm_address_t)pc & ~(mach_vm_address_t)3) - 8 * 4;
+            unsigned i, have = 0;
+            memset( w, 0, sizeof(w) );
+            if (pc >= 32 && mach_vm_read_overwrite( mach_task_self(), at, sizeof(w), (mach_vm_address_t)w, &got ) == KERN_SUCCESS)
+                have = (unsigned)(got / 4);
+            for (i = 0; i < 16; i++)
+                if (i < have) snprintf( line + i * 9, 10, "%08x ", w[i] );
+                else memcpy( line + i * 9, "???????? ", 9 );
+            line[16 * 9] = 0;
+            dprintf(2, "[illegal-insn] c000001d pc=%llx ec-addr=%p words(-8..+7, pc is 9th)=%s rev=illegal-insn-words\n",
+                    (unsigned long long)pc, rec->ExceptionAddress, line);
+        }
+    }
     /* madeira-bcd [guest-data]: for an access violation, describe the address it
      * touched (ios_describe_fault_data). Once per distinct fault (raise and
      * dispatch both come here), the first 8 per session. */
