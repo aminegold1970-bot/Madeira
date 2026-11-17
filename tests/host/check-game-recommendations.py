@@ -903,7 +903,7 @@ check(id(#"C:\Program Files\Epic Games\InnerSpace\InnerSpace.exe"#,
          files: [#"C:\Program Files\Epic Games\InnerSpace\version.dll"#, #"C:\Program Files\Epic Games\InnerSpace\MelonLoader"#]) == "innerspace",
       "a game's own list wins over the MelonLoader list")
 check(R.melonLoader.fileText.contains("\noversize-reserve = 1\n"), "the MelonLoader list serves large reservations in part")
-check(R.steamTitles.count == 69 && R.all.count == 98, "69 titles in the Steam table, 98 lists (+ The Forest, Steep, Just Cause 2, Sonic Generations, Detroit, Hades II, L.A. Noire; The Witcher 3 dropped)")
+check(R.steamTitles.count == 70 && R.all.count == 99, "70 titles in the Steam table, 99 lists (+ GOALS, The Forest, Steep, Just Cause 2, Sonic Generations, Detroit, Hades II, L.A. Noire; The Witcher 3 dropped)")
 check(id(#"C:\Program Files\Epic Games\Steep\steep.exe"#) == "steep" && id(steam + #"\Steep"#, 460920) == "steep"
       && R.steep.config.contains("env.MADEIRA_WAIT_CHILDREN = 1"),
       "Steep by program (Epic folder), App ID and folder; the stub's child keeps the session")
