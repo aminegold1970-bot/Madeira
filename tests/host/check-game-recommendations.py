@@ -114,7 +114,7 @@ for ident in ('battle-net', 'battle-net-setup'):
     assert presets[ident]['switches'].endswith('launchMode: "desktop", startServices: true'), (ident, presets[ident]['switches'])
 bnet_lines = presets['battle-net']['lines']
 # Version 5 (BattleNet Test 9, 2026-11-15): web fonts off, or its pages draw no text.
-assert presets['battle-net']['version'] == 6   # v6: env.MADEIRA_SHARED_SECTION_EXEC = 1 (ow2-shared-section)
+assert presets['battle-net']['version'] == 7   # v7: exactly games/battlenet/try11-ow2.txt (try10 + SHARED_SECTION_EXEC = 1)
 assert 'env.MADEIRA_SHARED_SECTION_EXEC = 1' in presets['battle-net']['lines']
 for line in ('pool-split = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
              'env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe'):
