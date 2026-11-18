@@ -456,6 +456,14 @@ struct ExternalDrivesSection: View {
     @State private var removing: ExternalFolder?
 
     var body: some View {
+        Group {
+            // The dialogs and the sheet go on ONE view (a modifier on the Group would attach them to both).
+            drivesSection.batchMoveDialogs()
+            BatchMoveSection()      // BatchMove.swift: Move Games… and Move All Games to <drive>…
+        }
+    }
+
+    private var drivesSection: some View {
         Section {
             ForEach(drives.folders) { folder in
                 HStack {
