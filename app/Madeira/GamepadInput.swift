@@ -72,7 +72,82 @@ final class GamepadInput: @unchecked Sendable {
         if let v = MadeiraConfig.gameValue(padModeKey) { return (v.lowercased(), "game") }
         if let v = MadeiraConfig.get(padModeKey), !v.isEmpty { return (v.lowercased(), "cfg") }
         if let v = ProcessInfo.processInfo.environment["MADEIRA_PAD_MODE"], !v.isEmpty { return (v.lowercased(), "env") }
-        return ("xinput", "default")
+        // Nothing chosen: automatic (padAuto), unless env.MADEIRA_PAD_AUTO = 0 keeps XInput.
+        return (padAutoEnabled() ? "auto" : "xinput", "default")
+    }
+
+    /// pad-auto: env.MADEIRA_PAD_AUTO = 0 (the game's own line, madeira.cfg or the process
+    /// environment) turns the automatic Controller API off: nothing chosen is then XInput, as before.
+    static func padAutoEnabled() -> Bool {
+        let v = MadeiraConfig.gameValue("env.MADEIRA_PAD_AUTO")
+            ?? MadeiraConfig.get("env.MADEIRA_PAD_AUTO")
+            ?? ProcessInfo.processInfo.environment["MADEIRA_PAD_AUTO"]
+        return v != "0"
+    }
+
+    /// pad-auto: the install folder of the game this session starts (a library entry's folder, never
+    /// a folder that holds several games); set by ContentView before beginPadSession, nil when none.
+    static var sessionGameFolder: URL?
+
+    /// pad-auto: the folder of a library entry's launch, the way [exe-window-auto] finds it.
+    static func gameFolder(relativePath: String, startsDirectly: Bool, drive: URL) -> URL? {
+        let parts = relativePath.split(separator: "/").map(String.init)
+        let rel = (!startsDirectly && (parts.last?.lowercased().hasSuffix(".exe") ?? false))
+            ? parts.dropLast().joined(separator: "/") : relativePath
+        let top = (rel.split(separator: "/").last.map(String.init) ?? "").lowercased()
+        if rel.isEmpty || ["common", "steamapps", "steam", "program files", "program files (x86)", "games"].contains(top) { return nil }
+        return drive.appendingPathComponent(rel, isDirectory: true)
+    }
+
+    /// pad-auto: whether a game folder wants player 1 as a generic HID gamepad, and why (for the log).
+    /// SDL2.dll / SDL3.dll (case-insensitive, up to three folders down) or a Godot 4 game: a .pck next to
+    /// the program, or the pack appended to an .exe, whose pack format version is 2 or more (Godot 3: 1).
+    /// Those games read pads through SDL's joystick thread, which XInput slot 0 connecting late never
+    /// reaches (Slay the Spire 2 sees nothing on XInput; the generic HID gamepad works).
+    static func autoPadReason(folder: URL) -> String? {
+        let fm = FileManager.default
+        var found: String?
+        var seen = 0
+        func scan(_ dir: URL, _ depth: Int) {
+            guard found == nil, depth <= 3, seen < 4000,
+                  let names = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
+            for name in names {
+                seen += 1
+                let lower = name.lowercased()
+                let url = dir.appendingPathComponent(name)
+                if lower == "sdl2.dll" || lower == "sdl3.dll" { found = "\(name) in the game folder"; return }
+                if depth == 0, lower.hasSuffix(".pck"), godotPackVersion(url, appended: false).map({ $0 >= 2 }) == true {
+                    found = "Godot 4 game (\(name))"; return
+                }
+                if depth == 0, lower.hasSuffix(".exe"), godotPackVersion(url, appended: true).map({ $0 >= 2 }) == true {
+                    found = "Godot 4 game (\(name) with its pack inside)"; return
+                }
+                var isDir: ObjCBool = false
+                if depth < 3, fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue { scan(url, depth + 1) }
+                if found != nil { return }
+            }
+        }
+        scan(folder, 0)
+        return found
+    }
+
+    /// The Godot pack format version of a .pck file, or of the pack appended to an executable (its last
+    /// 12 bytes: the pack size, then "GDPC"); nil when it is not a Godot pack.
+    static func godotPackVersion(_ url: URL, appended: Bool) -> UInt32? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        func u32(_ d: Data, _ at: Int) -> UInt32 { (0..<4).reduce(0) { $0 | UInt32(d[d.startIndex + at + $1]) << (8 * UInt32($1)) } }
+        var start: UInt64 = 0
+        if appended {
+            guard let size = try? h.seekToEnd(), size > 12, (try? h.seek(toOffset: size - 12)) != nil,
+                  let tail = try? h.read(upToCount: 12), tail.count == 12, u32(tail, 8) == 0x4350_4447 else { return nil }
+            let packSize = (0..<8).reduce(UInt64(0)) { $0 | UInt64(tail[tail.startIndex + $1]) << (8 * UInt64($1)) }
+            guard packSize > 0, packSize + 12 <= size else { return nil }
+            start = size - 12 - packSize
+        }
+        guard (try? h.seek(toOffset: start)) != nil, let head = try? h.read(upToCount: 8), head.count == 8,
+              u32(head, 0) == 0x4350_4447 else { return nil }
+        return u32(head, 4)
     }
 
     /// ml2106: what of a game's controller output reaches the physical pad
@@ -99,8 +174,21 @@ final class GamepadInput: @unchecked Sendable {
     /// the first Wine process read MADEIRA_HIDPAD to create the device and its
     /// registry entries. In XInput mode it only unsets that and logs.
     @MainActor func beginPadSession() {
-        let mode = Self.configuredPadMode()
+        var mode = Self.configuredPadMode()
         let output = Self.configuredPadOutput()
+        // pad-auto: nothing chosen (or "auto"): a game that reads pads through SDL or Godot 4 gets a
+        // generic HID gamepad, every other game XInput as before. The game's own line, an explicit
+        // xinput and env.MADEIRA_PAD_AUTO = 0 never reach here as "auto".
+        if mode.value == "auto" {
+            let folder = Self.sessionGameFolder
+            if let folder, let why = Self.autoPadReason(folder: folder) {
+                LogStore.shared.log("[pad-auto] picked generic HID: \(why) (env.MADEIRA_PAD_MODE = xinput or env.MADEIRA_PAD_AUTO = 0 keeps XInput)")
+                mode = ("generic", "auto")
+            } else {
+                LogStore.shared.log("[pad-auto] picked XInput: \(folder == nil ? "no single game folder for this launch" : "no SDL2.dll/SDL3.dll and not a Godot 4 game") (env.MADEIRA_PAD_AUTO = 0 turns this off)")
+                mode = ("xinput", "auto")
+            }
+        }
         unsetenv("MADEIRA_HIDPAD"); unsetenv("MADEIRA_HIDPAD_NAME")
         // An earlier session in this app run may have taken player 1 off XInput.
         queue.async { [self] in hidActive = false; hidKeepsXInput = false }
