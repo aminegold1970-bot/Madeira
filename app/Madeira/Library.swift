@@ -4697,6 +4697,14 @@ struct LibraryHUD: View {
     /// unless madeira.cfg sets env.MADEIRA_SESSION_DIAGNOSTICS = 1. A capture
     /// writes render-target pixels to Documents/capture, which Files shows.
     private let sessionDiagnostics = MadeiraConfig.flag("MADEIRA_SESSION_DIAGNOSTICS", fallback: false)
+    /// The in-game Session menu has three tabs (Controls, Display, Power) with their settings in place.
+    /// MADEIRA_SESSION_TABS=0 brings back the one page with its three sub-pages (Touch button look,
+    /// Overlay settings, Mouse, keyboard & battery).
+    private let sessionTabs = MadeiraConfig.flag("MADEIRA_SESSION_TABS")
+    /// The tab on show, and the two overlay groups that open in place (session-tabs).
+    @State private var sessionTab = SessionTab.controls
+    @State private var overlayShowsOpen = false
+    @State private var overlayLookOpen = false
     /// The developer overlay's ECO and F pills, which a library session does not
     /// show; read again each time the menu opens.
     @State private var eco = madeira_get_eco() != 0
@@ -4827,6 +4835,13 @@ struct LibraryHUD: View {
         .onReceive(LibraryController.shared.commands) { command in
             if command == "menu" { if model.menu { model.menu = false } else { model.showMenu() } }
             else if command == "back", model.menu { model.menu = false }
+            // LB / RB switch the Session menu's tabs (session-tabs), on the tabs page only.
+            else if model.menu, sessionTabs, !(bindsPage || assistPage || friendsPage), command == "previous" || command == "next" {
+                let all = SessionTab.allCases
+                if let i = all.firstIndex(of: sessionTab), all.indices.contains(i + (command == "next" ? 1 : -1)) {
+                    sessionTab = all[i + (command == "next" ? 1 : -1)]
+                }
+            }
         }
     }
     /// The starting screen's cover: a Dock start shows the game's
@@ -4942,7 +4957,11 @@ struct LibraryHUD: View {
 
     /// The Session menu is a main page and three sub-pages (Touch look, Overlay style, More).
     /// Controller binds, Gyro aim & turbo and Friends stay pages of their own.
-    private var menu: some View {
+    @ViewBuilder private var menu: some View {
+        if sessionTabs { sessionTabsMenu } else { classicMenu }
+    }
+
+    private var classicMenu: some View {
         ZStack {
             if let sub = sessionSub {
                 // Each page is flattened to one layer, so the slide moves two bitmaps (no per-row
@@ -4982,7 +5001,7 @@ struct LibraryHUD: View {
                 guard h >= Self.sessionCardFloor else { return }
                 // Only the page on show reports (the page sliding out must not overwrite the height),
                 // and a change under half a point is noise.
-                guard key == (sessionSub ?? ""), abs(h - (sessionHeights[key] ?? -1)) > 0.5 else { return }
+                guard key == sessionPageKey, abs(h - (sessionHeights[key] ?? -1)) > 0.5 else { return }
                 if sessionSliding && sessionHeights[key] != nil {
                     var t = Transaction(); t.disablesAnimations = true
                     withTransaction(t) { sessionHeights[key] = h; sessionLastHeight = h }
@@ -4998,9 +5017,13 @@ struct LibraryHUD: View {
     /// The card's height: the Session page's content, up to `limit`; the full `limit` until it is known.
     private func sessionCardHeight(_ limit: CGFloat) -> CGFloat {
         guard !(bindsPage || assistPage || friendsPage) else { return limit }
-        guard let h = sessionHeights[sessionSub ?? ""] ?? sessionLastHeight else { return limit }
+        guard let h = sessionHeights[sessionPageKey] ?? sessionLastHeight else { return limit }
         return min(limit, max(h, Self.sessionCardFloor))
     }
+
+    /// The key of the Session page on show in `sessionHeights`: the tab (session-tabs), or the
+    /// classic layout's sub-page ("" is its main page).
+    private var sessionPageKey: String { sessionTabs ? "tab:" + sessionTab.rawValue : (sessionSub ?? "") }
 
     private var controllerTitle: String {
         switch model.controllerMode {
@@ -5122,6 +5145,7 @@ struct LibraryHUD: View {
                 }.buttonStyle(.bordered).tint(.red)
                 if let appID = model.activeEntry?.steamAppID, SteamOwnedLibrary.cloudQuitEnabled {
                     SteamCloudQuitRow(appID: appID, beside: AnyView(quit))
+                    .buttonStyle(.borderless)
                 } else {
                     quit
                 }
@@ -5199,12 +5223,17 @@ struct LibraryHUD: View {
         }
     }
 
-    @ViewBuilder private var moreRows: some View {
+    /// Eco mode and its note: the classic More page and the Power tab show the same section.
+    @ViewBuilder private var ecoSection: some View {
         Section("CPU") {
             // ml1133's ECO switch, live: the same as the developer overlay's ECO pill.
             Toggle("Eco mode", isOn: Binding(get: { eco }, set: { on in eco = on; madeira_set_eco(on ? 1 : 0) }))
             Text("Cooler and slower. Handy while loading.").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    @ViewBuilder private var moreRows: some View {
+        ecoSection
         if GamepadInput.keyboardMouseAvailable && model.controllerMode == "dinput" {
             Section {
                 // ml1240: the DirectInput device exists only from the launch on.
@@ -5217,27 +5246,197 @@ struct LibraryHUD: View {
         // The developer overlay's CAP and F pills (FPSOverlay), for library
         // sessions: only with MADEIRA_SESSION_DIAGNOSTICS=1 (and not with
         // MADEIRA_SESSION_TOOLS=0).
-        if sessionTools && sessionDiagnostics {
-            Section("Diagnostics") {
-                Button("Capture the next frame", systemImage: "camera.viewfinder") {
-                    model.menu = false
-                    // After the menu has gone, so the frame shows what the player saw.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                        madeira_capture_request(1)
-                        LogStore.shared.log("[capture] frame capture requested from the in-game menu")
+        if sessionTools && sessionDiagnostics { diagnosticsSection }
+    }
+
+    /// Diagnostics (frame capture, GPU sync): the classic More page, and the bottom of the Display tab.
+    @ViewBuilder private var diagnosticsSection: some View {
+        Section("Diagnostics") {
+            Button("Capture the next frame", systemImage: "camera.viewfinder") {
+                model.menu = false
+                // After the menu has gone, so the frame shows what the player saw.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    madeira_capture_request(1)
+                    LogStore.shared.log("[capture] frame capture requested from the in-game menu")
+                }
+            }
+            LabeledContent("GPU sync") {
+                Picker("GPU sync", selection: Binding(get: { fenceMode }, set: { mode in
+                    fenceMode = mode; FPSOverlayFenceMode.current = mode
+                    madeira_set_fence_mode(Int32(mode == 0 ? 7 : mode))
+                })) {
+                    Text("F1").tag(1); Text("F6").tag(6); Text("F5").tag(5); Text("F0").tag(0)
+                }.pickerStyle(.segmented).frame(maxWidth: 220)
+            }
+            Text("Both apply to Direct3D 12 games only. Capture writes the render passes of the next frame to Documents/capture and its draw list to the log. GPU sync: F1 makes every pass wait for the one before (the default), F6 waits only where the game's barriers ask, F5 makes render passes wait at the fragment stage, F0 has no sync at all (expect flicker; for tests).")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: Session tabs (session-tabs)
+
+    /// Header, the Controls / Display / Power picker, and the chosen tab's settings in place; Upload
+    /// saves, Quit game and the Dock-ended blocks follow the settings on every tab.
+    private var sessionTabsMenu: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                HStack { Label("Session", systemImage: "gamecontroller.fill").font(.title2.bold()); Spacer(); Button("Done") { model.menu = false }.buttonStyle(.bordered) }
+                Picker("Session section", selection: $sessionTab) {
+                    ForEach(SessionTab.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented)
+            }.padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 8)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sessionHeaderH = $0 }
+            fitsSessionCard(sessionPageKey, extra: sessionHeaderH, Form {
+                Group { sessionTabRows }.listRowBackground(sessionFill)
+                sessionPinnedRows
+            }.scrollContentBackground(.hidden).contentMargins(.top, 0, for: .scrollContent).scrollIndicators(.visible))
+        }
+        .foregroundStyle(.primary)
+    }
+
+    @ViewBuilder private var sessionTabRows: some View {
+        switch sessionTab {
+        case .controls: tabControlsRows
+        case .display: tabDisplayRows
+        case .power: ecoSection
+        }
+    }
+
+    @ViewBuilder private var tabControlsRows: some View {
+        Section("Touch buttons") {
+            Toggle("Show touch buttons", isOn: $controls.visible)
+            // The named layouts (Xbox controller, custom ones), as on the classic main page.
+            if controls.visible && ControlPresetsModel.enabled {
+                ControlLayoutMenu(style: .card, onEdit: { controls.visible = true; controls.editing = true; model.menu = false }) { openedEditor in
+                    model.saveCurrentProfile()
+                    if openedEditor { model.menu = false }
+                }
+            }
+            LabeledContent("Size") { Slider(value: $controls.sizeScale, in: 0.5...2) }
+            LabeledContent("Opacity") { Slider(value: $model.opacity, in: 0.15...1) }
+            // Glass or an opaque disc (TouchControlStyle); the same choice as Settings › Appearance.
+            LabeledContent("Button style") {
+                Picker("Button style", selection: $controlStyle) {
+                    ForEach(TouchControlStyle.styles, id: \.id) { Text($0.name).tag($0.id) }
+                }.pickerStyle(.segmented).frame(maxWidth: 220)
+            }
+            Button("Edit Layout…", systemImage: "slider.horizontal.3") { controls.visible = true; controls.editing = true; model.menu = false }
+        }
+        if GamepadInput.keyboardMouseAvailable || GamepadInput.enabled {
+            Section("Controller") {
+                if GamepadInput.keyboardMouseAvailable {
+                    Picker("Controller", selection: Binding(get: { model.controllerMode ?? "" },
+                                                            set: { model.controllerMode = $0.isEmpty ? nil : $0; model.saveCurrentProfile() })) {
+                        Text("Game's own support").tag("")
+                        Text("XInput and DirectInput").tag("dinput")
+                        Text("Keyboard and mouse").tag("keys")
+                    }
+                    if model.controllerMode == "keys" {
+                        Button("Controller binds", systemImage: "gamecontroller") { bindsPage = true }
+                    }
+                    if model.controllerMode == "dinput" {
+                        // ml1240: the DirectInput device exists only from the launch on.
+                        Text("XInput and DirectInput applies to the next launch.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                LabeledContent("GPU sync") {
-                    Picker("GPU sync", selection: Binding(get: { fenceMode }, set: { mode in
-                        fenceMode = mode; FPSOverlayFenceMode.current = mode
-                        madeira_set_fence_mode(Int32(mode == 0 ? 7 : mode))
-                    })) {
-                        Text("F1").tag(1); Text("F6").tag(6); Text("F5").tag(5); Text("F0").tag(0)
-                    }.pickerStyle(.segmented).frame(maxWidth: 220)
+                if GamepadInput.enabled {
+                    Button { assistPage = true } label: {
+                        HStack {
+                            Label("Gyro aim & turbo", systemImage: "gyroscope")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                 }
-                Text("Both apply to Direct3D 12 games only. Capture writes the render passes of the next frame to Documents/capture and its draw list to the log. GPU sync: F1 makes every pass wait for the one before (the default), F6 waits only where the game's barriers ask, F5 makes render passes wait at the fragment stage, F0 has no sync at all (expect flicker; for tests).")
+            }
+        }
+        Section("Mouse & keyboard") {
+            LibraryPointerSettings(compact: true)
+            Button("Show Keyboard", systemImage: "keyboard") { model.menu = false; LibraryKeyboard.show() }
+        }
+    }
+
+    @ViewBuilder private var tabDisplayRows: some View {
+        Section {
+            FPSChoice(mode: Binding(get: { model.fpsMode }, set: { model.setFPS($0) }))
+            // Saved to the game with the rest of the session's profile.
+            // MADEIRA_SESSION_TOOLS=0 hides it.
+            if sessionTools {
+                Picker("Aspect & scaling", selection: $model.displayMode) {
+                    ForEach(DisplayMode.allCases, id: \.self) { mode in Label(mode.label, systemImage: mode.symbol).tag(mode) }
+                }.pickerStyle(.menu)
+            }
+        }
+        Section("Performance overlay") {
+            Toggle("Show overlay", isOn: $model.performance)
+            DisclosureGroup("What it shows", isExpanded: $overlayShowsOpen) {
+                ForEach(OverlayStyle.fields, id: \.self) { field in
+                    Toggle(field, isOn: Binding(get: { model.overlayFields.contains(field) }, set: { on in
+                        model.overlayFields.removeAll { $0 == field }; if on { model.overlayFields.append(field) }
+                    })).font(.subheadline).disabled(!model.performance)
+                }
+            }
+            DisclosureGroup("Look", isExpanded: $overlayLookOpen) {
+                OverlayStyleSettings()
+            }
+        }
+        if sessionTools && sessionDiagnostics { diagnosticsSection }
+    }
+
+    /// Friends, Upload saves / Quit game and the Dock-ended blocks: the same rows as the classic
+    /// main page, under every tab.
+    @ViewBuilder private var sessionPinnedRows: some View {
+        if dockFriends.available {
+            Section {
+                sessionRow("Friends") { steamStatus = SteamOnlineStatus.current; friendsPage = true }
+            }.listRowBackground(sessionFill).listRowInsets(EdgeInsets())
+        }
+        Section {
+            // Red label and symbol; the menu's .primary style would otherwise win.
+            let quit = Button(role: .destructive) { model.quitToLibrary() } label: {
+                VStack(spacing: 2) {
+                    Label("Quit game", systemImage: "stop.circle").foregroundStyle(.red)
+                    Text("unsaved is lost").font(.caption2).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity)
+            }.buttonStyle(.bordered).tint(.red)
+            if let appID = model.activeEntry?.steamAppID, SteamOwnedLibrary.cloudQuitEnabled {
+                SteamCloudQuitRow(appID: appID, beside: AnyView(quit))
+                    .buttonStyle(.borderless)
+            } else {
+                quit
+            }
+            if model.dockGameEnded {
+                Button {
+                    LogStore.shared.log("[frontend] closing Madeira after the Dock game ended")
+                    exit(0)
+                } label: {
+                    Label("Close Madeira", systemImage: "checkmark.circle")
+                }.buttonStyle(.borderless)
+                Text("The game and Steam have closed, and Steam has saved. Madeira runs one game each time it is opened: open it again to play.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if model.forceCloseOffered {
+                Button(role: .destructive) {
+                    LogStore.shared.log("[frontend] force close: the program ignored the close request; closing Madeira", level: .error)
+                    exit(0)
+                } label: {
+                    Label("Force close Madeira", systemImage: "xmark.octagon").foregroundStyle(.red)
+                }.tint(.red).buttonStyle(.borderless)
+                Text("The game did not respond to Quit game. This closes Madeira at once: unsaved progress, and settings the game changed in this session, are lost.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+        }.listRowBackground(Color.clear)
+    }
+}
+
+/// The Session menu's tabs (session-tabs).
+enum SessionTab: String, CaseIterable, Identifiable {
+    case controls, display, power
+    var id: String { rawValue }
+    var title: LocalizedStringKey {
+        switch self {
+        case .controls: "Controls"
+        case .display: "Display"
+        case .power: "Power"
         }
     }
 }
