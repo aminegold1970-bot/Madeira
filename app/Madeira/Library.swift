@@ -1850,7 +1850,9 @@ final class LibraryModel: ObservableObject {
     /// alert, naming the game that starts by itself once Madeira is open again.
     func holdForRestart(_ entry: LibraryEntry?) {
         guard let entry else { restartNotice = Self.restartMessage; return }
-        restartNotice = String(format: L("Madeira starts one game each time it is opened. Tap Close Madeira, then open Madeira again: %@ starts by itself."), entry.title)
+        restartNotice = MadeiraConfig.flag("MADEIRA_SWIPE_AWAY")
+            ? String(format: L("Swipe Madeira away in the app switcher, then open it again. %@ starts by itself."), entry.title)
+            : String(format: L("Madeira starts one game each time it is opened. Tap Close Madeira, then open Madeira again: %@ starts by itself."), entry.title)
         restartEntry = entry.id
     }
     func prepare(_ entry: LibraryEntry) {

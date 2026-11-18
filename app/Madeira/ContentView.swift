@@ -1425,17 +1425,30 @@ struct ContentView: View {
             .toolbarBackground(library.enabled && !Self.systemScrollEdge ? .visible : .automatic, for: .navigationBar)
         }
             // A second session cannot start in this process; offer to close Madeira.
-            .alert("Restart Madeira", isPresented: Binding(get: { library.restartNotice != nil },
+            .alert(library.restartEntry != nil && MadeiraConfig.flag("MADEIRA_SWIPE_AWAY") ? "Ready to Start" : "Restart Madeira", isPresented: Binding(get: { library.restartNotice != nil },
                                                             set: { if !$0 { library.restartNotice = nil } })) {
-                Button("Close Madeira") {
-                    LogStore.shared.log("[session-once] closed by the user for a restart")
-                    if let id = library.restartEntry {
-                        NextLibraryGame.set(id)
-                        LogStore.shared.log("[session-once] the next app run starts the held game")
+                // env.MADEIRA_SWIPE_AWAY = 0 restores the old Close Madeira button (exit(0)).
+                // Only the held-game notice (it has a game to start); other notices keep Close Madeira.
+                if library.restartEntry != nil && MadeiraConfig.flag("MADEIRA_SWIPE_AWAY") {
+                    Button("OK", role: .cancel) {
+                        // The game is remembered now; the next app run starts it by itself.
+                        if let id = library.restartEntry {
+                            NextLibraryGame.set(id)
+                            LogStore.shared.log("[session-once] the next app run starts the held game (the player swipes Madeira away)")
+                        }
+                        library.restartNotice = nil; library.restartEntry = nil
                     }
-                    exit(0)
+                } else {
+                    Button("Close Madeira") {
+                        LogStore.shared.log("[session-once] closed by the user for a restart")
+                        if let id = library.restartEntry {
+                            NextLibraryGame.set(id)
+                            LogStore.shared.log("[session-once] the next app run starts the held game")
+                        }
+                        exit(0)
+                    }
+                    Button("Later", role: .cancel) { library.restartNotice = nil; library.restartEntry = nil }
                 }
-                Button("Later", role: .cancel) { library.restartNotice = nil; library.restartEntry = nil }
             } message: { Text(library.restartNotice ?? "") }
             // A Steam game started without Madeira Dock handed itself to Steam and quit.
             .alert("This game needs Steam", isPresented: Binding(get: { library.steamNeeded != nil },
