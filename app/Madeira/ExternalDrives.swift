@@ -294,7 +294,7 @@ final class ExternalDrives: ObservableObject {
     @MainActor func remove(_ id: UUID) {
         guard let folder = folders.first(where: { $0.id == id }) else { return }
         guard wine_process_is_running() == 0, GameMover.shared.moving == nil,
-              !SteamOwnedLibrary.shared.hasStorageWork else {
+              SteamOwnedLibrary.shared.moveBlocker("external") == nil else {
             LogStore.shared.log("[external] drive kept while a game, download or cloud operation uses storage")
             return
         }
@@ -531,7 +531,7 @@ struct ExternalDrivesSection: View {
     func move(_ entry: LibraryEntry, toSteamLibrary target: String? = nil, toRoot root: String? = nil) async throws -> LibraryEntry {
         guard moving == nil else { throw Failure(errorDescription: "Another game is being moved.") }
         guard wine_process_is_running() == 0 else { throw Failure(errorDescription: "Close the running game first.") }
-        guard !SteamOwnedLibrary.shared.hasStorageWork else { throw Failure(errorDescription: "Wait for downloads and cloud operations to finish.") }
+        guard SteamOwnedLibrary.shared.moveBlocker("move", scoped: true, appID: entry.steamAppID) == nil else { throw Failure(errorDescription: "Wait for downloads and cloud operations to finish.") }
         var entry = entry
         var items: [(from: URL, to: URL)] = []
         var newPath: String
