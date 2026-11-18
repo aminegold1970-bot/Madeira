@@ -4900,7 +4900,7 @@ struct TouchControlButton: View {
         // ml646: the springy knob, same curve as the portrait pad overlay.
         .animation(.spring(response: 0.22, dampingFraction: 0.58), value: stickDir)
         .overlay(alignment: .topTrailing) {
-            if isSelected && control.locked != true {
+            if isSelected && control.locked != true && !MappingPanel.higEnabled {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     m.controls.removeAll { $0.id == control.id }
@@ -5122,10 +5122,98 @@ struct MappingPanel: View {
         self.control = control
         self.screen = screen
         _tab = State(initialValue: control.action.isMouseAction ? 2 : 0)
+        hig = Self.higEnabled
     }
 
+    /// The panel in Apple's type styles with 44 pt rows, a Delete Button row and one scrolling
+    /// page (env.MADEIRA_CONTROL_PANEL_HIG = 0 keeps the compact panel below, as it was).
+    private let hig: Bool   // read once when the panel opens
+    static var higEnabled: Bool { MadeiraConfig.flag("MADEIRA_CONTROL_PANEL_HIG") }
 
     var body: some View {
+        if hig { higBody } else { classicBody }
+    }
+
+    private var higBody: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Picker("Input", selection: $tab) {
+                        Text("Keyboard").tag(0)
+                        Text("Controller").tag(1)
+                        Text("Mouse").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+                    Button {
+                        if let i = m.index(of: control.id) { m.controls[i].locked = control.locked == true ? nil : true }
+                    } label: {
+                        Image(systemName: control.locked == true ? "lock.fill" : "lock.open")
+                            .font(.body)
+                            .foregroundStyle(control.locked == true ? Color.primary : Color.secondary)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(control.locked == true ? "Unlock control" : "Lock control")
+                }
+                .padding(.horizontal, 10).padding(.top, 6)
+                HStack(spacing: 8) {
+                    Text("Size").font(.subheadline)
+                    Slider(value: Binding(get: { control.scale }, set: { value in
+                        if let i = m.index(of: control.id), m.controls[i].locked != true {
+                            m.controls[i].scale = value
+                        }
+                    }), in: 0.5...3.0, onEditingChanged: { resizing in
+                        if resizing {
+                            if resizeDiameter == nil { resizeDiameter = TouchControlsModel.diameter(control) }
+                        } else if resizeDiameter != nil {
+                            DispatchQueue.main.async { resizeDiameter = nil }
+                        }
+                    })
+                        .id(control.id)
+                        .disabled(control.locked == true)
+                        .accessibilityLabel("Control size")
+                        .accessibilityValue("\(Int(control.scale * 100)) percent")
+                    Text("\(Int(control.scale * 100))%")
+                        .font(.subheadline.monospacedDigit())
+                        .frame(width: 52, alignment: .trailing)
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                Divider()
+                LayerButtons { mv in if let i = m.index(of: control.id) { mv.apply(&m.controls, i) } }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+                if control.locked != true {
+                    Button(role: .destructive) {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        m.controls.removeAll { $0.id == control.id }
+                        m.selected = nil
+                    } label: {
+                        Text("Delete Button")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.red))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                }
+                Divider()
+                (tab == 0 ? AnyView(keyboardTab) : tab == 1 ? AnyView(controllerTab) : AnyView(mouseTab))
+                    .padding(10)
+            }
+        }
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .frame(width: layout.size.width, height: layout.size.height)
+        .background(GlassShape())
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.18), lineWidth: 1))
+        .contentShape(Rectangle())
+        .position(layout.center)
+    }
+
+    private var classicBody: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 tabButton(0, "keyboard")
@@ -5187,6 +5275,9 @@ struct MappingPanel: View {
         .position(layout.center)
     }
 
+    /// Captions: the system's secondary label colour (the panel is dark), not white at 45%.
+    private var captionStyle: AnyShapeStyle { hig ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white.opacity(0.45)) }
+
     struct Placement { var center: CGPoint; var size: CGSize }
 
     /// Where the panel for `control` sits at rest, for the editor's dismissal area.
@@ -5217,9 +5308,11 @@ struct MappingPanel: View {
         let cy = CGFloat(control.ny) * screen.height
         let gap: CGFloat = 14, edge: CGFloat = 8
 
-        for size in [CGSize(width: 340, height: 236),
-                     CGSize(width: 300, height: 196),
-                     CGSize(width: 264, height: 164)] {
+        // The type-styled panel scrolls, so it keeps beside-the-button placement at these sizes.
+        let sizes = higEnabled
+            ? [CGSize(width: 340, height: 300), CGSize(width: 300, height: 240), CGSize(width: 264, height: 190)]
+            : [CGSize(width: 340, height: 236), CGSize(width: 300, height: 196), CGSize(width: 264, height: 164)]
+        for size in sizes {
             let clampX = min(max(cx, size.width  / 2 + edge), screen.width  - size.width  / 2 - edge)
             let clampY = min(max(cy, size.height / 2 + edge), screen.height - size.height / 2 - edge)
             if cy + r + gap + size.height <= screen.height - edge {
@@ -5237,7 +5330,7 @@ struct MappingPanel: View {
         }
         // Nothing fits alongside — smallest panel, corner furthest from the
         // control, so it still cannot cover it.
-        let size = CGSize(width: 264, height: 164)
+        let size = sizes[2]
         return Placement(
             center: CGPoint(x: cx < screen.width  / 2 ? screen.width  - size.width  / 2 - edge
                                                       : size.width  / 2 + edge,
@@ -5328,29 +5421,31 @@ struct MappingPanel: View {
         }
         func speedRow(_ title: String, _ draft: Binding<Double>, _ commit: @escaping (Double?) -> Void) -> some View {
             HStack(spacing: 8) {
-                Text(title).font(.system(size: 12)).frame(width: 96, alignment: .leading)
+                Text(title).font(hig ? .footnote : .system(size: 12)).frame(width: 96, alignment: .leading)
                 Slider(value: draft, in: 0.25...3, step: 0.05) { editing in
                     if !editing { commit(abs(draft.wrappedValue - 1) < 0.01 ? nil : draft.wrappedValue) }
                 }
                 Text("\(Int((draft.wrappedValue * 100).rounded()))%")
-                    .font(.system(size: 12).monospacedDigit()).frame(width: 42, alignment: .trailing)
+                    .font(hig ? .footnote.monospacedDigit() : .system(size: 12).monospacedDigit()).frame(width: hig ? 48 : 42, alignment: .trailing)
             }
+            .frame(minHeight: hig ? 44 : 0)
         }
         func toggleRow(_ title: String, _ on: Bool, _ set: @escaping (Bool) -> Void) -> some View {
             Toggle(title, isOn: Binding(get: { on }, set: set))
-                .font(.system(size: 12))
+                .font(hig ? .subheadline : .system(size: 12))
+                .frame(minHeight: hig ? 44 : 0)
         }
         return VStack(alignment: .leading, spacing: 8) {
             Text("This game's mouse settings")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
+                .font(hig ? .footnote.weight(.semibold) : .system(size: 10, weight: .semibold))
+                .foregroundStyle(captionStyle)
             speedRow("Mouse speed", $speedDraft) { v in store { $0.mouseSpeed = v } }
             speedRow("Stick speed", $stickSpeedDraft) { v in store { $0.stickMouseSpeed = v } }
             toggleRow("Invert Y", game.mouseInvertY ?? false) { v in store { $0.mouseInvertY = v ? true : nil } }
             toggleRow("Swap left and right", game.mouseSwapButtons ?? false) { v in store { $0.mouseSwapButtons = v ? true : nil } }
             Text("Applies next time the game starts.")
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.45))
+                .font(hig ? .footnote : .system(size: 10))
+                .foregroundStyle(captionStyle)
         }
         .foregroundStyle(.white)
         .onAppear {
@@ -5363,7 +5458,7 @@ struct MappingPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Controller controls feed XInput player 1. LS and RS are analogue sticks; "
                  + "LT and RT are full-press triggers. Touch and physical controls can be used together.")
-                .font(.system(size: 11))
+                .font(hig ? .footnote : .system(size: 11))
                 .foregroundStyle(.orange.opacity(0.95))
                 .fixedSize(horizontal: false, vertical: true)
             section("Face", [("A", .pad("A")), ("B", .pad("B")), ("X", .pad("X")), ("Y", .pad("Y"))])
@@ -5387,9 +5482,9 @@ struct MappingPanel: View {
         let names = control.action.stickKeys != nil ? PadBindings.stickNames : PadBindings.buttonNames
         return VStack(alignment: .leading, spacing: 6) {
             Text("Controller button for this action (keyboard & mouse mode)")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 6)], spacing: 6) {
+                .font(hig ? .footnote.weight(.semibold) : .system(size: 10, weight: .semibold))
+                .foregroundStyle(captionStyle)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: hig ? 56 : 48), spacing: 6)], spacing: 6) {
                 ForEach(names, id: \.self) { name in
                     let on = control.padBinding == name
                     Button {
@@ -5397,9 +5492,9 @@ struct MappingPanel: View {
                         if let i = m.index(of: control.id) { m.controls[i].padBinding = on ? nil : name }
                     } label: {
                         Text(name == "Menu" ? "Start" : name == "View" ? "Select" : name)
-                            .font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.55)
+                            .font(hig ? .footnote.weight(.medium) : .system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.55)
                             .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 30)
+                            .frame(maxWidth: .infinity, minHeight: hig ? 44 : 30)
                             .background(RoundedRectangle(cornerRadius: 7).fill(on ? Color.accentColor.opacity(0.6) : .white.opacity(0.12)))
                     }
                     .buttonStyle(.plain)
@@ -5411,9 +5506,9 @@ struct MappingPanel: View {
     private func section(_ title: String, _ items: [(String, ControlAction)]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 6)], spacing: 6) {
+                .font(hig ? .footnote.weight(.semibold) : .system(size: 10, weight: .semibold))
+                .foregroundStyle(captionStyle)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: hig ? 56 : 48), spacing: 6)], spacing: 6) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                     chip(it.0, it.1)
                 }
@@ -5428,11 +5523,11 @@ struct MappingPanel: View {
             if let i = m.index(of: control.id) { m.controls[i].action = action }
         } label: {
             Text(label)
-                .font(.system(size: 12, weight: .medium))
+                .font(hig ? .footnote.weight(.medium) : .system(size: 12, weight: .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
                 .foregroundStyle(.white.opacity(action.isPad ? 0.55 : 1.0))
-                .frame(maxWidth: .infinity, minHeight: 30)
+                .frame(maxWidth: .infinity, minHeight: hig ? 44 : 30)
                 .background(RoundedRectangle(cornerRadius: 7)
                     .fill(.white.opacity(on ? 0.36 : 0.12)))
         }
