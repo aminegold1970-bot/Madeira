@@ -467,8 +467,12 @@ struct SteamGamesSection: View {
     @ObservedObject private var model = SteamGamesModel.shared
     @ObservedObject private var steam = SteamOwnedLibrary.shared
     @ObservedObject private var library = LibraryModel.shared
+    /// Select mode and the batch uninstall (BatchUninstall.swift); its state lives in that singleton.
+    @ObservedObject private var batch = BatchUninstall.shared
+    @State private var confirmBatch = false
     @Environment(\.scenePhase) private var scenePhase
     // Collapsed state of the installed games (the Steam title) and of Not installed.
+
     @AppStorage("madeiraLibraryHideInstalled") private var hideInstalled = false
     @AppStorage("madeiraSteamShowUninstalled") private var showUninstalled = true
     /// (new-look) The store's page lists games to install first; the installed ones fold away under them (closed at first).
@@ -624,8 +628,17 @@ struct SteamGamesSection: View {
                     if fold && !installed.isEmpty {
                         // Nothing to install or download: the installed games just show, with a plain title.
                         let only = top.isEmpty && !(signedIn && !groups.notInstalled.isEmpty)
-                        NewLookInstalledHeader(id: "steam-installed", count: installed.count, open: only ? nil : $showInstalled)
-                        if only || showInstalled {
+                        // Select: the installed games Madeira's downloads own can be removed together.
+                        let removable = installed.compactMap { item in item.installed.flatMap { BatchUninstall.eligible($0) ? item.id : nil } }
+                        HStack(spacing: 8) {
+                            NewLookInstalledHeader(id: "steam-installed", count: installed.count, open: only ? nil : $showInstalled)
+                            if BatchUninstall.enabled, !batch.selecting, !batch.running, !removable.isEmpty {
+                                Button(L("Select")) { showInstalled = true; batch.begin() }
+                                    .padItem("batch-select", cornerRadius: 12) { showInstalled = true; batch.begin() }
+                            }
+                        }
+                        BatchUninstallBar(eligible: removable, confirm: $confirmBatch)
+                        if only || showInstalled || batch.selecting {
                             LibraryCells(items: installed, layout: layout, width: width) { item, list, dense in
                                 cell(item, list: list, dense: dense)
                             }
@@ -695,11 +708,39 @@ struct SteamGamesSection: View {
         .alert("Steam", isPresented: Binding(get: { steam.error != nil }, set: { if !$0 { steam.error = nil } })) {
             Button("OK", role: .cancel) { steam.error = nil }
         } message: { Text(steam.error ?? "") }
+        // One question for the whole batch (Apple's confirmation dialog, destructive button, Cancel).
+        .confirmationDialog(batch.selected.count == 1 ? L("Uninstall 1 game?") : String(format: L("Uninstall %d games?"), batch.selected.count),
+                            isPresented: $confirmBatch, titleVisibility: .visible) {
+            Button(batch.selected.count == 1 ? L("Uninstall 1 Game") : String(format: L("Uninstall %d Games"), batch.selected.count),
+                   role: .destructive) { batch.uninstallSelected() }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text(batch.freesSentence + L("Cloud saves stay in Steam. You can install them again later."))
+        }
+        .sheet(item: $batch.result) { BatchResultSheet(result: $0) }
     }
 
     private func cell(_ item: SteamGamesRules.Item, list: Bool, dense: Bool) -> some View {
-        Button { select(item) } label: { SteamGameCell(item: item, list: list, dense: dense) }
-            .libraryCardButtonStyle(grid: !list, pad: "steam:\(item.id)")
+        // Select mode: a tap marks or unmarks a game Uninstall can remove; the others dim. No disk is read here.
+        let selectable = batch.selecting && (item.installed.map { BatchUninstall.eligible($0) } ?? false)
+        return Button {
+            if batch.selecting { if selectable { batch.toggle(item.id) } } else { select(item) }
+        } label: {
+            SteamGameCell(item: item, list: list, dense: dense)
+                .overlay(alignment: .topTrailing) {
+                    if selectable {
+                        let marked = batch.selected.contains(item.id)
+                        Image(systemName: marked ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .foregroundStyle(marked ? Color.accentColor : Color.secondary)
+                            .background(Circle().fill(.background))
+                            .padding(8)
+                            .accessibilityLabel(marked ? L("Selected") : L("Not selected"))
+                    }
+                }
+                .opacity(batch.selecting && !selectable ? 0.4 : 1)
+        }
+        .libraryCardButtonStyle(grid: !list, pad: "steam:\(item.id)")
     }
 
     /// An installed game (by Madeira's download or by Steam's client) opens its

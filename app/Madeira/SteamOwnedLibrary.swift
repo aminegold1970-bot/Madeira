@@ -1545,14 +1545,25 @@ final class SteamOwnedLibrary: ObservableObject {
 
     /// Removes an install that Madeira's downloads own (its library folder is
     /// Madeira Dock's own), with its library entry (its per-game settings).
-    func uninstall(_ game: DockGame) {
-        guard SteamInstallPaths.isManaged(library: game.library), !inSession else { return }
+    func uninstall(_ game: DockGame) { _ = beginUninstall(game) }
+
+    /// The one uninstall path (the game's page and the batch uninstall use it): its
+    /// guards run now, and the returned task ends true once the install is removed,
+    /// false when it could not be (`error` says why). nil: refused, nothing started.
+    /// `report: false` (the batch uninstall) keeps the reason in `lastUninstallError` and leaves `error` (the Steam alert) alone.
+    func beginUninstall(_ game: DockGame, report: Bool = true) -> Task<Bool, Never>? {
+        lastUninstallError = nil
+        guard SteamInstallPaths.isManaged(library: game.library), !inSession else { return nil }
         guard !deleting.contains(game.id), !cloudBusy.contains(game.id), cloud[game.id]?.phase != .checking,
-              GameMover.shared.moving == nil else { error = "Wait for the file operation to finish."; return }
+              GameMover.shared.moving == nil else {
+            lastUninstallError = "Wait for the file operation to finish."
+            if report { error = lastUninstallError }
+            return nil
+        }
         let running = active?.id == game.id ? active?.task : nil
         pause(game.id); downloads[game.id] = nil
         deleting.insert(game.id)
-        Task { @MainActor in
+        return Task { @MainActor in
             defer { deleting.remove(game.id) }
             await running?.value
             do {
@@ -1565,8 +1576,21 @@ final class SteamOwnedLibrary: ObservableObject {
                 setTarget(game.id, nil)
                 SteamGamesModel.shared.refresh()
                 SteamLog.event("[steam-depot] uninstalled app=\(game.id)")
-            } catch { self.error = "The install could not be removed: " + error.localizedDescription }
+                return true
+            } catch {
+                let why = "The install could not be removed: " + error.localizedDescription
+                self.lastUninstallError = why
+                if report { self.error = why }
+                return false
+            }
         }
+    }
+
+    private(set) var lastUninstallError: String?
+
+    /// A delete, a cloud sync or a cloud check of this game is running (the batch uninstall waits for it).
+    func storageBusy(_ appID: Int) -> Bool {
+        deleting.contains(appID) || cloudBusy.contains(appID) || cloud[appID]?.phase == .checking
     }
 
     private func pump() {
