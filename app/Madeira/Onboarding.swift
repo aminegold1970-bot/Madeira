@@ -218,6 +218,10 @@ struct OnboardingView: View {
     /// Asked again whenever Madeira comes back to the front (from the App Store, say).
     @State private var localDevVPNInstalled = LocalDevVPN.isInstalled
     @Environment(\.scenePhase) private var scenePhase
+    /// iOS Reduce Motion: steps change with a quick fade (they changed instantly before) and their parts fade, not grow
+    /// (env.MADEIRA_REDUCE_MOTION = 0 restores the current animations).
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var fadeOnly: Bool { reduceMotion && MadeiraConfig.flag("MADEIRA_REDUCE_MOTION") }
 
     enum JITSetupPath: String {
         case onDevice = "in-app", pairingFile = "pairing-file", stikDebug = "stikdebug"
@@ -247,8 +251,9 @@ struct OnboardingView: View {
                     }
                 }
                 .padding(24).frame(maxWidth: 560, alignment: .leading).frame(maxWidth: .infinity)
-                .animation(.default, value: jitPath)
-                .animation(.default, value: pairing.phase)
+                .animation(fadeOnly ? .easeInOut(duration: 0.15) : .default, value: jitPath)
+                .animation(fadeOnly ? .easeInOut(duration: 0.15) : .default, value: pairing.phase)
+                .animation(fadeOnly ? .easeInOut(duration: 0.15) : nil, value: model.step)
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         }

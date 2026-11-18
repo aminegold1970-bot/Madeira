@@ -558,6 +558,8 @@ struct RateCard: View {
 
 /// The library's offer: an alert once the library shows, then the sheet; and Play Again.
 struct GetHelpOffer: ViewModifier {
+    /// iOS Reduce Motion: the one-tap card fades in instead of sliding up (env.MADEIRA_REDUCE_MOTION = 0 restores the slide).
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// LibraryView.play: Play Again in the sheet starts the game through the usual Play.
     var play: (LibraryEntry) -> Void = { _ in }
     @ObservedObject private var center = GetHelpCenter.shared
@@ -613,7 +615,7 @@ struct GetHelpOffer: ViewModifier {
                 if let ask = center.rateAsk, center.offer == nil, center.fixAsk == nil, center.worksAsk == nil,
                    model.error == nil, model.current == nil, center.open == nil, center.startOpen == nil {
                     RateCard(ask: ask).padding(.horizontal, 14).padding(.bottom, 24)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(reduceMotion && MadeiraConfig.flag("MADEIRA_REDUCE_MOTION") ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.easeInOut(duration: 0.25), value: center.rateAsk)
