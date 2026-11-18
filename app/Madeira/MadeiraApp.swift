@@ -59,6 +59,7 @@ struct MadeiraApp: App {
             ContentView()
                 .background(InteractionFrameRateInstaller())   // touch frame-rate request (New library grid)
                 .modifier(ClaimGamepadEvents())
+                .modifier(FoldableFillsWindow())   // iPhone Duo: no dead column beside the library
                 .onAppear {
                     ExternalDrives.shared.mountAll()
                     GamepadInput.shared.start()
@@ -82,6 +83,26 @@ struct MadeiraApp: App {
                     ShortcutRouter.shared.handle(url)
                 }
         }
+    }
+}
+
+/// iPhone Duo (iPhone19,4), unfolded: iOS reports an 84 pt safe-area column on the
+/// right of the window. ContentView stopped at it, so the column lay outside the
+/// view that claims game-controller events (ClaimGamepadEvents) and taps and the
+/// pad did nothing in the library there. The whole window is given to the app on
+/// that model, as upstream Madeira does (willfaust/Madeira pull request 624 by
+/// Lee Simpson; this is that modifier). Every other model is left exactly as it
+/// was. env.MADEIRA_DUO_FILL_WINDOW=0 in madeira.cfg turns it off.
+struct FoldableFillsWindow: ViewModifier {
+    static let models: Set<String> = ["iPhone19,4"]
+    static let active: Bool = {
+        guard MadeiraConfig.flag("MADEIRA_DUO_FILL_WINDOW") else { return false }
+        let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"]
+        return models.contains(simulated ?? DeviceDiagnostics.machine())
+    }()
+
+    func body(content: Content) -> some View {
+        if Self.active { content.ignoresSafeArea() } else { content }
     }
 }
 
