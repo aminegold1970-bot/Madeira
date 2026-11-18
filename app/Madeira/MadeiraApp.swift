@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SwiftUI
 
@@ -186,6 +187,38 @@ enum ExternalDisplay {
         window = w
         active = true
         LogStore.shared.log("[display] external screen connected \(Int(scene.screen.bounds.width))x\(Int(scene.screen.bounds.height)): game view moved there")
+        logLatencyFacts(scene, why: "connected")
+        // Again once the game view has been laid out there and sound has settled on its output.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak scene] in
+            MainActor.assumeIsolated {
+                guard active, let scene else { return }
+                logLatencyFacts(scene, why: "5 s later")
+            }
+        }
+    }
+
+    /// Log only (tv-lag): what iOS says about the second screen and where sound
+    /// goes, so a report of slow controls on a TV shows whether the picture
+    /// travels by cable or by AirPlay, the TV's own delay as iOS knows it, and
+    /// the refresh rate the game view is drawn at. Changes nothing.
+    /// env.MADEIRA_TV_LAG_LOG=0 in madeira.cfg turns the lines off.
+    @MainActor static func logLatencyFacts(_ scene: UIWindowScene, why: String) {
+        guard MadeiraConfig.flag("MADEIRA_TV_LAG_LOG") else { return }
+        let screen = scene.screen
+        let mode = screen.currentMode?.size ?? .zero
+        let best = screen.preferredMode?.size ?? .zero
+        let session = AVAudioSession.sharedInstance()
+        let ports: String = session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
+        let host = MetalHostView.shared
+        let drawable: CGSize = host.metalLayer.drawableSize
+        let onSecond: String = host.window?.windowScene === scene ? "yes" : "not yet"
+        let scale: Double = Double(screen.scale)
+        let fps: Int = screen.maximumFramesPerSecond
+        let screenMs: Double = screen.calibratedLatency * 1000
+        let soundMs: Double = session.outputLatency * 1000
+        let format = "[tv-lag] %@: screen mode %dx%d (best %dx%d) scale %.1f, up to %d fps, screen delay iOS reports %.0f ms (0 = unknown or none), sound out [%@] delay %.0f ms, game layer %dx%d on the second screen %@"
+        LogStore.shared.log(String(format: format, why, Int(mode.width), Int(mode.height), Int(best.width), Int(best.height),
+                                   scale, fps, screenMs, ports, soundMs, Int(drawable.width), Int(drawable.height), onSecond))
     }
 
     @MainActor static func disconnect() {
