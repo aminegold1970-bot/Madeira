@@ -879,6 +879,17 @@ final class HardwareInput: ObservableObject {
         return String(cString: v) == "1"
     }
 
+    /// MADEIRA_POINTER_LOCK_ON_START=1 (a game's own config): the pointer is
+    /// treated as relative from the start of the game, as if Relative mouse were
+    /// on, so it locks without the game first hiding its cursor. For a game that
+    /// reads mouse-look but never hides the Windows cursor and has no raw input
+    /// for MADEIRA_POINTER_RAW_LOOK to see. From upstream Madeira pull request
+    /// 625 by alantangok. Read per use. Default off.
+    static var lockOnStart: Bool {
+        guard let v = getenv("MADEIRA_POINTER_LOCK_ON_START") else { return false }
+        return String(cString: v) == "1"
+    }
+
     /// The desktop's live size in guest pixels (IOSDisplayShim): the session
     /// default until a program changes the display mode, which resizes it.
     private static func desktopSize() -> (w: Int, h: Int) {
@@ -1877,7 +1888,7 @@ final class HardwareInput: ObservableObject {
     private var cursorShownForRoute: Bool {
         PointerPolicy.cursorShown(desktop: Self.desktopMode, directEnabled: Self.directCursorEnabled,
                                   reports: cursorState.reports, shown: cursorState.shown != 0,
-                                  routingEnabled: Self.mouseRoutingEnabled, relative: InputSettings.shared.relative,
+                                  routingEnabled: Self.mouseRoutingEnabled, relative: InputSettings.shared.relative || Self.lockOnStart,
                                   hiddenAbsolute: Self.hiddenCursorAbsolute, readsMotion: readsMotion)
     }
 
@@ -1967,7 +1978,7 @@ final class HardwareInput: ObservableObject {
         let now = CACurrentMediaTime()
         motionLock.lock(); let lastDelta = lastGCDeltaAt; motionLock.unlock()
         // Adapted from BCD dd2fe9c (2026-10-27): relative mode need not report a hidden cursor.
-        let relative = Self.mouseRoutingEnabled && InputSettings.shared.relative
+        let relative = Self.mouseRoutingEnabled && (InputSettings.shared.relative || Self.lockOnStart)
         // A program that reads mouse motion (`MouseReader`) is captured like one
         // that hides its cursor, whatever its cursor shows.
         let motion = relative || readsMotion
