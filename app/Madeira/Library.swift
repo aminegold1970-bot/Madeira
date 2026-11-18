@@ -13,6 +13,14 @@ func L(_ text: String) -> String {
     Bundle.main.localizedString(forKey: text, value: text, table: "Localizable")
 }
 
+extension View {
+    /// VoiceOver name for an icon-only control: what it does, not what it looks like.
+    /// env.MADEIRA_VOICEOVER_LABELS = 0 in madeira.cfg makes this a no-op (the old behaviour).
+    @ViewBuilder func iconLabel(_ text: String) -> some View {
+        if MadeiraConfig.flag("MADEIRA_VOICEOVER_LABELS") { self.accessibilityLabel(L(text)) } else { self }
+    }
+}
+
 // ============================================================================
 // Library front end.
 //

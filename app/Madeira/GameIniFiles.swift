@@ -911,7 +911,7 @@ struct IniSettingAdd: View {
                             ForEach(sections.filter { !$0.isEmpty }, id: \.self) { name in
                                 Button(name) { section = name }
                             }
-                        } label: { Image(systemName: "chevron.up.chevron.down") }
+                        } label: { Image(systemName: "chevron.up.chevron.down") }.iconLabel("Choose section")
                     }
                 }
             } footer: {
