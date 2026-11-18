@@ -10,6 +10,9 @@
 //  and offers Move Remaining Games.
 //
 //  Off switch: env.MADEIRA_BATCH_MOVE = 0 in madeira.cfg hides the Move Games section.
+//  env.MADEIRA_BATCH_MOVE_FULL_LIST = 0 brings back the old list (library entries only). By default the list is every
+//  installed Steam game (SteamGamesModel, minus tools such as Steamworks Common Redistributables) plus the non-Steam
+//  entries, and a game is hidden only when it is already in the chosen place.
 //
 //  Two rules from the crash reports:
 //   1. No drive read on the main thread in this file: sizes come from the library entries in
@@ -101,9 +104,98 @@ import SwiftUI
         return false
     }
 
-    /// The games that are not on `target` yet and can be moved: Steam games Madeira's own
-    /// downloads installed, and the games you added. Reads only what is already in memory.
-    func candidates(to target: String) -> [Candidate] {
+    /// `env.MADEIRA_BATCH_MOVE_FULL_LIST = 0` brings back the old list (library entries only).
+    static var fullList: Bool { MadeiraConfig.flag("MADEIRA_BATCH_MOVE_FULL_LIST") }
+
+    struct Counts: Equatable { var steam = 0, other = 0, tools = 0, onTarget = 0 }
+
+    /// Entries made in memory for installed Steam games that have no library entry yet (one per App ID, so a
+    /// row keeps the same id from one redraw to the next). GameMover.move saves it, as playing the game would.
+    private var synthesized: [Int: LibraryEntry] = [:]
+    private var lastListed = ""
+
+    /// A Steam tool, not a game: Steamworks Common Redistributables, Steam Linux Runtime, Proton.
+    static func isTool(appID: Int, name: String) -> Bool {
+        if [228980, 1070560, 1391110, 1628350, 1493710].contains(appID) { return true }
+        let lower = name.lowercased()
+        return lower.contains("steamworks common redistributables") || lower.contains("steamworks shared")
+            || lower.hasPrefix("steam linux runtime") || lower == "proton" || lower.hasPrefix("proton ")
+            || lower.hasPrefix("proton-") || lower.hasPrefix("proton experimental") || lower.hasPrefix("steam controller configs")
+    }
+
+    /// True when two Steam libraries are the same place for a move: equal, or one inside the other on the same drive
+    /// (External/<drive>/steamapps and External/<drive>/SteamLibrary/steamapps). Copying between them gains nothing.
+    static func sameLibrary(_ a: String, _ b: String) -> Bool {
+        if a.caseInsensitiveCompare(b) == .orderedSame { return true }
+        guard let one = ExternalDrives.driveName(library: a), let two = ExternalDrives.driveName(library: b), one == two else { return false }
+        func top(_ library: String) -> String { library.hasSuffix("/steamapps") ? String(library.dropLast("/steamapps".count)) : library }
+        let x = top(a).lowercased(), y = top(b).lowercased()
+        return x.hasPrefix(y + "/") || y.hasPrefix(x + "/")
+    }
+
+    /// The library entry of a candidate: the saved one, or the one made in memory for an installed Steam game without one.
+    func entry(for id: UUID) -> LibraryEntry? {
+        if let saved = LibraryModel.shared.entries.first(where: { $0.id == id }) { return saved }
+        guard let made = synthesized.values.first(where: { $0.id == id }) else { return nil }
+        // The game got a saved entry since (played, details page closed): use that one, not a second entry.
+        return LibraryModel.shared.entries.first { $0.steamAppID != nil && $0.steamAppID == made.steamAppID } ?? made
+    }
+
+    /// An id as the list shows it now: a made-in-memory id becomes the saved entry's id once one exists.
+    func current(_ id: UUID) -> UUID { entry(for: id)?.id ?? id }
+
+    /// The games to list for `target`, and what was left out and why.
+    func listing(to target: String) -> (list: [Candidate], counts: Counts) {
+        guard Self.fullList else { return (legacyCandidates(to: target), Counts()) }
+        let steam = SteamOwnedLibrary.shared
+        let targetLibrary = ExternalDrives.shared.steamTargets.first { $0.name == target }?.library
+        let entries = LibraryModel.shared.entries
+        var byApp: [Int: LibraryEntry] = [:]
+        for entry in entries { if let appID = entry.steamAppID, byApp[appID] == nil { byApp[appID] = entry } }
+        var result: [Candidate] = []
+        var counts = Counts()
+        for game in SteamGamesModel.shared.games where game.installed {
+            if Self.isTool(appID: game.id, name: game.name) { counts.tools += 1; continue }
+            guard SteamInstallPaths.isManaged(library: game.library), steam.downloads[game.id] == nil else { continue }
+            // Already in the chosen place: the same library, one nested with it, or any library on the chosen drive.
+            if GameMover.place(game.library) == target || (targetLibrary.map { Self.sameLibrary(game.library, $0) } ?? false) {
+                counts.onTarget += 1; continue
+            }
+            let id: UUID
+            if let saved = byApp[game.id] { id = saved.id }
+            else if let made = synthesized[game.id] { id = made.id }
+            else {
+                var made = LibraryEntry(title: game.name, relativePath: game.library + "/common/" + game.installDir, bits: 0)
+                made.steamAppID = game.id
+                synthesized[game.id] = made
+                id = made.id
+            }
+            counts.steam += 1
+            result.append(Candidate(id: id, title: byApp[game.id]?.title ?? game.name, appID: game.id, place: GameMover.place(game.library)))
+        }
+        for entry in entries where entry.desktop != true && entry.steamAppID == nil {
+            let place = GameMover.place(entry.relativePath)
+            if place == target { counts.onTarget += 1; continue }
+            guard !Self.storeManaged(entry) else { continue }
+            counts.other += 1
+            result.append(Candidate(id: entry.id, title: entry.title, appID: nil, place: place))
+        }
+        return (result.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }, counts)
+    }
+
+    func candidates(to target: String) -> [Candidate] { listing(to: target).list }
+
+    /// One log line per target and result, written when the picker opens or a batch is prepared (never from a view body).
+    private func logListing(_ target: String, _ counts: Counts) {
+        let library = ExternalDrives.shared.steamTargets.first { $0.name == target }?.library ?? "-"
+        let line = "[batch-move] listed \(counts.steam + counts.other) games: steam=\(counts.steam) other=\(counts.other) skipped-tools=\(counts.tools) on-target=\(counts.onTarget) target=\(target) library=\(library) places=\(ExternalDrives.shared.steamTargets.map(\.name).joined(separator: "|")) games-in=\(SteamGamesModel.shared.games.filter(\.installed).map { GameMover.place($0.library) }.sorted().joined(separator: ","))"
+        guard line != lastListed else { return }
+        lastListed = line
+        LogStore.shared.log(line)
+    }
+
+    /// The old list: only games that have a library entry.
+    private func legacyCandidates(to target: String) -> [Candidate] {
         let steam = SteamOwnedLibrary.shared
         let installed = Dictionary(SteamGamesModel.shared.games.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var result: [Candidate] = []
@@ -124,36 +216,80 @@ import SwiftUI
 
     /// Sizes for the picker's rows (folderBytes from memory, the rest read by a detached task) and
     /// the free space of each place a game can go. Rows show "…" until a size arrives.
-    func loadPickerFacts(for list: [Candidate]) {
+    func loadPickerFacts(target: String) {
         sizeTask?.cancel()
-        var known = sizes
-        var work: [(id: UUID, appID: Int, library: String)] = []
-        let installed = Dictionary(SteamGamesModel.shared.games.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for item in list where known[item.id] == nil {
-            guard let entry = LibraryModel.shared.entries.first(where: { $0.id == item.id }) else { continue }
-            if let bytes = entry.folderBytes, bytes > 0 { known[item.id] = bytes; continue }
-            if let appID = item.appID, let game = installed[appID] { work.append((item.id, appID, game.library)) }
-        }
-        sizes = known
+        let (list, counts) = listing(to: target)
+        if Self.fullList { logListing(target, counts) }
+        let work = sizeWork(for: list)
         let places = ExternalDrives.shared.steamTargets.map { (name: $0.name, library: $0.library) }
         sizeTask = Task { @MainActor in
-            let found = await Task.detached(priority: .utility) { () -> ([UUID: Int64], [String: Int64]) in
+            let reader = Task.detached(priority: .utility) { () -> ([UUID: Int64], [String: Int64]) in
                 let drive = LibraryModel.drive          // resolves symlinks: a disk read, so off the main thread
-                var sized: [UUID: Int64] = [:], free: [String: Int64] = [:]
-                for item in work {
-                    if Task.isCancelled { break }
-                    if let size = SteamInstallFiles.sizeOnDisk(appID: item.appID, steamApps: drive.appendingPathComponent(item.library, isDirectory: true)) {
-                        sized[item.id] = size
-                    }
-                }
+                let sized = Self.readSizes(work, drive: drive)
+                var free: [String: Int64] = [:]
                 for place in places {
                     if let bytes = drive.appendingPathComponent(place.library, isDirectory: true).freeSpace { free[place.name] = bytes }
                 }
                 return (sized, free)
-            }.value
+            }
+            // A detached task does not inherit cancellation: pass it on, so an older read stops when a newer one starts.
+            let found = await withTaskCancellationHandler { await reader.value } onCancel: { reader.cancel() }
             for (id, size) in found.0 { self.sizes[id] = size }
             for (name, bytes) in found.1 { self.freeByTarget[name] = bytes }
         }
+    }
+
+    /// What still has to be read from disk to size `list`: a Steam game's install record, or a folder's files. Sizes
+    /// already known (folderBytes, memory) are filled in here, no disk involved.
+    private struct SizeWork: Sendable {
+        var steam: [(id: UUID, appID: Int, library: String)] = []
+        var folders: [(id: UUID, path: String)] = []
+    }
+
+    private func sizeWork(for list: [Candidate]) -> SizeWork {
+        var known = sizes
+        var work = SizeWork()
+        let installed = Dictionary(SteamGamesModel.shared.games.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for item in list where known[item.id] == nil {
+            let found = self.entry(for: item.id)
+            if let bytes = found?.folderBytes, bytes > 0 { known[item.id] = bytes; continue }
+            if let appID = item.appID {
+                if let game = installed[appID] { work.steam.append((item.id, appID, game.library)) }
+            } else if let found, Self.fullList {
+                let folder = GameMover.gameFolder(found.relativePath)       // a string only
+                // Same depth rule as GameMover.move: never a whole drive or a top-level container.
+                let deep = folder.split(separator: "/").count >= (folder.hasPrefix("External/") ? 3 : 1)
+                if !folder.isEmpty, deep, !["games", "external"].contains(folder.lowercased()) { work.folders.append((item.id, folder)) }
+            }
+        }
+        if known != sizes { sizes = known }
+        return work
+    }
+
+    /// Reads the sizes in `work`. Disk reads: call it off the main thread.
+    nonisolated private static func readSizes(_ work: SizeWork, drive: URL) -> [UUID: Int64] {
+        var found: [UUID: Int64] = [:]
+        for item in work.steam {
+            if Task.isCancelled { return found }
+            if let size = SteamInstallFiles.sizeOnDisk(appID: item.appID, steamApps: drive.appendingPathComponent(item.library, isDirectory: true)) {
+                found[item.id] = size
+            }
+        }
+        for item in work.folders {
+            if Task.isCancelled { return found }
+            let root = drive.appendingPathComponent(item.path, isDirectory: true).resolvingSymlinksInPath()
+            guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey]) else { continue }
+            var total: Int64 = 0, files = 0
+            for case let file as URL in walker {
+                if Task.isCancelled { return found }
+                files += 1
+                if files > 200_000 { total = 0; break }       // too big to add up here: the size stays unknown
+                let values = try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey])
+                if values?.isRegularFile == true { total += Int64(values?.totalFileAllocatedSize ?? 0) }
+            }
+            if total > 0 { found[item.id] = total }
+        }
+        return found
     }
 
     // MARK: Plan (sizes and free space, off the main thread)
@@ -162,32 +298,20 @@ import SwiftUI
     /// says there is no room.
     func prepare(target: String, ids: Set<UUID>?) {
         guard Self.enabled, !running, !preparing else { return }
-        let games = candidates(to: target).filter { ids?.contains($0.id) ?? true }
+        let (all, counts) = listing(to: target)
+        if Self.fullList { logListing(target, counts) }
+        let wanted = ids.map { Set($0.map(current)) }
+        let games = all.filter { wanted?.contains($0.id) ?? true }
         guard !games.isEmpty else { noRoom = L("Nothing to move: every game is already there."); return }
         lastTarget = target
         preparing = true
-        // Sizes already in memory (folderBytes); the detached task below reads the rest.
-        var inMemory = sizes
-        for item in games where inMemory[item.id] == nil {
-            if let bytes = LibraryModel.shared.entries.first(where: { $0.id == item.id })?.folderBytes, bytes > 0 { inMemory[item.id] = bytes }
-        }
-        sizes = inMemory
+        // Sizes already in memory (folderBytes) are filled in now; the detached task below reads the rest.
+        let missing = sizeWork(for: games)
         let library = ExternalDrives.shared.steamTargets.first { $0.name == target }?.library
-        let known = sizes
-        let installed = Dictionary(SteamGamesModel.shared.games.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let missing = games.compactMap { item -> (id: UUID, appID: Int, library: String)? in
-            guard known[item.id] == nil, let appID = item.appID, let game = installed[appID] else { return nil }
-            return (item.id, appID, game.library)
-        }
         Task { @MainActor in
             let result = await Task.detached(priority: .userInitiated) { () -> ([UUID: Int64], Int64?) in
                 let drive = LibraryModel.drive
-                var found: [UUID: Int64] = [:]
-                for item in missing {
-                    if let size = SteamInstallFiles.sizeOnDisk(appID: item.appID, steamApps: drive.appendingPathComponent(item.library, isDirectory: true)) {
-                        found[item.id] = size
-                    }
-                }
+                let found = Self.readSizes(missing, drive: drive)
                 let free = library.flatMap { drive.appendingPathComponent($0, isDirectory: true).freeSpace }
                 return (found, free)
             }.value
@@ -200,6 +324,7 @@ import SwiftUI
             preparing = false
             if next.fits {
                 plan = next
+                LogStore.shared.log("[batch-move] confirmation shown: target=\(target) games=\(games.count) bytes=\(next.bytes) free=\(next.free ?? -1) sizes-known=\(next.allSizesKnown)")
             } else {
                 let need = ByteCountFormatter.string(fromByteCount: next.needed, countStyle: .file)
                 let have = ByteCountFormatter.string(fromByteCount: next.free ?? 0, countStyle: .file)
@@ -307,7 +432,7 @@ import SwiftUI
 
     private func moveOne(_ item: Candidate, to target: String) async -> Outcome {
         let steam = SteamOwnedLibrary.shared
-        guard let entry = LibraryModel.shared.entries.first(where: { $0.id == item.id }) else { return .skipped(L("it is no longer in the library")) }
+        guard let entry = entry(for: item.id) else { return .skipped(L("it is no longer in the library")) }
         if wine_process_is_running() != 0 { return .skipped(L("A game is running. Close it, then try again.")) }
         if let appID = item.appID {
             if steam.downloads[appID] != nil { return .skipped(L("Still downloading. Try again when it finishes.")) }
@@ -382,16 +507,20 @@ struct BatchMoveSection: View {
 /// The confirmation, the alerts and the one sheet, on the External drives page.
 struct BatchMoveDialogs: ViewModifier {
     @ObservedObject private var batch = BatchMove.shared
+    @ObservedObject private var drives = ExternalDrives.shared
 
     func body(content: Content) -> some View {
         content
             .confirmationDialog(title, isPresented: Binding(get: { batch.plan != nil }, set: { if !$0 { batch.plan = nil } }),
                                 titleVisibility: .visible, presenting: batch.plan) { plan in
                 Button(plan.games.count == 1 ? L("Move 1 Game") : String(format: L("Move %d Games"), plan.games.count)) { batch.start(plan) }
-                Button(L("Cancel"), role: .cancel) {}
+                Button(L("Cancel"), role: .cancel) { LogStore.shared.log("[batch-move] confirmation cancelled: target=\(plan.target) games=\(plan.games.count)") }
             } message: { plan in
                 Text(message(plan))
             }
+            .alert(L("External drives"), isPresented: Binding(get: { drives.steamNote != nil }, set: { if !$0 { drives.steamNote = nil } })) {
+                Button(L("OK"), role: .cancel) { drives.steamNote = nil }
+            } message: { Text(drives.steamNote ?? "") }
             .alert(L("Move Games"), isPresented: Binding(get: { batch.noRoom != nil }, set: { if !$0 { batch.noRoom = nil } })) {
                 Button(L("OK"), role: .cancel) { batch.noRoom = nil }
             } message: { Text(batch.noRoom ?? "") }
@@ -487,6 +616,7 @@ struct BatchMovePicker: View {
     @ObservedObject private var batch = BatchMove.shared
     @ObservedObject private var drives = ExternalDrives.shared
     @ObservedObject private var library = LibraryModel.shared
+    @ObservedObject private var steamGames = SteamGamesModel.shared
     @Environment(\.dismiss) private var dismiss
     @State private var target = ""
     @State private var chosen = Set<UUID>()
@@ -495,7 +625,7 @@ struct BatchMovePicker: View {
         let places = drives.steamTargets.map(\.name)
         let place = places.contains(target) ? target : (places.dropFirst().first ?? places.first ?? "")
         let list = batch.candidates(to: place)
-        let valid = chosen.intersection(list.map(\.id))
+        let valid = Set(chosen.map { batch.current($0) }).intersection(list.map(\.id))
         NavigationStack {
             List {
                 Section(L("Move to")) {
@@ -515,7 +645,7 @@ struct BatchMovePicker: View {
                     if list.isEmpty { Text(L("Every game is already there.")).foregroundStyle(.secondary) }
                     ForEach(list) { item in
                         Button {
-                            if chosen.contains(item.id) { chosen.remove(item.id) } else { chosen.insert(item.id) }
+                            if valid.contains(item.id) { chosen = Set(chosen.filter { batch.current($0) != item.id }) } else { chosen.insert(item.id) }
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: valid.contains(item.id) ? "checkmark.circle.fill" : "circle")
@@ -548,8 +678,9 @@ struct BatchMovePicker: View {
                     .disabled(valid.isEmpty || batch.preparing)
                 }
             }
-            .onAppear { batch.loadPickerFacts(for: list) }
-            .onChange(of: place) { _, _ in batch.loadPickerFacts(for: batch.candidates(to: place)) }
+            .onAppear { batch.loadPickerFacts(target: place) }
+            .onChange(of: place) { _, _ in batch.loadPickerFacts(target: place) }
+            .onChange(of: steamGames.games.count) { _, _ in batch.loadPickerFacts(target: place) }
         }
     }
 
