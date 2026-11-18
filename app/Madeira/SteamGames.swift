@@ -415,6 +415,12 @@ enum SteamDirectStart {
                 if !self.scanned { self.scanned = true }
                 let again = self.rescan
                 self.rescan = false
+                let lost = self.games.filter { old in !found.contains { $0.id == old.id } }
+                if !lost.isEmpty {
+                    // Which installed games disappeared from a scan, and the library each one was in (a drive that
+                    // could not be read leaves no other trace).
+                    LogStore.shared.log("[steam-games] scan found \(found.count), was \(self.games.count); missing: " + lost.prefix(20).map { "\($0.name) (\($0.library))" }.joined(separator: "; "))
+                }
                 if self.games != found { self.games = found }
                 if self.builds != recorded { self.builds = recorded }
                 if LibraryGridArm.enabled {

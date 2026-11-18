@@ -126,14 +126,29 @@ enum MadeiraDock {
                 guard let data = try? Data(contentsOf: folder.appendingPathComponent(file)) else { continue }
                 let held = depots(manifest: data)
                 lent.merge(held.lent) { $0.union($1) }
-                guard let game = game(manifest: data, library: library),
-                      !result.contains(where: { $0.id == game.id }) else { continue }
+                guard let game = game(manifest: data, library: library) else { continue }
+                if let first = result.first(where: { $0.id == game.id }) {
+                    // The same App ID in two libraries: the first one listed wins (the client's own, then the ones its
+                    // libraryfolders.vdf lists, then drive libraries). Only that copy is ever offered for a move.
+                    noteDuplicate(appID: game.id, using: first.library, other: library)
+                    continue
+                }
                 installed[game.id] = held.installed
                 result.append(game)
             }
         }
         result.removeAll { game in lent[game.id].map { installed[game.id, default: []].isSubset(of: $0) } ?? false }
         return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private static let duplicateLock = NSLock()
+    private static var duplicatesLogged: Set<String> = []
+    /// Logs one "[external] duplicate appid" line per pair (games() runs on any thread, so the log is written on the main one).
+    private static func noteDuplicate(appID: Int, using: String, other: String) {
+        let key = "\(appID)|\(using)|\(other)"
+        duplicateLock.lock(); let isNew = duplicatesLogged.insert(key).inserted; duplicateLock.unlock()
+        guard isNew else { return }
+        DispatchQueue.main.async { LogStore.shared.log("[external] duplicate appid \(appID) in \(using) and \(other), using \(using)") }
     }
 
     /// The client's own library, the libraries on C: its `libraryfolders.vdf` lists and
