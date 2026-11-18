@@ -1878,7 +1878,9 @@ struct NewLookSettingsList: View {
                             Button(L("Copy")) { UIPasteboard.general.string = id }
                         }
                     }
-                    Button(L("Reset ID")) { GetHelp.resetPlayerID(); playerID = GetHelp.playerID }
+                    if GetHelp.playerResetOn {
+                        Button(L("Reset ID")) { GetHelp.resetPlayerID(); playerID = GetHelp.playerID }
+                    }
                 }
             }
         }

@@ -76,6 +76,9 @@ enum GetHelp {
         let c = bytes.map { idAlphabet[Int($0) % idAlphabet.count] }
         return "MD-" + String(c[0...3]) + "-" + String(c[4...5])
     }
+    /// The Reset ID button is hidden (Cameron: players would press it over and over);
+    /// `env.MADEIRA_PLAYER_ID_RESET = 1` in madeira.cfg brings it back.
+    static var playerResetOn: Bool { MadeiraConfig.flag("MADEIRA_PLAYER_ID_RESET", fallback: false) }
     /// Reset ID: a fresh install id, so the short code changes with it.
     static func resetPlayerID() { defaults.set(UUID().uuidString, forKey: "get-help-install-id") }
 
