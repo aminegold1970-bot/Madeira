@@ -29,5 +29,13 @@ check('.pickerStyle(.segmented)' in lib[lib.index("private var sessionTabsMenu")
       "the tabs are a segmented picker")
 check('command == "previous" || command == "next"' in lib, "LB / RB switch tabs")
 check('private var sessionPageKey' in lib and 'guard key == sessionPageKey' in lib, "the card fits the page of the tab on show")
+check(re.search(r'SteamCloudQuitRow\(appID: appID, beside: AnyView\(quit\)\)\s*\.buttonStyle\(\.borderless\)', lib),
+      "the Steam Cloud quit row is borderless inside the tabs Form (a tap on its text must not press Replace)")
+check(re.search(r'sessionTabs[^\n]*\n?[^\n]*command == "previous"|command == "previous"[^\n]*\n[^\n]*sessionTabs', lib) or 'sessionTabs' in lib[lib.index('command == "previous"') - 400:lib.index('command == "previous"') + 400],
+      "LB / RB only switch tabs when the tabs are on")
+xc = open(os.path.join(R, "app/Madeira/Localizable.xcstrings"), encoding="utf8").read()
+for s in ("Controls", "Power", "Touch buttons", "Show touch buttons", "Edit Layout…", "Mouse & keyboard",
+          "Show Keyboard", "Show overlay", "What it shows", "Session section", "Button style"):
+    check(f'"{s}" : {{' in xc or f'"{s}": {{' in xc, f"'{s}' is in Localizable.xcstrings")
 print("PASS: session tabs wired" if ok else "FAIL: session tabs")
 sys.exit(0 if ok else 1)

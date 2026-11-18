@@ -5145,6 +5145,7 @@ struct LibraryHUD: View {
                 }.buttonStyle(.bordered).tint(.red)
                 if let appID = model.activeEntry?.steamAppID, SteamOwnedLibrary.cloudQuitEnabled {
                     SteamCloudQuitRow(appID: appID, beside: AnyView(quit))
+                    .buttonStyle(.borderless)
                 } else {
                     quit
                 }
@@ -5400,6 +5401,7 @@ struct LibraryHUD: View {
             }.buttonStyle(.bordered).tint(.red)
             if let appID = model.activeEntry?.steamAppID, SteamOwnedLibrary.cloudQuitEnabled {
                 SteamCloudQuitRow(appID: appID, beside: AnyView(quit))
+                    .buttonStyle(.borderless)
             } else {
                 quit
             }
