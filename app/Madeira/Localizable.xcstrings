@@ -44040,6 +44040,46 @@
           }
         }
       }
+    },
+    "This game doesn't look like a 64-bit Mono Unity game, so BepInEx may not work.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Spiel sieht nicht nach einem 64-Bit-Unity-Spiel mit Mono aus, daher funktioniert BepInEx möglicherweise nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este juego no parece un juego de Unity de 64 bits con Mono, así que BepInEx podría no funcionar."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 게임은 Mono 기반 64비트 Unity 게임으로 보이지 않아 BepInEx가 작동하지 않을 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este jogo não parece ser um jogo Unity de 64 bits com Mono, então o BepInEx pode não funcionar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта игра не похожа на 64-разрядную игру на Unity с Mono, поэтому BepInEx может не работать."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此游戏看起来不是使用 Mono 的 64 位 Unity 游戏，因此 BepInEx 可能无法工作。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

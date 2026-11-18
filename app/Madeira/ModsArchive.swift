@@ -293,6 +293,8 @@ extension ModInstaller {
     /// Checks the zip against the pin, unpacks it and installs it like any mod, named "BepInEx"
     /// (the layout finder takes a folder with BepInEx in it as a BepInEx mod, into the game's folder).
     static func installBepInEx(zip: URL, game: ModGame, store: URL, progress: @escaping (Phase) -> Void) throws {
+        // One BepInEx per game: a second tap, or a return to the page mid-install, adds nothing.
+        if BepInExLoader.loader(in: ModStore(folder: store, game: game).mods) != nil { return }
         try BepInExLoader.verify(zip)
         var prepared = try prepare(zip, store: store, progress: progress)
         guard prepared.kind == .bepinex else {

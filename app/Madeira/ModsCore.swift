@@ -1229,7 +1229,9 @@ struct SHA256Hasher {
 }
 
 /// The BepInEx card on the Mods page: one pinned official release of BepInEx 5 (win x64), installed
-/// like any other mod (backups, manifest, Remove puts the game's folder back byte for byte).
+/// like any other mod (backups, manifest; Remove takes its files out and brings back any game file it
+/// replaced; what BepInEx wrote while the game ran, its config, cache and log files and any plugins
+/// the player added, stays).
 /// bepinex-auto (WineProcessBridge.m) then adds winhttp=n,b at launch. The hash below is GitHub's own
 /// "digest" for the release asset (api.github.com, 2026-11-17); the app checks the download against
 /// it and the size before anything is unpacked.

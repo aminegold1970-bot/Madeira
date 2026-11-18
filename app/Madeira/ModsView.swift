@@ -24,11 +24,20 @@ struct ModsPage: View {
     @State private var working: String?
     @State private var problem: Error?
     @State private var iniNote = false
-    @State private var bepinexStep: BepInExStep?
+    /// The card's download/install in flight for this game; it outlives this page (BepInExBusy).
+    @ObservedObject private var busy = BepInExBusy.shared
+    private var bepinexStep: BepInExStep? { busy.steps[game.id] }
 
     /// The one-tap BepInEx card. env.MADEIRA_BEPINEX_BUTTON = 0 in the global settings file hides it
     /// (a BepInEx already installed then shows as a mod in the list, with Remove).
     private var showsBepInExCard: Bool { MadeiraConfig.flag("MADEIRA_BEPINEX_BUTTON") }   // 0: no BepInEx card on the Mods page
+    /// BepInEx 5 (the pinned release) loads in 64-bit Mono Unity games, with the program in the game's folder:
+    /// UnityPlayer.dll or a *_Data folder, no GameAssembly.dll (IL2CPP needs BepInEx 6).
+    private var looksLikeMonoUnity: Bool {
+        if game.program?.contains("/") == true || game.program?.contains("\\") == true { return false }
+        let names = ModLayout.names(game.gameFolder).map { $0.lowercased() }
+        return (names.contains("unityplayer.dll") || names.contains { $0.hasSuffix("_data") }) && !names.contains("gameassembly.dll")
+    }
     private var listed: [ModRecord] { showsBepInExCard ? mods.filter { !BepInExLoader.isLoader($0) } : mods }
 
     private var store: URL { ModInstaller.store(game.id) }
@@ -47,7 +56,7 @@ struct ModsPage: View {
                     Text("Downloads the official 64-bit release into this game's folder. You can remove it later.")
                 }
             }
-            .disabled(!hasFolder || (working != nil && bepinexStep == nil))
+            .disabled(!hasFolder)
         }
         Section {
             if listed.isEmpty {
@@ -62,6 +71,7 @@ struct ModsPage: View {
         }
         .navigationTitle("Mods")
         .onAppear(perform: reload)
+        .onChange(of: busy.steps[game.id]) { _, step in if step == nil { reload() } }
         Section {
             Button { picker = .file } label: { Label("Choose a File", systemImage: "doc.zipper") }
             Button { picker = .folder } label: { Label("Choose a Folder", systemImage: "folder") }
@@ -70,7 +80,7 @@ struct ModsPage: View {
         } footer: {
             Text("A .zip, .7z, .rar or .fomod file, or a folder with the mod's files in it.")
         }
-        .disabled(!hasFolder || working != nil)
+        .disabled(!hasFolder || working != nil || bepinexStep != nil)
         .sheet(item: $picker, onDismiss: {
             // The install sheet opens once the picker has gone.
             if let pick = picked { picked = nil; installing = ModInstallRequest(source: pick.0, folder: pick.1) }
@@ -112,7 +122,7 @@ struct ModsPage: View {
         let loader = BepInExLoader.loader(in: mods)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                Image(systemName: "puzzlepiece.extension.fill").font(.title2).foregroundStyle(.blue)
+                Image(systemName: "puzzlepiece.extension.fill").font(.title2).foregroundStyle(.blue).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Text(verbatim: BepInExLoader.name).font(.headline)
@@ -126,6 +136,9 @@ struct ModsPage: View {
                         Text("Loads automatically when you start this game.").font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text("Mod loader for Unity games. Not installed.").font(.caption).foregroundStyle(.secondary)
+                        if !looksLikeMonoUnity {
+                            Text("This game doesn't look like a 64-bit Mono Unity game, so BepInEx may not work.").font(.caption).foregroundStyle(.orange)
+                        }
                     }
                 }
             }
@@ -138,6 +151,7 @@ struct ModsPage: View {
                     }
                 }
             } else if let loader {
+                if working == loader.id { ProgressView() }
                 Button { removing = loader } label: { Text("Remove").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered).tint(.gray)
                     .disabled(working != nil)
@@ -152,8 +166,9 @@ struct ModsPage: View {
 
     /// Downloads the pinned release, checks it against its hash and installs it, away from the main thread.
     private func addBepInEx() {
-        guard bepinexStep == nil else { return }
-        bepinexStep = .downloading
+        guard bepinexStep == nil, BepInExLoader.loader(in: mods) == nil else { return }
+        let busy = busy, id = game.id
+        busy.steps[id] = .downloading
         problem = nil
         let folder = store, game = game
         Task { @MainActor in
@@ -161,16 +176,15 @@ struct ModsPage: View {
             var zip: URL?
             do {
                 zip = try await ModInstaller.downloadBepInEx()
-                bepinexStep = .installing
+                busy.steps[id] = .installing
                 let file = zip!
                 try await Task.detached {
                     try ModInstaller.installBepInEx(zip: file, game: game, store: folder) { _ in }
                 }.value
             } catch { failure = error }
             if let zip { try? FileManager.default.removeItem(at: zip) }
-            bepinexStep = nil
             problem = failure
-            reload()
+            busy.steps[id] = nil   // the page reloads its list when this clears
         }
     }
 
@@ -196,7 +210,7 @@ struct ModsPage: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel(Text("Remove"))
         }
-        .disabled(working != nil)
+        .disabled(working != nil || bepinexStep != nil)
     }
 
     /// "Data" or the game's folder, by name.
@@ -229,7 +243,14 @@ struct ModsPage: View {
 }
 
 /// What the BepInEx card is doing.
-enum BepInExStep { case downloading, installing }
+enum BepInExStep: Equatable { case downloading, installing }
+
+/// The card's work in flight, by game: it goes on when the player leaves the page, and the page
+/// shows it again (and does not offer a second install) when they come back.
+@MainActor final class BepInExBusy: ObservableObject {
+    static let shared = BepInExBusy()
+    @Published var steps: [String: BepInExStep] = [:]
+}
 
 enum ModPicker: String, Identifiable {
     case file, folder

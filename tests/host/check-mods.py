@@ -113,6 +113,11 @@ check('try prepare(zip' in archive and 'try install(prepared, choices: nil, game
       'it installs through the Mods install path (backups, manifest, byte-exact Remove)')
 check('.bepinexDownload' in view and '.bepinexHash' in view and 'case bepinexHash' in core, 'plain errors for offline and for a wrong file')
 
+check('final class BepInExBusy' in view and 'busy.steps[game.id]' in view and 'bepinexStep != nil' in view,
+      'the card install goes on when the page is left, and nothing else on the page runs beside it')
+check('BepInExLoader.loader(in: ModStore(folder: store, game: game).mods) != nil { return }' in archive, 'a second BepInEx is never installed')
+check('looksLikeMonoUnity' in view and 'gameassembly.dll' in view, "a game that does not look like a 64-bit Mono Unity game gets a plain warning")
+
 # 5. Every new text has six languages.
 pattern = re.compile(r'\b(?:Text|Button|Label|Toggle|Section|navigationTitle|confirmationDialog|L)\(\s*"((?:[^"\\]|\\.)*)"')
 keys = {re.sub(r'\\\([^()"]*\)', '%@', m.group(1)) for m in pattern.finditer(view)}
