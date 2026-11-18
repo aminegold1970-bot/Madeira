@@ -1695,6 +1695,7 @@ struct ContentView: View {
                 .cornerRadius(6)
         }
         .matchedGeometryEffect(id: "pointerBtn", in: pointerNS)
+        .iconLabel(pointerPanel ? "Hide pointer controls" : "Pointer controls")
     }
 
     /// ml649: heavy diagnostics on/off, live. Stroke icon, dimmed when quiet —
@@ -1711,6 +1712,7 @@ struct ContentView: View {
                 .background(Color.secondary.opacity(0.25))
                 .cornerRadius(6)
         }
+        .iconLabel(input.diagnostics ? "Turn diagnostics off" : "Turn diagnostics on")
         .buttonStyle(.plain)
     }
 
@@ -4729,6 +4731,24 @@ struct TouchControlsOverlay: View {
                 .background(GlassShape(circle: true))
         }
         .buttonStyle(.plain)
+        .iconLabel(Self.glassLabel(system))
+    }
+
+    /// VoiceOver names for the strip's icon-only buttons, keyed by the symbol each state draws.
+    private static func glassLabel(_ symbol: String) -> String {
+        switch symbol {
+        case "keyboard": return "Keyboard"
+        case "gamecontroller": return "Show or hide touch controls"
+        case "checkmark": return "Done editing controls"
+        case "pencil": return "Edit touch controls"
+        case "circle.grid.2x2": return "Snap to grid, off"
+        case "circle.grid.2x2.fill": return "Snap to grid, on"
+        case "iphone.radiowaves.left.and.right": return "Haptic feedback, on"
+        case "iphone.slash": return "Haptic feedback, off"
+        case "plus": return "Add button"
+        case "rectangle.dashed": return "Add gesture zone"
+        default: return symbol
+        }
     }
 }
 

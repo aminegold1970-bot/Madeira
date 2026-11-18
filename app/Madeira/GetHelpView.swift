@@ -1547,8 +1547,8 @@ struct GetHelpSheet: View {
             } else {
                 HStack {
                     Text("Did this help?").font(.subheadline).foregroundStyle(.secondary)
-                    Button { rate(id, true) } label: { Image(systemName: "hand.thumbsup") }.buttonStyle(.bordered)
-                    Button { rate(id, false) } label: { Image(systemName: "hand.thumbsdown") }.buttonStyle(.bordered)
+                    Button { rate(id, true) } label: { Image(systemName: "hand.thumbsup") }.buttonStyle(.bordered).iconLabel("This helped")
+                    Button { rate(id, false) } label: { Image(systemName: "hand.thumbsdown") }.buttonStyle(.bordered).iconLabel("This did not help")
                 }
                 .padding(.top, 8)
             }
