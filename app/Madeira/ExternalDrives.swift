@@ -795,51 +795,99 @@ extension URL {
 /// identifier "<bundle id>.download.move" is covered by Info.plist's
 /// `.download.*` entry.
 @MainActor final class MoveBackground {
-    static let shared = MoveBackground()
+    static let shared = MoveBackground(suffix: "move")
+    /// The batch uninstall's task ("<bundle id>.download.uninstall"); the batch
+    /// move uses `shared` too, held across its games with batchStarted.
+    static let uninstall = MoveBackground(suffix: "uninstall")
+    private let suffix: String
+    private init(suffix: String) { self.suffix = suffix }
     private var task: AnyObject?
     private var registered = false
     private var title = ""
     private var fraction = 0.0
+    /// A batch holds the task from its first game to its last: one game ending
+    /// does not end it, so it is not lost when Madeira is in the background.
+    private var batch = false
+    private var batchDone = 0
+    private var batchTotal = 1
+    private var onExpire: (@MainActor () -> Void)?
+    private var tag: String { suffix == "move" ? "move" : "batch-" + suffix }
 
     private var identifier: String? {
         let permitted = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
-        return permitted.first { $0.hasSuffix(".download.*") }.map { String($0.dropLast()) + "move" }
+        return permitted.first { $0.hasSuffix(".download.*") }.map { String($0.dropLast()) + suffix }
     }
 
     func started(_ name: String) {
-        title = "Moving \(name)"; fraction = 0
+        guard !batch else { return }
+        begin("Moving \(name)")
+    }
+
+    /// `onExpire` runs if iOS ends the task (or the user stops it from the system UI): the batch stops after its current game.
+    func batchStarted(_ name: String, total: Int, onExpire: (@MainActor () -> Void)? = nil) {
+        batch = true; batchDone = 0; batchTotal = max(1, total); self.onExpire = onExpire
+        begin(name)
+    }
+
+    /// The batch moved on: `done` games are finished; `title` names the next.
+    func batchStep(done: Int, title: String) {
+        batchDone = done; self.title = title
+        fraction = Double(done) / Double(batchTotal)
+        if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
+            task.progress.completedUnitCount = Int64(min(1, fraction) * 1000)
+            task.updateTitle(title, subtitle: "Madeira")
+        }
+    }
+
+    func batchEnded() {
+        batch = false
+        onExpire = nil
+        finish()
+    }
+
+    private func begin(_ newTitle: String) {
+        title = newTitle; fraction = 0
         guard #available(iOS 26.0, *), let identifier else { return }
         if !registered {
             registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { [weak self] task in
                 guard let task = task as? BGContinuedProcessingTask else { task.setTaskCompleted(success: false); return }
                 MainActor.assumeIsolated { self?.attach(task) }
             }
-            guard registered else { LogStore.shared.log("[move] background task refused"); return }
+            guard registered else { LogStore.shared.log("[\(tag)] background task refused"); return }
         }
         let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: title, subtitle: "Madeira")
         request.strategy = .fail
-        do { try BGTaskScheduler.shared.submit(request) } catch { LogStore.shared.log("[move] background task not submitted") }
+        do { try BGTaskScheduler.shared.submit(request) } catch { LogStore.shared.log("[\(tag)] background task not submitted") }
     }
 
     @available(iOS 26.0, *)
     private func attach(_ task: BGContinuedProcessingTask) {
-        guard GameMover.shared.moving != nil else { task.setTaskCompleted(success: true); return }
+        guard batch || GameMover.shared.moving != nil else { task.setTaskCompleted(success: true); return }
         self.task = task
         task.progress.totalUnitCount = 1000
         task.progress.completedUnitCount = Int64(fraction * 1000)
         task.updateTitle(title, subtitle: "Madeira")
-        task.expirationHandler = { LogStore.shared.log("[move] background time ended") }
+        let tag = self.tag, expire = onExpire
+        task.expirationHandler = {
+            LogStore.shared.log("[\(tag)] background time ended")
+            Task { @MainActor in expire?() }
+        }
     }
 
     func progress(_ value: Double) {
-        fraction = value
+        fraction = batch ? (Double(batchDone) + min(1, value)) / Double(batchTotal) : value
         if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
-            task.progress.completedUnitCount = Int64(min(1, value) * 1000)
-            task.updateTitle(title, subtitle: "\(Int(min(1, value) * 100))% · Madeira")
+            task.progress.completedUnitCount = Int64(min(1, fraction) * 1000)
+            task.updateTitle(title, subtitle: "\(Int(min(1, fraction) * 100))% · Madeira")
         }
     }
 
     func ended() {
+        guard !batch else { return }
+        finish()
+    }
+
+    private func finish() {
         if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask { task.setTaskCompleted(success: true) }
         task = nil
     }

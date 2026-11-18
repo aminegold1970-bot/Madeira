@@ -219,6 +219,7 @@
 		A1000FD7 /* KillList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FD7 /* KillList.swift */; };
 		A1000F5D /* SharedConfigsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F5D /* SharedConfigsView.swift */; };
 		A1000FC3 /* BulkGameActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FC3 /* BulkGameActions.swift */; };
+		A1000FD1 /* BatchUninstall.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FD1 /* BatchUninstall.swift */; };
 		A1000E82 /* GetHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E82 /* GetHelpView.swift */; };
 		A1000E90 /* GetHelpFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E90 /* GetHelpFiles.swift */; };
 		A1000FC1 /* CrashReportsCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FC1 /* CrashReportsCore.swift */; };
@@ -528,6 +529,7 @@
 		A2000FD7 /* KillList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KillList.swift"; sourceTree = "<group>"; };
 		A2000F5D /* SharedConfigsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SharedConfigsView.swift"; sourceTree = "<group>"; };
 		A2000FC3 /* BulkGameActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BulkGameActions.swift"; sourceTree = "<group>"; };
+		A2000FD1 /* BatchUninstall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BatchUninstall.swift"; sourceTree = "<group>"; };
 		A2000E82 /* GetHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelpView.swift"; sourceTree = "<group>"; };
 		A2000E90 /* GetHelpFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelpFiles.swift"; sourceTree = "<group>"; };
 		A2000FC1 /* CrashReportsCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CrashReportsCore.swift"; sourceTree = "<group>"; };
@@ -784,6 +786,7 @@
 				A2000FD7 /* KillList.swift */,
 				A2000F5D /* SharedConfigsView.swift */,
 				A2000FC3 /* BulkGameActions.swift */,
+				A2000FD1 /* BatchUninstall.swift */,
 				A2000E82 /* GetHelpView.swift */,
 				A2000E90 /* GetHelpFiles.swift */,
 				A2000FC1 /* CrashReportsCore.swift */,
@@ -1262,6 +1265,7 @@
 				A1000FD7 /* KillList.swift in Sources */,
 				A1000F5D /* SharedConfigsView.swift in Sources */,
 				A1000FC3 /* BulkGameActions.swift in Sources */,
+				A1000FD1 /* BatchUninstall.swift in Sources */,
 				A1000E82 /* GetHelpView.swift in Sources */,
 				A1000E90 /* GetHelpFiles.swift in Sources */,
 				A1000FC1 /* CrashReportsCore.swift in Sources */,
