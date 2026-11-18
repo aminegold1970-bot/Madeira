@@ -43600,6 +43600,86 @@
           }
         }
       }
+    },
+    "LocalDevVPN is on, but this device isn't answering for JIT. Turn LocalDevVPN off and on, use Wi-Fi instead of cellular, or pair again in Settings › JIT.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalDevVPN ist an, aber dieses Gerät antwortet nicht für JIT. Schalte LocalDevVPN aus und wieder ein, nutze WLAN statt Mobilfunk oder koppele erneut unter Einstellungen › JIT."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalDevVPN está activada, pero este dispositivo no responde para JIT. Apaga y enciende LocalDevVPN, usa Wi-Fi en lugar de datos móviles o vuelve a emparejar en Ajustes › JIT."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalDevVPN은 켜져 있지만 이 기기가 JIT에 응답하지 않습니다. LocalDevVPN을 껐다 켜거나, 셀룰러 대신 Wi-Fi를 사용하거나, 설정 › JIT에서 다시 페어링하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A LocalDevVPN está ativa, mas este dispositivo não responde para o JIT. Desligue e ligue a LocalDevVPN, use Wi-Fi em vez de dados móveis ou emparelhe novamente em Ajustes › JIT."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalDevVPN включена, но устройство не отвечает для JIT. Выключите и снова включите LocalDevVPN, используйте Wi-Fi вместо мобильной сети или заново выполните сопряжение в Настройки › JIT."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalDevVPN 已开启，但此设备没有响应 JIT。请关闭后重新开启 LocalDevVPN，使用 Wi-Fi 而不是蜂窝网络，或在“设置 › JIT”中重新配对。"
+          }
+        }
+      }
+    },
+    "Turn LocalDevVPN off and on, use Wi-Fi instead of cellular, or pair again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schalte LocalDevVPN aus und wieder ein, nutze WLAN statt Mobilfunk oder koppele erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apaga y enciende LocalDevVPN, usa Wi-Fi en lugar de datos móviles o vuelve a emparejar."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalDevVPN을 껐다 켜거나, 셀룰러 대신 Wi-Fi를 사용하거나, 다시 페어링하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desligue e ligue a LocalDevVPN, use Wi-Fi em vez de dados móveis ou emparelhe novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключите и снова включите LocalDevVPN, используйте Wi-Fi вместо мобильной сети или заново выполните сопряжение."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请关闭后重新开启 LocalDevVPN，使用 Wi-Fi 而不是蜂窝网络，或重新配对。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -523,6 +523,8 @@ OVERLAY = {
     # (remote-recs) app/Madeira/RemoteRecs.swift.
     "env.MADEIRA_REMOTE_RECS": {"category": "App & front end", "title": "Game lists from the Madeira server", "kind": "bool", "default": "1",
                 "note": "A newer recommended list for a game, signed by Madeira and downloaded without a new app version, replaces the built-in list in configs nobody changed. A line you wrote always wins. 0 turns it off. Read at app start."},
+    "env.MADEIRA_JIT_PORT_PROBE": {"category": "App & front end", "title": "Tell a silent device from a VPN problem", "kind": "bool", "default": "1",
+                "note": "When Enable JIT fails with LocalDevVPN on and the device answering on its pairing port, Madeira asks the JIT port too (0.4 s) and, if it is silent, says so instead of blaming LocalDevVPN. 0 keeps the old message."},
     "env.MADEIRA_EC_HOOK_TRACE": {"category": "Debugging / logs", "title": "Log code patches the emulated copy misses",
                 "kind": "bool", "default": "0",
                 "note": "Default off, logging only. 1 compares executable PE sections and their pool copies before "

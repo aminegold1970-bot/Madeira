@@ -151,6 +151,9 @@ final class JITCoordinator: ObservableObject {
         /// The device closed the connection, usually because it no longer accepts this
         /// pairing (every new pairing replaces the last).
         case pairing
+        /// LocalDevVPN is on and lockdownd answers, but the device does not answer on the JIT port
+        /// (env.MADEIRA_JIT_PORT_PROBE = 0 never reports this).
+        case device
 
         init?(helperMessage: String) {
             let text = helperMessage.lowercased()
@@ -171,6 +174,8 @@ final class JITCoordinator: ObservableObject {
                 return L("Madeira couldn't reach this device. Connect LocalDevVPN, then try again.")
             case .pairing:
                 return "This device closed the connection, which usually means it no longer accepts Madeira's pairing. Pair again, and check that LocalDevVPN is connected."
+            case .device:
+                return L("LocalDevVPN is on, but this device isn't answering for JIT. Turn LocalDevVPN off and on, use Wi-Fi instead of cellular, or pair again in Settings › JIT.")
             }
         }
     }
@@ -183,6 +188,8 @@ final class JITCoordinator: ObservableObject {
     /// lockdownd is a LocalDevVPN problem whatever the helper's message says: a network
     /// that accepts any connection makes the helper's read end early ("early eof").
     private var loopbackAnswered: Bool?
+    /// The port the JIT helper connects to on the device (the helper's "Timed out connecting to 10.7.0.1:49152").
+    private static let jitPort: UInt16 = 49152
     @Published var showSetup = false
     @Published private(set) var busy = false
     @Published private(set) var status: String?
@@ -469,7 +476,17 @@ final class JITCoordinator: ObservableObject {
     /// The helper's failure as shown: a connection problem gets its plain explanation
     /// (the helper's own message is already in the log).
     private func helperFailure(_ message: String) -> String {
-        connectionProblem = ConnectionProblem(helperMessage: message) ?? (loopbackAnswered == false ? .vpn : nil)
+        var problem = ConnectionProblem(helperMessage: message) ?? (loopbackAnswered == false ? .vpn : nil)
+        // (jit-port-probe) lockdownd answered and LocalDevVPN is up, yet the helper timed out or was refused: ask
+        // the JIT port itself (0.4 s, only here on a failure). No answer there: the device is not answering for JIT.
+        if problem == .vpn, loopbackAnswered == true, MadeiraConfig.flag("MADEIRA_JIT_PORT_PROBE"), LoopbackProbe.vpnInterfaceUp {
+            let probe = LoopbackProbe.check(timeout: 0.4, port: Self.jitPort)
+            LogStore.shared.log(String(format: "[jit-port-probe] port %d: %@ in %.0f ms (%@); helper said: %@",
+                                       Int(Self.jitPort), probe.reachable ? "answers" : "no answer", probe.milliseconds,
+                                       probe.detail, message))
+            if !probe.reachable { problem = .device }
+        }
+        connectionProblem = problem
         return connectionProblem?.message ?? message
     }
 
@@ -515,7 +532,7 @@ enum LocalDevVPN {
                                      retry: (() -> Void)? = nil,
                                      then dismiss: @escaping () -> Void = {}) -> some View {
     Group {
-        if problem == .pairing {
+        if problem == .pairing || problem == .device {
             Button(OnDevicePairing.isSupported ? L("Pair Again") : L("Open JIT Setup")) {
                 dismiss()
                 if OnDevicePairing.isSupported { OnDevicePairing.shared.start() }
@@ -546,6 +563,7 @@ struct JITFailure: Equatable {
         switch problem {
         case .vpn: return L("Connect LocalDevVPN, then try again.")
         case .pairing: return L("Pair this device again, and check that LocalDevVPN is connected.")
+        case .device: return L("Turn LocalDevVPN off and on, use Wi-Fi instead of cellular, or pair again.")
         case nil: return message
         }
     }
