@@ -15,7 +15,7 @@ def req(c, w):
 
 # --- source checks
 req('return (padAutoEnabled() ? "auto" : "xinput", "default")' in src, "nothing chosen = auto, or xinput when MADEIRA_PAD_AUTO = 0")
-req('MadeiraConfig.gameValue("env.MADEIRA_PAD_AUTO")' in src and 'v != "0"' in src, "env.MADEIRA_PAD_AUTO = 0 is the off switch (game's file, cfg, environment)")
+req('MadeiraConfig.gameValue("env.MADEIRA_PAD_AUTO")' in src and '["0", "off", "false", "no"].contains(v.lowercased())' in src, "env.MADEIRA_PAD_AUTO = 0 is the off switch (game's file, cfg, environment)")
 i = src.index('if let v = MadeiraConfig.gameValue(padModeKey)')
 req(i < src.index('return (padAutoEnabled()'), "an explicit mode (game's file, cfg, env) is read before the automatic choice")
 req('[pad-auto] picked generic HID: ' in src and '[pad-auto] picked XInput: ' in src, "log lines [pad-auto] picked generic HID / XInput name what and why")
@@ -74,6 +74,11 @@ if r.returncode == 0:
         return s
     req("pack inside" in run(appended(2))[0], "Godot 4 pack appended to the exe: generic HID")
     req(run(appended(1))[0] == "none", "Godot 3 pack appended to the exe: XInput")
+    r = run(lambda d: (w(d / "SDL2.dll"), w(d / "FNA.dll")))[0]
+    req(r.startswith("!") and "FNA" in r, "SDL2.dll with FNA.dll: XInput (denied)")
+    req(run(lambda d: (w(d / "SDL2.dll"), w(d / "x/MonoGame.Framework.dll")))[0].startswith("!"), "SDL2.dll with MonoGame.Framework.dll: XInput (denied)")
+    req("Godot 4" in run(lambda d: (w(d / "g.pck", pck(2)), w(d / "FNA.dll")))[0], "Godot 4 still wins over FNA.dll")
+    req(run(lambda d: None, "windows/system32/explorer.exe", "0")[1] == "nil", "the Desktop entry (system32) gives no folder")
     g = run(lambda d: None, "Program Files (x86)/Steam/steamapps/common/Game", "0")[1]
     req(g == "/d/Program Files (x86)/Steam/steamapps/common/Game", "a Steam entry's relativePath is already the folder")
     req(run(lambda d: None, "Program Files (x86)/Steam/steamapps/common", "0")[1] == "nil", "a folder that holds several games gives no folder: XInput")
