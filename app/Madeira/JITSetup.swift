@@ -533,18 +533,95 @@ enum LocalDevVPN {
     }
 }
 
+/// Why Enable JIT failed, for the Settings › JIT row and the top banner (env.MADEIRA_JIT_ERROR_ROW).
+struct JITFailure: Equatable {
+    let message: String
+    /// One line saying what to do, when the failure has a known fix.
+    let fix: String?
+    let problem: JITCoordinator.ConnectionProblem?
+
+    /// The line shown under "Couldn't start": the known fix, else the error's own words.
+    var line: String {
+        if let fix { return L(fix) }
+        switch problem {
+        case .vpn: return L("Connect LocalDevVPN, then try again.")
+        case .pairing: return L("Pair this device again, and check that LocalDevVPN is connected.")
+        case nil: return message
+        }
+    }
+}
+
+/// The row at the top of Settings › JIT while the last Enable JIT failed.
+struct JITFailureRow: View {
+    let failure: JITFailure
+    @ObservedObject private var model = LibraryModel.shared
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Couldn't start", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline).foregroundStyle(.red)
+            Text(failure.line).font(.subheadline).foregroundStyle(.secondary)
+            // Each button is its own tap target: a plain-style button in a Form row would
+            // otherwise fire every button in the row at once.
+            Group {
+                if let problem = failure.problem {
+                    jitConnectionActions(problem, retry: model.retryJIT) { model.jitFailure = nil }
+                }
+                Button("Try Again") { model.retryJIT?() }
+            }
+            .buttonStyle(.borderless).frame(minHeight: 44, alignment: .leading)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The fallback while Settings › JIT is not on screen: a banner at the top with the one line and Try Again.
+struct JITFailureBanner: View {
+    let failure: JITFailure
+    @ObservedObject private var model = LibraryModel.shared
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Couldn't start JIT").font(.subheadline.weight(.semibold))
+                Text(failure.line).font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    Button("Try Again") { model.retryJIT?() }
+                    if let problem = failure.problem {
+                        jitConnectionActions(problem, retry: model.retryJIT) { model.jitFailure = nil }
+                    }
+                }
+                .font(.subheadline.weight(.semibold)).frame(minHeight: 44, alignment: .leading)
+            }
+            Spacer(minLength: 0)
+            Button { model.jitFailure = nil } label: {
+                Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(L("Dismiss"))
+        }
+        .padding(.leading, 14).padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 12).padding(.top, 6)
+        .transition(.move(edge: .top).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+    }
+}
+
 struct JITSettingsSection: View {
     @ObservedObject private var coordinator = JITCoordinator.shared
+    @ObservedObject private var library = LibraryModel.shared
     @ObservedObject private var onboarding = OnboardingModel.shared
     @ObservedObject private var shortcut = JITNetworkShortcut.shared
 
     var body: some View {
         Section {
+            if let failure = library.jitFailure { JITFailureRow(failure: failure) }
             Picker("JIT method", selection: $coordinator.method) {
                 ForEach(JITMethod.allCases) { method in
                     Text(method.title).tag(method)
                 }
             }
+            .onAppear { library.jitRowVisible = true }
+            .onDisappear { library.jitRowVisible = false }
             Button {
                 coordinator.showSetup = true
             } label: {

@@ -1135,6 +1135,13 @@ final class LibraryModel: ObservableObject {
         didSet { if displayMode != oldValue { MetalBackedView.refreshDisplayMode(reason: "mode-toggle") } }
     }
     @Published var error: String? { didSet { if error != nil { preparing = nil } } }
+    /// A JIT failure with a home: the Settings › JIT row, or the top banner while that page is not
+    /// open (JITSetup.swift). env.MADEIRA_JIT_ERROR_ROW = 0 raises the generic alert instead.
+    @Published var jitFailure: JITFailure? { didSet { if jitFailure != nil { preparing = nil } } }
+    /// Settings › JIT is on screen (its row shows the failure, so no banner).
+    @Published var jitRowVisible = false
+    /// Runs Enable JIT again (set by ContentView when it reports a failure).
+    var retryJIT: (() -> Void)?
     @Published var sessionMessage = ""
     private var smallPoolNoted = false
     /// The session's JIT pool ran out and was checked (JITPoolAuto); the game whose config got the lines.
@@ -2370,6 +2377,8 @@ final class LibraryJITState: ObservableObject {
     }
     func refresh() {
         let now = StikJITHelper.ready
+        // JIT came on some other way (StikDebug's own list, say): an old failure no longer applies.
+        if now { Task { @MainActor in if LibraryModel.shared.jitFailure != nil { LibraryModel.shared.jitFailure = nil } } }
         guard now != enabled else { return }
         withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) { enabled = now }
     }
@@ -2659,6 +2668,10 @@ struct LibraryView: View {
         } message: { Text(model.error ?? "") }
         // Signing that runs out: the refresh, and the offer when it could not run (SigningRefresh.swift).
         .modifier(SigningRefreshOffer())
+        // A JIT failure that has no row on screen: a banner at the top, not an alert.
+        .overlay(alignment: .top) {
+            if let failure = model.jitFailure, !model.jitRowVisible { JITFailureBanner(failure: failure) }
+        }
         // (get-help) After a game stopped by itself: "<game> Stopped. Get Help?" (GetHelpView.swift).
         .modifier(GetHelpOffer(play: play))
         // (shared-configs) "Madeira used shared settings for <game>": Keep or Undo (SharedConfigs.swift).
@@ -2702,6 +2715,7 @@ private struct LibrarySheets: ViewModifier {
             }
             .onChange(of: model.current) { _, current in if current != nil { selected = nil } }
             .onChange(of: model.error) { _, error in if error != nil { selected = nil } }
+            .onChange(of: model.jitFailure) { _, failure in if failure != nil { selected = nil } }
             .onChange(of: model.restartNotice) { _, notice in if notice != nil { selected = nil } }
             .onChange(of: model.jitNotice) { _, notice in if notice != nil { selected = nil } }
             .onChange(of: model.cloudNotice) { _, notice in if notice != nil { selected = nil } }

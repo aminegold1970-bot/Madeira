@@ -2506,7 +2506,16 @@ struct ContentView: View {
         }
     }
 
+    /// A JIT failure goes where the player can act on it: the Settings › JIT row, or a top banner
+    /// (JITFailure, JITSetup.swift). env.MADEIRA_JIT_ERROR_ROW = 0 keeps the library's alert.
+    private func reportJITFailure(_ message: String, fix: String?, problem: JITCoordinator.ConnectionProblem?) {
+        guard MadeiraConfig.flag("MADEIRA_JIT_ERROR_ROW") else { library.error = message; return }
+        library.retryJIT = { enableJIT() }
+        library.jitFailure = JITFailure(message: message, fix: fix, problem: problem)
+    }
+
     private func enableJIT() {
+        library.jitFailure = nil
         // Explains why JIT cannot be enabled on a copy signed without get-task-allow; 0 opens StikDebug regardless.
         // A debugger can attach only to a process whose signature carries
         // get-task-allow (a development signature). A copy signed with a
@@ -2517,7 +2526,9 @@ struct ContentView: View {
             logStore.log(String(format: "[jit-signing] get-task-allow is missing (cs-flags=0x%x): no debugger can attach to this copy, "
                                 + "so JIT cannot be enabled. Reinstall Madeira with a development certificate.",
                                 SigningStatus.current.flags), level: .error)
-            if library.enabled { library.error = SigningStatus.notDebuggableMessage }
+            if library.enabled {
+                reportJITFailure(SigningStatus.notDebuggableMessage, fix: "Reinstall Madeira with a development certificate.", problem: nil)
+            }
             launchAfterJITEnded(started: false)
             return
         }
@@ -2539,7 +2550,10 @@ struct ContentView: View {
                 }
                 jitStatus = .unavailable
                 logStore.log("Failed to enable JIT: \(failure.localizedDescription)", level: .error)
-                if library.enabled { library.error = failure.localizedDescription }
+                if library.enabled {
+                    let problem = jitCoordinator.connectionProblem.flatMap { $0.message == failure.localizedDescription ? $0 : nil }
+                    reportJITFailure(failure.localizedDescription, fix: nil, problem: problem)
+                }
             }
         }
     }
