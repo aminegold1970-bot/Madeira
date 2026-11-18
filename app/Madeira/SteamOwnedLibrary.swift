@@ -860,6 +860,54 @@ final class SteamOwnedLibrary: ObservableObject {
     var hasStorageWork: Bool {
         hasActiveDownload || !cloudBusy.isEmpty || !deleting.isEmpty || cloud.values.contains { $0.phase == .checking }
     }
+
+    /// `env.MADEIRA_MOVE_IGNORE_STALE_CLOUD = 0`: moving a game (and removing a
+    /// drive) waits for all cloud work of every game, as before. On, moving a
+    /// game waits only for its own cloud work (another game's check or sync
+    /// reads and writes only that game's files; the launch-time check of every
+    /// installed game used to refuse a move for as long as it ran), and a
+    /// check left at .checking with no check running no longer blocks.
+    static var moveIgnoresStaleCloud: Bool { SteamSignIn.flag("MADEIRA_MOVE_IGNORE_STALE_CLOUD", default: true) }
+    /// Cloud checks that are running now (checkCloud), by App ID.
+    private var checkingSince: [Int: Date] = [:]
+
+    /// What stops a game move or a drive removal, for the log line when one is refused.
+    struct StorageBlockers {
+        var download = false
+        var cloudBusy: [Int] = []
+        var deleting: [Int] = []
+        var checking: [Int] = []
+        var isEmpty: Bool { !download && cloudBusy.isEmpty && deleting.isEmpty && checking.isEmpty }
+        var summary: String {
+            func ids(_ list: [Int]) -> String { list.isEmpty ? "-" : list.map(String.init).joined(separator: ",") }
+            return "download=\(download) cloudBusy=\(ids(cloudBusy)) deleting=\(ids(deleting)) checking=\(ids(checking))"
+        }
+    }
+
+    /// `scoped`: a game move, which cares about cloud work of `appID` only
+    /// (nil for a game that is not from Steam). Not scoped: every game's.
+    func storageBlockers(scoped: Bool = false, appID: Int? = nil) -> StorageBlockers {
+        let relaxed = Self.moveIgnoresStaleCloud
+        func relevant(_ id: Int) -> Bool { !(relaxed && scoped) || id == appID }
+        var result = StorageBlockers()
+        result.download = hasActiveDownload
+        result.deleting = deleting.sorted()
+        // A running transfer (cloudBusy) always counts for the game it belongs to.
+        result.cloudBusy = cloudBusy.filter(relevant).sorted()
+        result.checking = cloud.keys.filter { id in
+            guard relevant(id), cloud[id]?.phase == .checking else { return false }
+            return !relaxed || checkingSince[id] != nil     // .checking but not running: stale
+        }.sorted()
+        return result
+    }
+
+    /// A game move or drive removal is refused while this returns something; logs why.
+    func moveBlocker(_ what: String, scoped: Bool = false, appID: Int? = nil) -> StorageBlockers? {
+        let blockers = storageBlockers(scoped: scoped, appID: appID)
+        guard !blockers.isEmpty else { return nil }
+        LogStore.shared.log("[\(what)] blocked: \(blockers.summary)")
+        return blockers
+    }
     func externalStorageReconnected() {
         for (id, var state) in cloud where SteamGamesModel.shared.games.contains(where: { $0.id == id && ExternalDrives.driveName(library: $0.library) != nil }) {
             state.retryFailedCheck(); cloud[id] = state
@@ -875,6 +923,8 @@ final class SteamOwnedLibrary: ObservableObject {
         var state = cloud[appID] ?? SteamCloudState()
         state.phase = .checking
         cloud[appID] = state
+        checkingSince[appID] = Date()
+        defer { checkingSince[appID] = nil }
         do {
             guard let context = try await cloudContext(appID) else {
                 state.phase = .failed(Self.cloudNoFolders); cloud[appID] = state; return nil
