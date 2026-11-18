@@ -477,14 +477,17 @@ final class JITCoordinator: ObservableObject {
     /// (the helper's own message is already in the log).
     private func helperFailure(_ message: String) -> String {
         var problem = ConnectionProblem(helperMessage: message) ?? (loopbackAnswered == false ? .vpn : nil)
-        // (jit-port-probe) lockdownd answered and LocalDevVPN is up, yet the helper timed out or was refused: ask
-        // the JIT port itself (0.4 s, only here on a failure). No answer there: the device is not answering for JIT.
-        if problem == .vpn, loopbackAnswered == true, MadeiraConfig.flag("MADEIRA_JIT_PORT_PROBE"), LoopbackProbe.vpnInterfaceUp {
+        // (jit-port-probe) The helper timed out or was refused, yet LocalDevVPN is up and lockdownd answers (checked
+        // again now: the last loopback result may be old): "Connect LocalDevVPN" is never the right advice. Ask the JIT
+        // port itself (0.4 s, only here on a failure): no answer means the device is not answering for JIT; an answer
+        // means a one-off, and the helper's own words are shown.
+        if problem == .vpn, loopbackAnswered != false, MadeiraConfig.flag("MADEIRA_JIT_PORT_PROBE"), LoopbackProbe.vpnInterfaceUp,
+           LoopbackProbe.check(timeout: 0.4).reachable {
             let probe = LoopbackProbe.check(timeout: 0.4, port: Self.jitPort)
             LogStore.shared.log(String(format: "[jit-port-probe] port %d: %@ in %.0f ms (%@); helper said: %@",
                                        Int(Self.jitPort), probe.reachable ? "answers" : "no answer", probe.milliseconds,
                                        probe.detail, message))
-            if !probe.reachable { problem = .device }
+            problem = probe.reachable ? nil : .device
         }
         connectionProblem = problem
         return connectionProblem?.message ?? message
@@ -545,7 +548,7 @@ enum LocalDevVPN {
                 if let retry { retry() } else { JITCoordinator.shared.connectWithShortcut() }
             }
         } else {
-            Button(LocalDevVPN.actionTitle) { dismiss(); LocalDevVPN.open() }
+            Button(problem == .device ? L("Open LocalDevVPN") : LocalDevVPN.actionTitle) { dismiss(); LocalDevVPN.open() }
         }
     }
 }
