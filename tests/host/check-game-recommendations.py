@@ -114,7 +114,7 @@ for ident in ('battle-net', 'battle-net-setup'):
     assert presets[ident]['switches'].endswith('launchMode: "desktop", startServices: true'), (ident, presets[ident]['switches'])
 bnet_lines = presets['battle-net']['lines']
 # Version 5 (BattleNet Test 9, 2026-11-15): web fonts off, or its pages draw no text.
-assert presets['battle-net']['version'] == 8   # v8 (Nightly 0.2.29 build 89): exactly the proven try10 config (games/battlenet/try10-alert-recheck.txt)
+assert presets['battle-net']['version'] == 9   # v9 (bnettest20): the proven try10 config + env.MADEIRA_SHARED_SECTION_EXEC = 1 (games/battlenet/try11-ow2.txt)
 assert 'env.MADEIRA_ALERT_RECHECK_MS = 500' in presets['battle-net']['lines']
 for line in ('pool-split = 1', 'pool-low = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1', 'env.WINEDLLOVERRIDES = locationapi=d',
              'env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe',
@@ -123,7 +123,7 @@ for line in ('pool-split = 1', 'pool-low = 1', 'env.MADEIRA_WOW_PLACEHOLDERS = 1
              'env.MADEIRA_SPAWN_BLOCK = ClientSdkFirewallHelper'):
     assert line in bnet_lines, ('battle-net', line)
 # Overwatch 2's shared-section line is not proven: it stays in the Battle.net test builds only.
-assert not any('MADEIRA_SHARED_SECTION_EXEC' in l for l in bnet_lines)
+assert 'env.MADEIRA_SHARED_SECTION_EXEC = 1' in bnet_lines   # bnettest20 only; the Nightly list (v8) does not have it
 child = [l for l in bnet_lines if l.startswith('env.MADEIRA_CHILD_ARGS = Battle.net.exe ')]
 assert len(child) == 1 and '--renderer-process-limit=2' in child[0] and '--use-angle=d3d11' in child[0] and '--jitless' not in child[0] \
     and 'MAP *.googlevideo.com ~NOTFOUND' in child[0] and '--disable-remote-fonts' in child[0] and child[0].endswith(' --disable-gpu-rasterization'), child
@@ -636,11 +636,10 @@ assert 'guard mark != stamp(rec), mark.hasSuffix("#" + fileHash(base)) else { re
 assert '!(base + (ownLines ?? "")).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty' in due and 'setMark("", windowsPath)' in due
 # The standard list for every other game and the Desktop, and later a game's own list over it as on first sight.
 fallback = block(apply_src, '    static func recommendation(windowsPath: String, steamAppID: Int?) -> GameRecommendation? {', '\n    }\n')
-# (remote-recs) the built-in list (or the standard one) is the base a newer signed list may replace
-assert 'var base = match(windowsPath: windowsPath, steamAppID: steamAppID, fileExists: driveFileExists)' in fallback
-assert 'base = parts.count > 1 ? standard : nil' in fallback
+assert 'var base = match(windowsPath: windowsPath, steamAppID: steamAppID, fileExists: driveFileExists)' in fallback   # (remote-recs) then the remote list over it
+assert 'if parts.count > 1 { base = enginePreset(windowsPath: windowsPath, fileExists: driveFileExists) ?? standard }' in fallback
 assert 'return RemoteRecs.replacement(base: base, steamAppID: steamAppID) ?? base' in fallback
-assert 'let fromStandard = mark.hasPrefix(standard.id + "#") && rec.id != standard.id' in due
+assert 'let fromStandard = (mark.hasPrefix(standard.id + "#") || mark.hasPrefix("engine-"))' in due
 assert 'if entry.desktop == true { return standard }' in apply_src  # the Desktop's is the standard list (shared-configs: never a shared one)
 assert 'if let found = due(entry.windowsPath, recommendation(for: entry), ownLines: entry.config, title: entry.title),' in apply_src
 assert 'guard entry.desktop != true' not in apply_src, 'prepare takes the Desktop too'
@@ -652,6 +651,17 @@ assert ('if let on = rec.avx { LibraryPrefs.setAVX(on, for: windowsPath) }' in p
         and 'if let on = rec.wineVCRT { LibraryPrefs.setWineVCRT(on, for: windowsPath) }' in put)
 print('PASS: first sight in the library (start-up, save, Game details, start); Reset to Recommended last in Game details')
 
+# [engine-presets] Engine presets are built by a function (not a static list), so they are not in `presets` above.
+assert 'static func enginePreset(_ engine: Engine) -> GameRecommendation' in lists_src
+assert 'guard mark == nil || mark?.hasPrefix("engine-") == true else { return nil }' in apply_src, 'only a game nothing was written for'
+assert 'MadeiraConfig.flag("MADEIRA_ENGINE_PRESETS")' in apply_src and 'MadeiraConfig.flag(engine.switchName)' in apply_src
+assert 'enginePreset(windowsPath: windowsPath, fileExists: driveFileExists) ?? standard' in apply_src, 'falls back to the standard list'
+assert 'rec?.id.hasPrefix("engine-") == true' in apply_src, 'a shared list for the game still wins'
+for key in ('env.MADEIRA_EC_HOOK_TRACE',):
+    assert 'ConfigOption(key: "%s"' % key in catalog, ('engine preset key not read by Madeira', key)
+for name in ('MADEIRA_ENGINE_PRESETS', 'MADEIRA_ENGINE_PRESET_'):
+    assert name in lists_src + apply_src, name
+print("PASS: engine presets: function-built, only for a game nothing was written for, shared lists win, switches named")
 # The Swift fixture: the real files with small stand-ins for the app types they use.
 stable_hash = block(prefs, '    static func stableHash(_ s: String) -> UInt64 {', '\n    }\n')
 profile_text = block(profiles, '    var text: String {', '\n    }\n')
@@ -674,6 +684,8 @@ final class LibraryModel {
 // cfg-lossy-ini-utf16: GameProfiles reads the game's config through MadeiraConfig.readText (lossy UTF-8)
 enum MadeiraConfig {
     static func readText(_ url: URL) -> String? { (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } }
+    static var off: Set<String> = []
+    static func flag(_ name: String, fallback: Bool = true) -> Bool { !off.contains(name) }
 }
 
 // (shared-configs) SharedConfigs.swift has its own check (check-shared-configs.py); here only what Apply asks.
@@ -1091,6 +1103,41 @@ check(FileManager.default.createFile(atPath: folder.appendingPathComponent("gta5
 let play = #"C:\Games\GTA V Enhanced\PlayGTAV.exe"#
 check(R.recommendation(windowsPath: play, steamAppID: nil)?.id == "gta5e-other", "drive_c is looked up in any case")
 check(R.recommendation(windowsPath: #"C:\Games\GTA V\PlayGTAV.exe"#, steamAppID: nil)?.id == "standard", "a missing game file: the standard list")
+// [engine-presets] A new game with no list of its own whose folder shows an engine gets that engine's preset.
+let unityFolder = drive.appendingPathComponent("Games/UnityGame", isDirectory: true)
+try! FileManager.default.createDirectory(at: unityFolder, withIntermediateDirectories: true)
+check(FileManager.default.createFile(atPath: unityFolder.appendingPathComponent("UnityPlayer.dll").path, contents: Data()), "fixture")
+let unityExe = #"C:\Games\UnityGame\game.exe"#
+check(R.recommendation(windowsPath: unityExe, steamAppID: nil)?.id == "engine-unity", "a Unity folder with no list: the Unity preset")
+check(R.recommendation(windowsPath: #"C:\Games\UnityGame\UnityCrashHandler64.exe"#, steamAppID: nil)?.id == "standard", "Unity's crash handler: the standard list")
+check(R.recommendation(windowsPath: #"C:\Games\UnityGame\unins000.exe"#, steamAppID: nil)?.id == "standard", "an uninstaller: the standard list")
+var unity = LibraryEntry(title: "Unity Game", windowsPath: unityExe)
+check(R.prepare(&unity, new: true) && file(unityExe) == R.enginePreset(.unity).fileText
+      && file(unityExe).contains("env.MADEIRA_EC_HOOK_TRACE = 0")
+      && mark(unityExe)?.hasPrefix("engine-unity#\(R.standard.version)#") == true && unity.resolution == "1408x648" && !LibraryPrefs.avx(unityExe),
+      "first sight of a new Unity game: the Unity preset, no switches")
+check(R.recommendation(for: unity)?.id == "engine-unity", "an engine preset written stays the game's recommendation")
+let oldUnity = #"C:\Games\UnityGame\old.exe"#
+marks = (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:]
+marks[oldUnity.lowercased()] = "standard#\(R.standard.version)#" + String(LibraryPrefs.stableHash(R.standard.fileText), radix: 16)
+UserDefaults.standard.set(marks, forKey: key)
+check(R.recommendation(windowsPath: oldUnity, steamAppID: nil)?.id == "standard", "a game the standard list was written for keeps it")
+let ownUnity = #"C:\Games\UnityGame\own.exe"#
+GameProfile(windowsPath: ownUnity).text = "fence-chain = 6\n"
+var ownUnityEntry = LibraryEntry(title: "Own Unity", windowsPath: ownUnity)
+check(!R.prepare(&ownUnityEntry) && file(ownUnity) == "fence-chain = 6\n" && mark(ownUnity) == "", "a Unity game with a config of its own keeps it")
+MadeiraConfig.off = ["MADEIRA_ENGINE_PRESET_UNITY"]
+check(R.recommendation(windowsPath: #"C:\Games\UnityGame\new.exe"#, steamAppID: nil)?.id == "standard", "the Unity off switch: the standard list")
+_ = R.prepare(&unity)
+check(file(unityExe) == R.standard.fileText && mark(unityExe)?.hasPrefix("standard#") == true, "off: a config still as the preset wrote it goes back to the standard list")
+MadeiraConfig.off = ["MADEIRA_ENGINE_PRESETS"]
+check(R.recommendation(windowsPath: #"C:\Games\UnityGame\new.exe"#, steamAppID: nil)?.id == "standard", "the master off switch: the standard list")
+MadeiraConfig.off = []
+check(R.engine(windowsPath: #"C:\Games\UnityGame"#, fileExists: R.driveFileExists) == .unity, "a Steam-style install folder is looked at itself")
+check(R.engine(windowsPath: #"C:\Games\GTA V\PlayGTAV.exe"#, fileExists: { $0.hasSuffix("\\jre\\bin\\server\\jvm.dll") }) == .jvm, "a bundled Java runtime shows the JVM")
+check(R.engine(windowsPath: #"C:\Games\X\x.exe"#, fileExists: { $0.hasSuffix("\\coreclr.dll") }) == .dotnet, ".NET's runtime shows .NET")
+check(R.enginePreset(.jvm).config.contains("env.MADEIRA_EC_HOOK_TRACE = 0") && R.enginePreset(.jvm).id == "engine-jvm", "Java: the standard line")
+print("PASS: engine presets: a new game with no list shows its engine's preset; a marked game, a config of its own, a list of its own and the off switches are left alone")
 var removed = LibraryEntry(title: "GTA V Enhanced", windowsPath: play)
 check(R.prepare(&removed, new: true) && file(play) == R.gta5EnhancedOther.fileText && LibraryPrefs.nvidia(play)
       && removed.resolution == "1280x720", "first sight of a new program outside Steam")

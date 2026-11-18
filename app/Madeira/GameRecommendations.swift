@@ -1128,6 +1128,68 @@ enum GameRecommendations {
         env.MADEIRA_EC_HOOK_TRACE = 0
         """)
 
+    // MARK: Engine presets (engine-auto-presets)
+
+    /// [engine-presets] An engine a game's own folder shows (by files only; nothing is run). Used for a game
+    /// with no list of its own and nothing written for it yet (GameRecommendationsApply.enginePreset), never
+    /// for a game that has a list, a config or a mark already.
+    enum Engine: String, CaseIterable {
+        case unity, mono, dotnet, jvm
+
+        /// Files beside the program (or in the game's folder) that show the engine, first match wins by case order.
+        var markers: [String] {
+            switch self {
+            case .unity: return ["UnityPlayer.dll"]
+            case .mono: return ["mono-2.0-bdwgc.dll", "mono-2.0-sgen.dll"]
+            case .dotnet: return ["coreclr.dll", "hostfxr.dll"]
+            case .jvm: return ["jvm.dll", "jre\\bin\\server\\jvm.dll", "runtime\\bin\\server\\jvm.dll", "jre\\bin\\client\\jvm.dll"]
+            }
+        }
+
+        /// The off switch: `env.MADEIRA_ENGINE_PRESET_<ENGINE> = 0` in madeira.cfg (and `MADEIRA_ENGINE_PRESETS = 0` for all).
+        var switchName: String { "MADEIRA_ENGINE_PRESET_" + rawValue.uppercased() }
+
+        /// The lines after the standard list's. None yet: no engine has a line proven for it (a Unity video line,
+        /// MADEIRA_WG_64BIT, is an open idea in INDEX, not a result). The preset is then the standard text with the
+        /// engine in the mark and the log; a proven line is added here, and the version bumped, when a game earns one.
+        var extraLines: [String] { [] }
+
+        var title: String {
+            switch self {
+            case .unity: return "Unity games without a list of their own"
+            case .mono: return "Mono games without a list of their own"
+            case .dotnet: return ".NET games without a list of their own"
+            case .jvm: return "Java games without a list of their own"
+            }
+        }
+    }
+
+    /// The preset for an engine: the standard line, then the engine's own.
+    static func enginePreset(_ engine: Engine) -> GameRecommendation {
+        let name = engine == .dotnet ? ".NET" : engine.rawValue.capitalized
+        // The standard list's own lines (so a newer standard list reaches presets: its version is the preset's).
+        let body = standard.config.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") }
+        let lines = ["# Madeira's settings for a \(name) game without a list of its own.",
+                     "# Reset to Recommended, at the bottom of the game's settings, brings them back."] + body + engine.extraLines
+        return GameRecommendation(id: "engine-" + engine.rawValue, title: engine.title, version: standard.version,
+                                  config: lines.joined(separator: "\n"))
+    }
+
+    /// The engine a game's folder shows, nil for none. `windowsPath`: a program (its folder is looked at) or a
+    /// Steam game's install folder. Installers, redistributables and Unity's crash handler show nothing.
+    static func engine(windowsPath: String, fileExists: (String) -> Bool) -> Engine? {
+        let path = windowsPath.replacingOccurrences(of: "/", with: "\\").trimmingSuffix("\\")
+        guard let cut = path.lastIndex(of: "\\") else { return nil }
+        let last = path[path.index(after: cut)...].lowercased()
+        let isFile = last.hasSuffix(".exe") || last.hasSuffix(".bat")
+        if isFile, ["unitycrashhandler", "unins", "setup", "vc_redist", "dxsetup", "dotnet", "windowsdesktop"].contains(where: last.hasPrefix) {
+            return nil
+        }
+        let folder = isFile ? String(path[..<cut]) : path
+        guard !folder.isEmpty else { return nil }
+        return Engine.allCases.first { e in e.markers.contains { fileExists(folder + "\\" + $0) } }
+    }
+
     /// [melonloader] A game modded with MelonLoader 0.7 (recognised by its version.dll proxy and
     /// MelonLoader folder beside the program), when the game has no list of its own. A Test 8 Get Help
     /// report (PvZ Fusion, PlantsVsZombiesRH.exe, iPhone12,1): ~4 s in, version.dll asks for an unhinted
@@ -1224,8 +1286,12 @@ enum GameRecommendations {
     /// Version 8 (Nightly 0.2.29 build 89): the list is exactly the config Cameron tested on the iPad (games/battlenet/try10-alert-recheck.txt).
     /// v6 had dropped MADEIRA_X64_IMAGE_NOCOPY, every MADEIRA_POOL_* line, pool-low, MADEIRA_SPAWN_BLOCK and MADEIRA_ALERT_RECHECK_MS and changed
     /// the child arguments, so Reset to Recommended broke Battle.net. MADEIRA_SHARED_SECTION_EXEC is not in this list (Overwatch 2 is not proven).
+    /// v9 (bnettest20): v8 plus env.MADEIRA_SHARED_SECTION_EXEC = 1, which is exactly the config Cameron tested for Overwatch 2
+    /// (games/battlenet/try11-ow2.txt). Overwatch_loader.dll maps one 1 MB section twice (an execute view and a write view); without
+    /// the switch the execute view is replaced by a JIT-pool copy, so the code written through the other view never reaches it.
+    /// env.MADEIRA_SHARED_SECTION_EXEC = 0 turns it off. Not in the Nightly list until an Overwatch 2 device run is clean.
     static let battleNet = GameRecommendation(
-        id: "battle-net", title: "Battle.net", version: 8,
+        id: "battle-net", title: "Battle.net", version: 9,
         config: """
         # Madeira's recommended settings for Battle.net.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -1248,6 +1314,7 @@ enum GameRecommendations {
         env.DXMT_SMALL_RINGS = Battle.net Launcher.exe;Battle.net.exe;Agent.exe
         env.WINEDLLOVERRIDES = locationapi=d
         env.MADEIRA_ALERT_RECHECK_MS = 500
+        env.MADEIRA_SHARED_SECTION_EXEC = 1
         env.MADEIRA_CHILD_ARGS = Battle.net.exe --enable-logging=stderr --v=0 --use-angle=d3d11 --in-process-gpu --renderer-process-limit=2 --disable-gpu-process-for-dx12-info-collection --js-flags="--no-opt --no-sparkplug" --disable-site-isolation-trials --autoplay-policy=user-gesture-required --host-resolver-rules="MAP youtube.com ~NOTFOUND, MAP *.youtube.com ~NOTFOUND, MAP youtube-nocookie.com ~NOTFOUND, MAP *.youtube-nocookie.com ~NOTFOUND, MAP *.googlevideo.com ~NOTFOUND, MAP *.ytimg.com ~NOTFOUND" --log-severity=info --disable-remote-fonts --disable-quic --disable-gpu-rasterization
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2

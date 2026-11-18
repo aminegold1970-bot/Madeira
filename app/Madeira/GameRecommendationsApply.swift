@@ -45,10 +45,28 @@ extension GameRecommendations {
         var base = match(windowsPath: windowsPath, steamAppID: steamAppID, fileExists: driveFileExists)
         if base == nil {
             let parts = windowsPath.replacingOccurrences(of: "/", with: "\\").split(separator: "\\")
-            base = parts.count > 1 ? standard : nil
+            // [engine-presets] a game with no list of its own gets its engine's preset when its folder shows one, else the standard list.
+            if parts.count > 1 { base = enginePreset(windowsPath: windowsPath, fileExists: driveFileExists) ?? standard }
         }
         // (remote-recs) A newer list for the game from the signed file the Get Help server serves (RemoteRecs.swift).
         return RemoteRecs.replacement(base: base, steamAppID: steamAppID) ?? base
+    }
+
+    /// [engine-presets] The preset of the engine a game's folder shows, for a game with no list of its own that
+    /// Madeira has not written anything for yet (no mark) or wrote an engine preset for before. A game that has a
+    /// mark of its own (the standard list, a game's list, "" for a config of its own) never gets one, so a game
+    /// already in the library keeps what it runs with. Off switches (madeira.cfg): env.MADEIRA_ENGINE_PRESETS = 0
+    /// for all, env.MADEIRA_ENGINE_PRESET_<UNITY|MONO|DOTNET|JVM> = 0 for one; with a switch off the preset is not
+    /// offered and a config still exactly as an engine preset wrote it goes back to the standard list.
+    static func enginePreset(windowsPath: String, fileExists: (String) -> Bool) -> GameRecommendation? {
+        let mark = marks[windowsPath.lowercased()]
+        guard mark == nil || mark?.hasPrefix("engine-") == true else { return nil }
+        guard MadeiraConfig.flag("MADEIRA_ENGINE_PRESETS") else { return nil }
+        // Written before: the same engine, without looking at the folder again.
+        let written = mark.flatMap { m in Engine(rawValue: String(m.dropFirst("engine-".count).prefix { $0 != "#" })) }
+        guard let engine = written ?? self.engine(windowsPath: windowsPath, fileExists: fileExists),
+              MadeiraConfig.flag(engine.switchName) else { return nil }
+        return enginePreset(engine)
     }
 
     /// A library entry's recommendation: the Desktop's is the standard list.
@@ -57,7 +75,8 @@ extension GameRecommendations {
         let rec = recommendation(windowsPath: entry.windowsPath, steamAppID: entry.steamAppID)
         // (shared-configs) A game with only the standard list takes the settings other players
         // said work for it, once approved (SharedConfigs.swift). A list of its own always wins.
-        if rec?.id == standard.id, let shared = SharedConfigs.recommendation(title: entry.title) { return shared }
+        if rec?.id == standard.id || rec?.id.hasPrefix("engine-") == true,
+           let shared = SharedConfigs.recommendation(title: entry.title) { return shared }
         return rec
     }
 
@@ -179,7 +198,8 @@ extension GameRecommendations {
             // Written before: a newer list replaces it while the file above the additions is exactly what was written.
             guard mark != stamp(rec), mark.hasSuffix("#" + fileHash(base)) else { return nil }
             // The standard list gives way to the game's own list as on first sight, switches too.
-            let fromStandard = mark.hasPrefix(standard.id + "#") && rec.id != standard.id
+            let fromStandard = (mark.hasPrefix(standard.id + "#") || mark.hasPrefix("engine-"))
+                && rec.id != standard.id && !rec.id.hasPrefix("engine-")
             return (rec: rec, kind: fromStandard ? Write.firstSight : Write.updated)
         }
         if !(base + (ownLines ?? "")).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
