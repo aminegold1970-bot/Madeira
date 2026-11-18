@@ -24,6 +24,12 @@ struct ModsPage: View {
     @State private var working: String?
     @State private var problem: Error?
     @State private var iniNote = false
+    @State private var bepinexStep: BepInExStep?
+
+    /// The one-tap BepInEx card. env.MADEIRA_BEPINEX_BUTTON = 0 in the global settings file hides it
+    /// (a BepInEx already installed then shows as a mod in the list, with Remove).
+    private var showsBepInExCard: Bool { MadeiraConfig.flag("MADEIRA_BEPINEX_BUTTON") }   // 0: no BepInEx card on the Mods page
+    private var listed: [ModRecord] { showsBepInExCard ? mods.filter { !BepInExLoader.isLoader($0) } : mods }
 
     private var store: URL { ModInstaller.store(game.id) }
     private var removingName: String { removing?.name ?? "" }
@@ -33,16 +39,26 @@ struct ModsPage: View {
     }
 
     var body: some View {
+        if showsBepInExCard {
+            Section {
+                bepinexCard
+            } footer: {
+                if BepInExLoader.loader(in: mods) == nil {
+                    Text("Downloads the official 64-bit release into this game's folder. You can remove it later.")
+                }
+            }
+            .disabled(!hasFolder || (working != nil && bepinexStep == nil))
+        }
         Section {
-            if mods.isEmpty {
+            if listed.isEmpty {
                 Text("Mods add to or change a game's files. Add one below; you can turn it off or remove it at any time, and the game's own files come back.")
                     .foregroundStyle(.secondary)
             }
-            ForEach(mods) { mod in row(mod) }
+            ForEach(listed) { mod in row(mod) }
         } header: {
             Text("Installed")
         } footer: {
-            if mods.count > 1 { Text("When two mods change the same file, the one added later wins.") }
+            if listed.count > 1 { Text("When two mods change the same file, the one added later wins.") }
         }
         .navigationTitle("Mods")
         .onAppear(perform: reload)
@@ -87,6 +103,74 @@ struct ModsPage: View {
                 Text("Play the game once so it makes its settings file, then turn this mod off and on again. Until then the game may not show the mod's loose files.")
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    /// BepInEx: a mod loader for Unity games. Not installed: one blue button downloads the pinned release
+    /// and installs it like any mod. Installed: a tag, and a grey Remove that asks first.
+    @ViewBuilder private var bepinexCard: some View {
+        let loader = BepInExLoader.loader(in: mods)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "puzzlepiece.extension.fill").font(.title2).foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(verbatim: BepInExLoader.name).font(.headline)
+                        if loader != nil {
+                            Text("Installed").font(.caption2.bold()).foregroundStyle(.green)
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Color.green.opacity(0.18), in: Capsule())
+                        }
+                    }
+                    if loader != nil {
+                        Text("Loads automatically when you start this game.").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Mod loader for Unity games. Not installed.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if let step = bepinexStep {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    switch step {
+                    case .downloading: Text("Downloading BepInEx…").font(.subheadline)
+                    case .installing: Text("Installing BepInEx…").font(.subheadline)
+                    }
+                }
+            } else if let loader {
+                Button { removing = loader } label: { Text("Remove").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered).tint(.gray)
+                    .disabled(working != nil)
+            } else {
+                Button { addBepInEx() } label: { Text("Add BepInEx").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).tint(.blue)
+                    .disabled(working != nil)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// Downloads the pinned release, checks it against its hash and installs it, away from the main thread.
+    private func addBepInEx() {
+        guard bepinexStep == nil else { return }
+        bepinexStep = .downloading
+        problem = nil
+        let folder = store, game = game
+        Task { @MainActor in
+            var failure: Error?
+            var zip: URL?
+            do {
+                zip = try await ModInstaller.downloadBepInEx()
+                bepinexStep = .installing
+                let file = zip!
+                try await Task.detached {
+                    try ModInstaller.installBepInEx(zip: file, game: game, store: folder) { _ in }
+                }.value
+            } catch { failure = error }
+            if let zip { try? FileManager.default.removeItem(at: zip) }
+            bepinexStep = nil
+            problem = failure
+            reload()
         }
     }
 
@@ -143,6 +227,9 @@ struct ModsPage: View {
         }
     }
 }
+
+/// What the BepInEx card is doing.
+enum BepInExStep { case downloading, installing }
 
 enum ModPicker: String, Identifiable {
     case file, folder
@@ -539,6 +626,8 @@ struct ModErrorText: View {
             case .unknownFile(let name): Text("Madeira can't open \(name). Choose a .zip, .7z, .rar or .fomod file, or a folder.")
             case .rar: Text("This .rar file can't be opened on this device. Unpack it on a computer and choose the folder, or get the mod as a .zip or .7z.")
             case .encrypted: Text("This archive has a password. Madeira can't open it.")
+            case .bepinexDownload: Text("BepInEx couldn't be downloaded. Check your connection and try again.")
+            case .bepinexHash: Text("The download was not the expected BepInEx file, so nothing was installed.")
             }
         } else if let archive = error as? ItchArchiveError {
             switch archive {
