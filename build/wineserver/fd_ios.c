@@ -55,6 +55,12 @@ semaphore_t ios_srv_wake_sem = 0;
  * missed (the 1 ms tick stays as the floor). MADEIRA_SRV_WAKE_COALESCE=0
  * restores one signal per request. */
 static volatile int ios_srv_wake_pending;
+/* [init-hang] (LOG ONLY): read by ntdll's init_first_thread watchdog (server_ios.c
+ * ios_init_hang_watch) to say whether this loop still runs and, if not, where its
+ * thread is. Set by main_loop; nothing here changes what the loop does. */
+mach_port_t ios_srv_mach_thread;
+volatile unsigned long long ios_srv_pass_total, ios_srv_pass_ns;
+unsigned long long ios_srv_stack_lo, ios_srv_stack_hi;
 static int ios_srv_wake_coalesce = -1;
 
 /* A switch the app exports as env.NAME: madeira.cfg's line (with the game's own lines,
@@ -1836,6 +1842,12 @@ void main_loop(void)
         sigfillset(&all_sigs);
         pthread_sigmask(SIG_SETMASK, &all_sigs, NULL);
         ws_log("[wineserver-fd] main_loop: blocked all signals on wineserver thread");
+        {   /* [init-hang]: who this thread is, for the watchdog in server_ios.c */
+            pthread_t self = pthread_self();
+            ios_srv_stack_hi = (unsigned long long)(uintptr_t)pthread_get_stackaddr_np( self );
+            ios_srv_stack_lo = ios_srv_stack_hi - pthread_get_stacksize_np( self );
+            ios_srv_mach_thread = mach_thread_self();   /* holds a reference: the name stays this thread's */
+        }
     }
 
     /* iOS: poll/kqueue don't detect events on Unix domain sockets in the app sandbox.
@@ -2143,6 +2155,8 @@ void main_loop(void)
             {
                 unsigned long long now_ns = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
                 ios_pass_n++;
+                ios_srv_pass_total++;                                   /* [init-hang] */
+                __atomic_store_n( &ios_srv_pass_ns, now_ns, __ATOMIC_RELAXED );
                 if (ios_doorbell)
                 {
                     ios_doorbell_service();

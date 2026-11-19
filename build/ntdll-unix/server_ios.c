@@ -5886,6 +5886,154 @@ static void ios_init_fault_disarm( void )
     sigaction( SIGBUS, &ios_init_old_bus, NULL );
     wine_log_write( "[init-fault] disarmed: the first process start got past init_first_thread" );
 }
+
+/* [init-hang] (LOG ONLY). 0.2.37 (Wine 11.22), Resident Evil Village: the first process sent
+ * init_first_thread ("[Wine init_process] reply_pipe=46, sending init_first_thread...") and
+ * nothing came back for 290 s, with no server line at all after it: not the "[srv-own]
+ * receive_fd" lines 11.4 prints at once for that request, not a protocol error, not a kill.
+ * So the in-process server either stopped running its loop or never saw the request. This
+ * watchdog runs only while the first process waits for that one answer. At 3, 9, 21, 45 and
+ * 93 s without an answer it logs how many loop passes the server has made and how long ago
+ * the last one was (fd_ios.c ios_srv_pass_*), the server thread's run state and suspend
+ * count, and its pc, lr and a frame-pointer walk of up to 16 frames (inside the server
+ * thread's own stack only) with image + symbol names. It reads and logs; it never touches
+ * the server thread. Off: env MADEIRA_INIT_HANG_DIAG = 0. */
+static volatile int ios_init_hang_state;   /* 1 while init_first_thread waits, 2 after */
+
+static void ios_init_hang_where( const char *what, unsigned long long addr )
+{
+    Dl_info di;
+    char buf[512];
+    int n;
+
+    if (!addr) return;
+    if (!dladdr( (void *)(uintptr_t)addr, &di ))
+        n = snprintf( buf, sizeof(buf), "[init-hang]   %s %#llx (no image)\n", what, addr );
+    else
+        n = snprintf( buf, sizeof(buf), "[init-hang]   %s %#llx = %s+%#llx (%s, image offset %#llx)\n", what, addr,
+                      di.dli_sname ? di.dli_sname : "?",
+                      di.dli_saddr ? addr - (unsigned long long)(uintptr_t)di.dli_saddr : 0ULL,
+                      di.dli_fname ? (strrchr( di.dli_fname, '/' ) ? strrchr( di.dli_fname, '/' ) + 1 : di.dli_fname) : "?",
+                      di.dli_fbase ? addr - (unsigned long long)(uintptr_t)di.dli_fbase : 0ULL );
+    if (n > 0) write( 2, buf, n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1 );
+}
+
+static void *ios_init_hang_watch( void *arg )
+{
+    extern mach_port_t ios_srv_mach_thread;                                   /* fd_ios.c */
+    extern volatile unsigned long long ios_srv_pass_total, ios_srv_pass_ns;  /* fd_ios.c */
+    extern unsigned long long ios_srv_stack_lo, ios_srv_stack_hi;            /* fd_ios.c */
+    unsigned int waited = 0, i;
+    sigset_t all;
+
+    sigfillset( &all );
+    pthread_sigmask( SIG_BLOCK, &all, NULL );   /* no Wine signal handler runs on this thread */
+    pthread_setname_np( "madeira-init-hang" );
+
+    for (i = 0; i < 5; i++)
+    {
+        unsigned int step = 3u << i;   /* 3, 6, 12, 24, 48: logs at 3, 9, 21, 45, 93 s */
+        unsigned long long now, last, passes;
+        char buf[512];
+        int n;
+
+        sleep( step );
+        waited += step;
+        if (__atomic_load_n( &ios_init_hang_state, __ATOMIC_ACQUIRE ) != 1) return NULL;
+
+        now    = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+        last   = __atomic_load_n( &ios_srv_pass_ns, __ATOMIC_RELAXED );
+        passes = __atomic_load_n( &ios_srv_pass_total, __ATOMIC_RELAXED );
+        n = snprintf( buf, sizeof(buf), "[init-hang] init_first_thread unanswered after %u s: server loop passes=%llu, "
+                      "last pass %lld ms ago, srv-direct=%d (off: env.MADEIRA_INIT_HANG_DIAG = 0)\n", waited, passes,
+                      last ? (long long)((now - last) / 1000000ull) : -1LL,
+                      (int)__atomic_load_n( &g_madeira_srv_direct, __ATOMIC_RELAXED ) );
+        if (n > 0) write( 2, buf, n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1 );
+
+        if (ios_srv_mach_thread)
+        {
+            struct thread_basic_info bi;
+            mach_msg_type_number_t bn = THREAD_BASIC_INFO_COUNT;
+#ifdef __aarch64__
+            arm_thread_state64_t st;
+            mach_msg_type_number_t sn = ARM_THREAD_STATE64_COUNT;
+#endif
+            kern_return_t kr = thread_info( ios_srv_mach_thread, THREAD_BASIC_INFO, (thread_info_t)&bi, &bn );
+
+            if (kr == KERN_SUCCESS)
+                n = snprintf( buf, sizeof(buf), "[init-hang]   server thread run_state=%d (1 running, 2 stopped, 3 waiting) "
+                              "suspend_count=%d flags=%#x user=%d.%06ds\n", bi.run_state, bi.suspend_count, bi.flags,
+                              bi.user_time.seconds, bi.user_time.microseconds );
+            else
+                n = snprintf( buf, sizeof(buf), "[init-hang]   server thread info failed kr=%d (thread gone?)\n", kr );
+            if (n > 0) write( 2, buf, n < (int)sizeof(buf) ? n : (int)sizeof(buf) - 1 );
+#ifdef __aarch64__
+            if (kr == KERN_SUCCESS &&
+                thread_get_state( ios_srv_mach_thread, ARM_THREAD_STATE64, (thread_state_t)&st, &sn ) == KERN_SUCCESS)
+            {
+                unsigned long long fp = (unsigned long long)arm_thread_state64_get_fp( st );
+
+                unsigned long long addr[18];
+                unsigned int na = 0, f;
+                char raw[512];
+                int rn, k;
+
+                addr[na++] = (unsigned long long)arm_thread_state64_get_pc( st );
+                addr[na++] = (unsigned long long)arm_thread_state64_get_lr( st );
+                /* frame records: [fp] = caller fp, [fp+8] = return address. Stay inside the
+                 * server thread's own stack, require each record to be above the last, and
+                 * read through the kernel so a thread that dies meanwhile gives an error,
+                 * not a fault on this all-signals-blocked thread. */
+                for (f = 0; f < 16; f++)
+                {
+                    unsigned long long rec[2];
+                    mach_vm_size_t got = 0;
+
+                    if ((fp & 15) || fp < ios_srv_stack_lo || fp + 16 > ios_srv_stack_hi) break;
+                    if (mach_vm_read_overwrite( mach_task_self(), fp, sizeof(rec), (mach_vm_address_t)(uintptr_t)rec,
+                                                &got ) != KERN_SUCCESS || got != sizeof(rec)) break;
+                    addr[na++] = rec[1] & 0x0000ffffffffffffull;
+                    if (rec[0] <= fp) break;
+                    fp = rec[0];
+                }
+                /* raw addresses first: dladdr takes dyld's lock, which the server thread may hold */
+                rn = snprintf( raw, sizeof(raw), "[init-hang]   pc lr frames:" );
+                for (k = 0; k < (int)na && rn > 0 && rn < (int)sizeof(raw) - 20; k++)
+                    rn += snprintf( raw + rn, sizeof(raw) - rn, " %#llx", addr[k] );
+                if (rn > 0 && rn < (int)sizeof(raw) - 1) raw[rn++] = '\n';
+                if (rn > 0) write( 2, raw, rn < (int)sizeof(raw) ? rn : (int)sizeof(raw) - 1 );
+                for (k = 0; k < (int)na; k++)
+                {
+                    char what[16];
+                    snprintf( what, sizeof(what), k == 0 ? "pc" : k == 1 ? "lr" : "frame %d", k - 2 );
+                    ios_init_hang_where( what, addr[k] );
+                }
+            }
+#endif
+        }
+    }
+    return NULL;
+}
+
+static void ios_init_hang_start( void )
+{
+    const char *e = getenv( "MADEIRA_INIT_HANG_DIAG" );
+    pthread_attr_t attr;
+    pthread_t th;
+
+    if (e && e[0] == '0' && !e[1]) return;
+    __atomic_store_n( &ios_init_hang_state, 1, __ATOMIC_RELEASE );
+    pthread_attr_init( &attr );
+    pthread_attr_setdetachstate( &attr, PTHREAD_CREATE_DETACHED );
+    if (pthread_create( &th, &attr, ios_init_hang_watch, NULL ))
+        __atomic_store_n( &ios_init_hang_state, 0, __ATOMIC_RELEASE );
+    pthread_attr_destroy( &attr );
+}
+
+static void ios_init_hang_stop( void )
+{
+    __atomic_store_n( &ios_init_hang_state, 2, __ATOMIC_RELEASE );
+}
 #endif
 
 /***********************************************************************
@@ -6856,6 +7004,7 @@ void server_init_process( struct thread_data *data )
 #ifdef WINE_IOS
     ios_init_set_step( 8, "init_first_thread request" );
     wine_log_write("[Wine init_process] reply_pipe=%d, sending init_first_thread...", reply_pipe);
+    ios_init_hang_start();   /* [init-hang], log only */
 #endif
 
     SERVER_START_REQ( init_first_thread )
@@ -6897,6 +7046,7 @@ void server_init_process( struct thread_data *data )
 
 #ifdef WINE_IOS
     wine_log_write("[Wine init_process] init_first_thread ret=%d, pid=%d, tid=%d", ret, (int)pid, (int)tid);
+    ios_init_hang_stop();
     ios_init_fault_disarm();
 #endif
     if (ret) server_protocol_error( "init_first_thread failed with status %x\n", ret );
