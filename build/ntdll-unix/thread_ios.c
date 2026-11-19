@@ -1566,7 +1566,7 @@ int madeira_guest_qos_self( qos_class_t cls, int rel )
 }
 
 /* start_thread, once the TEB is published: a thread named before it ran */
-static void ios_thread_qos_start( unsigned tid )
+void ios_thread_qos_start( unsigned tid )
 {
     extern void ios_eco_apply_self(void);
     tq_self_tid = tid;
