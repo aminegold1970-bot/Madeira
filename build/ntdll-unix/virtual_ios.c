@@ -22440,6 +22440,61 @@ static int mprotect_range( void *base, size_t size, BYTE set, BYTE clear )
 }
 
 
+/* madeira-bcd [x64-noaccess] diagnostic (env MADEIRA_X64_NOACCESS_TRACE = 0 turns it off;
+ * log-only, changes no protection).
+ *
+ * Overwatch 2, bnettest23 (Nov 19 2026): the process dies on
+ * "AV READ of 1405431E0" from ntdll native code; the host region
+ * 0x140004000+0x2f58000 (Overwatch.exe .text, a VPROT_X64DATA view) is prot=0,
+ * and Wine's own table agrees ("vprot prev/this/next=20/20/20" = COMMITTED only,
+ * i.e. PAGE_NOACCESS). At map time [x64-image] applied r-- to that range, and no
+ * [exec-req]/[unexec] line shows the change, so something set it to no-access
+ * later without being logged. This names it: every set_vprot that leaves a page of
+ * a pure-x64 image view with no READ/WRITE/EXEC/WRITECOPY bit, or with GUARD, is
+ * logged with the old page vprot, set_vprot's caller (host pc in ntdll.so), the
+ * thread and the guest x64 Rip/Rsp last saved in ContextAmd64 (can be stale while
+ * the thread is inside simulation). First 32 hits per process. */
+#ifdef WINE_IOS
+static int ios_x64_noaccess_trace_enabled(void)
+{
+    static int cached = -1;
+    if (cached < 0)
+    {
+        const char *s = getenv( "MADEIRA_X64_NOACCESS_TRACE" );
+        cached = (s && s[0] == '0' && !s[1]) ? 0 : 1;
+    }
+    return cached;
+}
+
+static void ios_x64_noaccess_trace( struct file_view *view, void *base, size_t size, BYTE vprot, void *caller )
+{
+    static int hits;
+    ULONG64 rip = 0, rsp = 0;
+    BYTE old;
+    TEB *teb;
+
+    if (!(view->protect & VPROT_X64DATA)) return;
+    if ((vprot & (VPROT_READ | VPROT_WRITE | VPROT_EXEC | VPROT_WRITECOPY)) && !(vprot & VPROT_GUARD)) return;
+    if (ios_in_mach_exc || !ios_x64_noaccess_trace_enabled()) return;
+    if (hits >= 32) return;
+    hits++;
+    old = get_page_vprot( base );
+    teb = NtCurrentTeb();
+    if (teb && teb->ChpeV2CpuAreaInfo && teb->ChpeV2CpuAreaInfo->ContextAmd64)
+    {
+        rip = *(ULONG64 *)((char *)teb->ChpeV2CpuAreaInfo->ContextAmd64 + 0xF8);
+        rsp = *(ULONG64 *)((char *)teb->ChpeV2CpuAreaInfo->ContextAmd64 + 0x98);
+    }
+    dprintf( 2, "[x64-noaccess] #%d tid=%04x %p+0x%lx view=%p+0x%lx off=0x%lx vprot 0x%02x -> 0x%02x%s "
+                "caller=%p | saved guest Rip=0x%llx Rsp=0x%llx (may be stale) rev=x64-noaccess\n",
+             hits, teb ? (unsigned)(ULONG_PTR)teb->ClientId.UniqueThread : 0u,
+             base, (unsigned long)size, view->base, (unsigned long)view->size,
+             (unsigned long)((char *)base - (char *)view->base), old, vprot,
+             (vprot & VPROT_GUARD) ? " GUARD" : " NOACCESS", caller,
+             (unsigned long long)rip, (unsigned long long)rsp );
+}
+#endif
+
 /***********************************************************************
  *           set_vprot
  *
@@ -22447,6 +22502,9 @@ static int mprotect_range( void *base, size_t size, BYTE set, BYTE clear )
  */
 static BOOL set_vprot( struct file_view *view, void *base, size_t size, BYTE vprot )
 {
+#ifdef WINE_IOS
+    ios_x64_noaccess_trace( view, base, size, vprot, __builtin_return_address(0) );
+#endif
     if (!use_kernel_writewatch && view->protect & VPROT_WRITEWATCH)
     {
         /* each page may need different protections depending on write watch flag */

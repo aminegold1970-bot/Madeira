@@ -530,6 +530,15 @@ enum MadeiraDock {
         let guardMap = SteamSignIn.flag("MADEIRA_DOCK_IMAGE_MAP_GUARD", default: true)
         if guardMap { setenv("MADEIRA_IMAGE_MAP_GUARD", "1", 1) }
         SteamLog.event("[dock-launch] image-map-guard=\(guardMap ? 1 : 0)")
+        // (tcp-connect-timeout) A Steam client start waited about 150 s on a connection to
+        // crash.steampowered.com that never answered (device log 0.2.33: [srv-conn-done] dport=443
+        // err=60, the game started at t+154 s). Wine's opt-in MADEIRA_CONNECT_TIMEOUT_MS fails a TCP
+        // connect still pending after that many ms, as a refused one fails. Dock sessions default to
+        // 10000; a value already set in madeira.cfg is kept; env.MADEIRA_DOCK_CONNECT_TIMEOUT = 0
+        // leaves it unset.
+        let connectTimeout = SteamSignIn.flag("MADEIRA_DOCK_CONNECT_TIMEOUT", default: true)
+        if connectTimeout, getenv("MADEIRA_CONNECT_TIMEOUT_MS") == nil { setenv("MADEIRA_CONNECT_TIMEOUT_MS", "10000", 1) }
+        SteamLog.event("[dock-launch] connect-timeout=\(connectTimeout ? 1 : 0)")
         DockOffline.configure(appID: game.id)
     }
 
