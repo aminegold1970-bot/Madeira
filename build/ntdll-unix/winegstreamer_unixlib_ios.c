@@ -2980,7 +2980,7 @@ struct wg_parser_stream_get_tag_params32
     PTR32 size;
 };
 
-C_ASSERT( sizeof(struct wg_format) == 120 );
+C_ASSERT( sizeof(struct wg_format) == 196 );   /* 11.22: video codec_data grew from 64 to 140 bytes */
 C_ASSERT( sizeof(struct wg_parser_buffer) == 32 );
 C_ASSERT( offsetof(struct wg_parser_stream_seek_params, stop_flags) == 36 );
 C_ASSERT( offsetof(struct wg_parser_stream_notify_qos_params, timestamp) == 32 );
