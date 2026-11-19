@@ -142,6 +142,8 @@ struct SettingsPageView: View {
     @State private var refresh = 0
     @ObservedObject private var input = InputSettings.shared
     @AppStorage(NewLook.zoomHapticsKey) private var zoomHaptics = true
+    /// Appearance › Console look (FluxLook.swift).
+    @AppStorage(FluxLook.key) private var consoleLook = true
     @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
     @AppStorage(TouchControlStyle.key) private var controlStyle = "glass"
     @AppStorage(GameOrientation.key) private var landscapeOnStart = false
@@ -231,6 +233,16 @@ struct SettingsPageView: View {
     }
 
     @ViewBuilder private var appearance: some View {
+        // The Library as a rail of covers and the picked game over the whole page (FluxLook.swift).
+        // env.MADEIRA_FLUX_LOOK = 0 takes the look and this row away.
+        if FluxLook.allowed {
+            Section {
+                Toggle("Console look", isOn: $consoleLook)
+                    .padItem("ap-console-look", cornerRadius: 12) { consoleLook.toggle() }
+            } footer: {
+                Text("The Library shows a rail of covers, and the game you pick fills the screen. Turn it off for the grid of covers.")
+            }
+        }
         Section {
             // The Library's covers; a pinch on them changes it too. A on it steps to the next size.
             Picker("Cover size", selection: Binding(get: { NewLook.coverStep(coverWidth) },

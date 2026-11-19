@@ -6575,12 +6575,15 @@ extension LibraryView {
             switch item {
             case .library:
                 NavigationStack(path: $libraryPath) {
-                    NewLookScrollPage(refresh: { await SteamGamesSection.refresh() }, top: lookTop[.library, default: 0]) { width in
-                        NewLookLibraryPage(width: width, enableJIT: enableJIT,
-                                           open: { selected = $0 }, play: { lookPlay($0) },
-                                           add: { browser = true }, stores: { lookTab = .stores })
+                    // The console look's rail and stage, or the grid (FluxLook.swift); each sets the page's title.
+                    FluxLibraryRoot(title: item.title, enableJIT: enableJIT, open: { selected = $0 }, play: { lookPlay($0) },
+                                    refresh: { await SteamGamesSection.refresh() }, top: lookTop[.library, default: 0]) {
+                        NewLookScrollPage(refresh: { await SteamGamesSection.refresh() }, top: lookTop[.library, default: 0]) { width in
+                            NewLookLibraryPage(width: width, enableJIT: enableJIT,
+                                               open: { selected = $0 }, play: { lookPlay($0) },
+                                               add: { browser = true }, stores: { lookTab = .stores })
+                        }
                     }
-                    .modifier(NewLookTabRoot(title: item.title))
                     // Add a Game: Apple's "+" in the bar (an action on this screen: Apple rulebook 8.1, 8.23).
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -6763,10 +6766,15 @@ struct NewLookTabChrome: ViewModifier {
 struct NewLookPadHints: View {
     let tab: NewLookTab
     @ObservedObject private var pad = PadHighlight.shared
+    /// The console look's Library (FluxLook.swift): A on a rail cover plays, Menu opens its page.
+    @AppStorage(FluxLook.key) private var consoleLook = true
     var body: some View {
         if pad.shown {
+            let library: [(String, String)] = FluxLook.allowed && consoleLook
+                ? [("A", L("Play")), ("Menu", L("Game Page")), ("Y", L("Search")), ("LB RB", L("Tabs"))]
+                : [("A", L("Select")), ("X", L("Play")), ("Y", L("Search")), ("LB RB", L("Tabs"))]
             NewLookHints(items: pad.layerName == PadLayer.root
-                         ? (tab == .library ? [("A", L("Select")), ("X", L("Play")), ("Y", L("Search")), ("LB RB", L("Tabs"))]
+                         ? (tab == .library ? library
                             : tab == .search ? [("A", L("Select")), ("B", L("Back")), ("LB RB", L("Tabs"))]
                                             : [("A", L("Select")), ("Y", L("Search")), ("LB RB", L("Tabs"))])
                          : [("A", L("Select")), ("B", L("Back"))])
