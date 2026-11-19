@@ -50,6 +50,10 @@
 #include <mach/mach_vm.h>
 #include <servers/bootstrap.h>
 
+/* 11.22: struct context_data keeps x0-x17 in x0[18] and x19-x30 in x19[12] (x18 is the platform register). */
+#define IOS_CTX_X(c, i) ((i) < 18 ? (c)->integer.arm64_regs.x0[(i)] : (c)->integer.arm64_regs.x19[(i) - 19])
+
+
 static mach_port_t server_mach_port;
 
 void sigchld_callback(void)
@@ -812,9 +816,9 @@ int ios_apply_resume_context( struct thread *thread, const struct context_data *
         if (native->flags & SERVER_CTX_INTEGER)
         {
             for (i = 0; i < 29; i++)
-                if (i != 18) *(uint64_t *)(f + i * 8) = native->integer.arm64_regs.x[i];
-            *(uint64_t *)(f + IOS_SCF_FP) = native->integer.arm64_regs.x[29];
-            *(uint64_t *)(f + IOS_SCF_LR) = native->integer.arm64_regs.x[30];
+                if (i != 18) *(uint64_t *)(f + i * 8) = IOS_CTX_X( native, i );
+            *(uint64_t *)(f + IOS_SCF_FP) = native->integer.arm64_regs.x19[10];
+            *(uint64_t *)(f + IOS_SCF_LR) = native->integer.arm64_regs.x19[11];
         }
         *(uint64_t *)(f + IOS_SCF_SP)   = native->ctl.arm64_regs.sp;
         *(uint64_t *)(f + IOS_SCF_PC)   = native->ctl.arm64_regs.pc;
@@ -944,9 +948,9 @@ int ios_fill_thread_context( struct thread *thread,
         native->ctl.arm64_regs.sp     = arm.__sp;
         native->ctl.arm64_regs.pc     = arm.__pc;
         native->ctl.arm64_regs.pstate = arm.__cpsr;
-        for (i = 0; i < 29; i++) native->integer.arm64_regs.x[i] = arm.__x[i];
-        native->integer.arm64_regs.x[29] = arm.__fp;
-        native->integer.arm64_regs.x[30] = arm.__lr;
+        for (i = 0; i < 29; i++) if (i != 18) IOS_CTX_X( native, i ) = arm.__x[i];
+        native->integer.arm64_regs.x19[10] = arm.__fp;
+        native->integer.arm64_regs.x19[11] = arm.__lr;
         have_native = 1;
     }
 
@@ -1051,9 +1055,9 @@ int ios_fill_thread_context( struct thread *thread,
                         unsigned int i;
                         static int n_sub;
                         for (i = 0; i < 29; i++)
-                            native->integer.arm64_regs.x[i] = *(uint64_t *)(f + i * 8);
-                        native->integer.arm64_regs.x[29] = *(uint64_t *)(f + IOS_SCF_FP);
-                        native->integer.arm64_regs.x[30] = *(uint64_t *)(f + IOS_SCF_LR);
+                            if (i != 18) IOS_CTX_X( native, i ) = *(uint64_t *)(f + i * 8);
+                        native->integer.arm64_regs.x19[10] = *(uint64_t *)(f + IOS_SCF_FP);
+                        native->integer.arm64_regs.x19[11] = *(uint64_t *)(f + IOS_SCF_LR);
                         native->ctl.arm64_regs.sp     = fsp;
                         native->ctl.arm64_regs.pc     = fpc;
                         native->ctl.arm64_regs.pstate = *(uint32_t *)(f + IOS_SCF_CPSR);
