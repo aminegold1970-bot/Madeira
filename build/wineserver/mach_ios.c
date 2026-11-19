@@ -51,7 +51,7 @@
 #include <servers/bootstrap.h>
 
 /* 11.22: struct context_data keeps x0-x17 in x0[18] and x19-x30 in x19[12] (x18 is the platform register). */
-#define IOS_CTX_X(c, i) ((i) < 18 ? (c)->integer.arm64_regs.x0[(i)] : (c)->integer.arm64_regs.x19[(i) - 19])
+#define IOS_CTX_X(c, i) (*((i) < 18 ? &(c)->integer.arm64_regs.x0[(i)] : &(c)->integer.arm64_regs.x19[(i) - 19]))
 
 
 static mach_port_t server_mach_port;
