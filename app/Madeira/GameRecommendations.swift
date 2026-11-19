@@ -1545,6 +1545,11 @@ enum GameRecommendations {
             return battleNet
         case "battle.net-setup.exe":
             return battleNetSetup
+        case "redprelauncher.exe":
+            // (cyberpunk-oversize-2gb) Cyberpunk 2077 started through its launcher (the GOG library entries in
+            // the reports): only when the game's program is under it; The Witcher 3 ships a REDprelauncher.exe too.
+            let folder = path.lastIndex(of: "\\").map { String(path[..<$0]) } ?? ""
+            return fileExists(folder + "\\bin\\x64\\Cyberpunk2077.exe") ? cyberpunk2077 : nil
         default:
             if let list = steamTitles.first(where: { $0.programs.contains(last) || (inSteam && $0.steamPrograms.contains(last)) })?.list {
                 return list
@@ -1736,7 +1741,29 @@ extension GameRecommendations {
                    programs: ["innerspace.exe"], steamPrograms: [], list: innerSpace),
         SteamTitle(appIDs: [], folders: [],
                    programs: ["emuera.exe"], steamPrograms: [], list: dotnetLargeHeap),
+        // (cyberpunk-oversize-2gb) By program too, for copies outside Steam; its launcher is matched in `match`.
+        SteamTitle(appIDs: [1091500], folders: ["cyberpunk 2077"],
+                   programs: ["cyberpunk2077.exe"], steamPrograms: [], list: cyberpunk2077),
     ]
+
+    /// [cyberpunk-oversize-2gb] Cyberpunk 2077 (Steam App ID 1091500, Cyberpunk2077.exe; also the GOG copy). Our own list,
+    /// from Get Help reports of Nov 16 (0.2.23, iPad15,3). The game asks for an unhinted 64 GB reservation at start. With
+    /// no line it is refused and the game reads a null pointer (0x28 at Cyberpunk2077.exe+0x1976CB6). With oversize-reserve
+    /// alone the real part is 8 GB, a later 4 GB reservation finds no room and REDengine stops itself (0x80000003). With a
+    /// 2 GB real part: "[oversize] ml1298 unhinted reserve of 65536 MB: real 0x7040000000+2048 MB" and "granted=35840 MB
+    /// ok=8 fail=1", and the game went on loading (report 7849845274-ecd40b58). That run drew no frame: what stops the game
+    /// after the memory step is NOT known, so this list is one step, not a working game. The standard line plus the two
+    /// lines that run had; no other game gets them (Bodycam, BIGFOOT, GTA V and .NET games ask for such a reservation,
+    /// are refused, and carry on with a smaller one). To switch it off, delete the two lines. NOT device-tested.
+    static let cyberpunk2077 = GameRecommendation(
+        id: "cyberpunk-2077", title: "Cyberpunk 2077", version: 1,
+        config: """
+        # Madeira's recommended settings for Cyberpunk 2077.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        oversize-reserve = 1
+        oversize-reserve-mb = 2048
+        """)
 
     /// Microsoft Flight Simulator 2024 (Steam App ID 2537590). Ported on 2026-10-26 from thebcd69's (BCD) tested list
     /// for it (its version 6); not device-tested here.
