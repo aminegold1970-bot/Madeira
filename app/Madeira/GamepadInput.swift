@@ -35,7 +35,7 @@ final class GamepadInput: @unchecked Sendable {
         }
     }
 
-    /// Publish player 1 before the game looks (MADEIRA_PAD_EARLY_SLOT=1; default OFF).
+    /// Publish player 1 before the game looks (MADEIRA_PAD_EARLY_SLOT; default ON for a paired pad, see below).
     ///
     /// Some input layers enumerate XInput once at startup and only rescan on a
     /// device-arrival broadcast, which this port does not deliver. Touch slot 0
@@ -48,13 +48,40 @@ final class GamepadInput: @unchecked Sendable {
     /// so player 1 then shows as connected for the whole session even while no
     /// controller is in use. That is why it is opt-in: without the switch,
     /// slot 0 connects only when a real source appears, as before.
+    ///
+    /// early-pad-default (Nov 19): with the switch UNSET, a controller that is
+    /// already paired when the game starts reserves slot 0 too (touch alone
+    /// still needs the switch). A paired pad is about to be used, so "player 1
+    /// connected from the start" is the truth, and games that scan once
+    /// (Sonic Generations: "first state query index=0: not connected", the pad
+    /// connected ~20 s later) then see it. env.MADEIRA_PAD_EARLY_SLOT = 0 turns
+    /// it off; = 1 keeps the old opt-in (touch or paired). Skipped when player 1
+    /// left XInput for a HID pad this session (hid/dualsense/generic, pad-auto).
     @MainActor func reserveSessionSlot(touchControls: Bool) {
-        guard Self.enabled, Self.optIn("MADEIRA_PAD_EARLY_SLOT") else { return }
-        let touch = touchControls && Self.touchEnabled
-        let paired = !GCController.controllers().isEmpty
+        guard Self.enabled else { return }
+        let setting = MadeiraConfig.gameValue("env.MADEIRA_PAD_EARLY_SLOT")
+            ?? MadeiraConfig.get("env.MADEIRA_PAD_EARLY_SLOT")
+            ?? ProcessInfo.processInfo.environment["MADEIRA_PAD_EARLY_SLOT"]
+        if setting == "0" { return }
+        let optedIn = setting == "1"
+        let touch = optedIn && touchControls && Self.touchEnabled
+        let paired = GCController.controllers().contains { $0.extendedGamepad != nil }
         guard touch || paired else { return }
-        queue.async { [self] in touchState.reserved = true; sample() }
-        LogStore.shared.log("[xinput] ml1990 slot=0 reserved for the session touch=\(touch ? 1 : 0) paired=\(paired ? 1 : 0)")
+        let why = optedIn ? "switch" : "paired-default"
+        queue.async { [self] in
+            // A HID session took player 1 off XInput: a reserved XInput slot would be a second pad.
+            if !optedIn, hidActive, !hidKeepsXInput {
+                LogStore.shared.log("[xinput] ml1990 slot=0 not reserved: player 1 is a HID pad this session")
+                return
+            }
+            // Keyboard-and-mouse mode keeps the pad off XInput; a reserved slot would show a pad at rest.
+            if !optedIn, keyboardMouse != nil {
+                LogStore.shared.log("[xinput] ml1990 slot=0 not reserved: controller is in keyboard-and-mouse mode")
+                return
+            }
+            touchState.reserved = true; sample()
+            LogStore.shared.log("[xinput] ml1990 slot=0 reserved for the session touch=\(touch ? 1 : 0) paired=\(paired ? 1 : 0) why=\(why) (env.MADEIRA_PAD_EARLY_SLOT = 0 turns this off)")
+        }
     }
 
     /// ml2100: how player 1 reaches Windows, `env.MADEIRA_PAD_MODE` from
