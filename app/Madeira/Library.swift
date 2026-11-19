@@ -326,6 +326,9 @@ struct LibraryEntry: Codable, Identifiable {
     var zones: [GestureZone]?
     var lastPlayed: Date?
     var graphicsAPI: String?
+    /// (dx-pill) The DirectX DLLs Wine loaded in this game's last run that loaded any ("DX9",
+    /// "DDraw + DX9"), from that run's log (DirectXPill.swift); nil before its first run.
+    var loadedDirectX: String?
     var folderBytes: Int64?
     var metadataChecked: Date?
     var metadataRevision: Int?
@@ -1174,6 +1177,8 @@ final class LibraryModel: ObservableObject {
     var launchStartedAt: Date { launchStarted }
     @Published var launchSlow = false
     @Published var launchLogs = false
+    /// (dx-pill) madeira-log.txt's size when this run began: the DirectX scan reads from here.
+    private var dxLogStart: UInt64 = 0
     private var launchDismissLogged = false
     var menuButtonRect = CGRect.zero
     var performanceRect = CGRect.zero
@@ -1325,6 +1330,8 @@ final class LibraryModel: ObservableObject {
                 LogStore.shared.log("[library] \(entry.title): an older copy was saved; its last-played time stays \(stored.ISO8601Format())")
                 entry.lastPlayed = stored
             }
+            // (dx-pill) Only the end of a run (noteDirectX) changes it: a copy taken before the run keeps the newer value.
+            entry.loadedDirectX = next[i].loadedDirectX
             // A details sheet may predate an asynchronous metadata refresh.
             if (next[i].metadataChecked ?? .distantPast) > (entry.metadataChecked ?? .distantPast) {
                 entry.folderBytes = next[i].folderBytes; entry.graphicsAPI = next[i].graphicsAPI
@@ -1911,6 +1918,7 @@ final class LibraryModel: ObservableObject {
         MainActor.assumeIsolated { InteractionFrameRate.shared.end() }   // a game owns the panel's rate (ProMotionIntent)
         if LibraryGridArm.enabled { NotificationCenter.default.post(name: LibraryGridArm.releaseMemory, object: nil) }
         activeEntry = entry; current = entry.id; menu = false; performance = entry.performance; liveLogs = entry.liveLogs
+        if DirectXPill.enabled { dxLogStart = DirectXPill.logSize() }   // (dx-pill) this run's lines start here
         MainActor.assumeIsolated { GameOrientation.gameStarted(perGame: entry.landscape) }   // (landscape-on-start)
         LogStore.shared.setDisplayActive(entry.liveLogs)
         fpsMode = entry.fpsMode; sessionMessage = "Starting…"
@@ -2217,6 +2225,22 @@ final class LibraryModel: ObservableObject {
             save(entry)
         }
     }
+    /// (dx-pill) Reads this run's part of madeira-log.txt off the main thread and keeps what loaded on the
+    /// game's entry. A run in which no DirectX DLL loaded keeps the old value; a session that is not a
+    /// library entry (a Madeira Dock start) keeps nothing.
+    private func noteDirectX(_ id: UUID, from offset: UInt64) {
+        let url = LogStore.shared.logURL
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let found = DirectXPill.scan(url, from: offset) else { return }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                var next = self.entries
+                guard let i = next.firstIndex(where: { $0.id == id }), next[i].loadedDirectX != found else { return }
+                next[i].loadedDirectX = found
+                if self.persist(next) { LogStore.shared.log("[dx-pill] \(next[i].title): \(found) loaded this run") }
+            }
+        }
+    }
     private func finish() {
         if let note = RespawnGuard.finish(activeEntry) { error = note }   // respawn-guard
         else if sawProcess, let next = steamRunRequest() { restartNotice = next }
@@ -2227,6 +2251,7 @@ final class LibraryModel: ObservableObject {
         timer?.invalidate(); timer = nil
         if MadeiraConfig.flag("MADEIRA_PAD_OUTPUT_END") { madeira_pad_output_session_end() }   // ml2108: a crashed game leaves the pad rumbling
         saveCurrentProfile()
+        if DirectXPill.enabled, let id = current { noteDirectX(id, from: dxLogStart) }   // (dx-pill)
         controllerMode = nil
         controllerBinds = [:]
         padMouseVertical = 1
@@ -2540,6 +2565,7 @@ struct LibraryBadges: View {
     static func formatTexts(_ entry: LibraryEntry, note: String?) -> [String] {
         var texts: [String] = []
         if entry.isBatch { texts.append("Batch") }   // ml1163
+        if DirectXPill.enabled, let dx = entry.loadedDirectX { texts.append(dx) }   // (dx-pill) what the last run loaded
         if let note { texts.append(note) }
         // (works-now) A Get Help report from this player that "Does it work now?" has not closed.
         if GetHelp.enabled, let report = GetHelp.reported[entry.windowsPath], !report.asked { texts.append(L("Works now?")) }
@@ -2552,6 +2578,15 @@ struct LibraryBadges: View {
         Text(text).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
             .padding(.horizontal, 5).padding(.vertical, 4)
             .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+extension DirectXPill {
+    /// (dx-pill) The DirectX pill on game cards: the Direct3D/DirectDraw DLLs Wine loaded in the game's last run, read from that run's log when it ends. On by default; 0 hides the pill and skips the scan. Read at app start.
+    static let enabled = MadeiraConfig.flag("MADEIRA_DX_PILL")
+    /// madeira-log.txt's size now (0 when it cannot be read).
+    static func logSize() -> UInt64 {
+        ((try? FileManager.default.attributesOfItem(atPath: LogStore.shared.logURL.path))?[.size] as? NSNumber)?.uint64Value ?? 0
     }
 }
 
