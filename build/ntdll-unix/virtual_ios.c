@@ -103,7 +103,7 @@ extern kern_return_t vm_protect(mach_port_t target_task, vm_address_t address,
 #undef host_page_size
 #endif
 
-#if defined(HAVE_LINUX_USERFAULTFD_H) && defined(HAVE_LINUX_FS_H)
+#if defined(HAVE_LINUX_USERFAULTFD_H) && defined(HAVE_LINUX_FS_H) && !defined(__ANDROID__)
 # include <linux/userfaultfd.h>
 # include <linux/fs.h>
 #if defined(UFFD_FEATURE_WP_ASYNC) && defined(PM_SCAN_WP_MATCHING)
@@ -8435,6 +8435,7 @@ static const BYTE VIRTUAL_Win32Flags[16] =
 
 static struct wine_rb_tree views_tree;
 static pthread_mutex_t virtual_mutex;
+pthread_key_t thread_data_key = 0;
 
 static const UINT page_shift = 12;
 static const UINT_PTR page_mask = 0xfff;
@@ -13070,7 +13071,7 @@ void *get_builtin_so_handle( void *module )
 static NTSTATUS get_unixlib_funcs( void *so_handle, BOOL wow, const void **funcs, NTSTATUS (**entry)(void) )
 {
     *funcs = dlsym( so_handle, wow ? "__wine_unix_call_wow64_funcs" : "__wine_unix_call_funcs" );
-    *entry = dlsym( so_handle, "__wine_unix_lib_init" );
+    if (!*funcs) *entry = dlsym( so_handle, "__wine_unix_lib_init" );
     return *funcs || *entry ? STATUS_SUCCESS : STATUS_ENTRYPOINT_NOT_FOUND;
 }
 
@@ -13132,11 +13133,11 @@ extern const void *audio_null_ios_unix_call_funcs[];
 /* iOS-Madeira 2026-07-05 (Steam S0): network + crypto unix tables,
  * compiled from wine/dlls/<dll>/ sources into libntdll_unix.a with
  * -D__wine_unix_call_funcs=<dll>_unix_call_funcs (build/ntdll-unix/
- * build.sh compile_unixlib). The GnuTLS-backed ones (bcrypt, secur32,
+ * build.sh compile_unixlib). The GnuTLS-backed ones (secur32,
  * crypt32) resolve libgnutls statically via build/crypto-unix/
  * gnutls_symtab_ios.c instead of dlopen. */
 extern const void *ws2_32_unix_call_funcs[];
-extern const void *bcrypt_unix_call_funcs[];
+/* Wine 11.22: bcrypt is Windows-side code on libs/symcrypt now; it has no unix table */
 extern const void *secur32_unix_call_funcs[];
 extern const void *crypt32_unix_call_funcs[];
 
@@ -13205,7 +13206,6 @@ extern NTSTATUS win32u_unix_lib_init(void);
  * a 32-bit caller. */
 extern const void *dxmt_winemetal_unix_call_wow64_funcs[];
 extern const void *ws2_32_unix_call_wow64_funcs[];
-extern const void *bcrypt_unix_call_wow64_funcs[];
 extern const void *secur32_unix_call_wow64_funcs[];
 extern const void *crypt32_unix_call_wow64_funcs[];
 extern const void *dwrite_unix_call_wow64_funcs[];
@@ -13468,10 +13468,6 @@ static NTSTATUS load_builtin_unixlib( void *module, BOOL wow, const void **funcs
             libname = "ws2_32";
             funcs64 = (const void *)ws2_32_unix_call_funcs;
             funcs_wow64 = (const void *)ws2_32_unix_call_wow64_funcs;
-        } else if (match && strstr(match, "bcrypt")) {
-            libname = "bcrypt";
-            funcs64 = (const void *)bcrypt_unix_call_funcs;
-            funcs_wow64 = (const void *)bcrypt_unix_call_wow64_funcs;
         } else if (match && strstr(match, "secur32")) {
             libname = "secur32";
             funcs64 = (const void *)secur32_unix_call_funcs;
@@ -15988,7 +15984,7 @@ static void ios_jit_purge_window( ULONG_PTR base, ULONG_PTR size )
  */
 static int ios_wow_window_teardown( ULONG_PTR base, void *dead_peb, unsigned guard_owned )
 {
-    struct ntdll_thread_data *thread_data, *next_thread_data;
+    struct thread_data *thread_data, *next_thread_data;
     struct file_view *batch[256];
     unsigned stale_tebs = 0;
     unsigned deleted = 0, straddlers = 0;
@@ -15997,18 +15993,19 @@ static int ios_wow_window_teardown( ULONG_PTR base, void *dead_peb, unsigned gua
 
     server_enter_uninterrupted_section( &virtual_mutex, &sigset );
 
-    /* teb_list is threaded THROUGH THE TEBs themselves (the entry is a field of
-     * the ntdll_thread_data inside each TEB), and this process's TEBs are inside
-     * the window.  Unlink them before the memory goes: nothing removes them
-     * otherwise — virtual_free_teb() is the only remover and a pseudo-process's
+    /* Wine 11.22: teb_list is threaded through the per-thread data blocks (struct
+     * thread_data, kernel stack + signal stack + this entry), each pointing at its
+     * TEB; before 11.22 the entry was inside the TEB itself.  This process's TEBs
+     * are inside the window.  Unlink them before the memory goes: nothing removes them
+     * otherwise — virtual_free_thread_data() is the only remover and a pseudo-process's
      * boot TEB is never freed — so the very next walker of teb_list
      * (virtual_clear_tls_index, for one) would step into PROT_NONE.
      * The criterion is the TEB's ADDRESS, not its PEB: what makes an entry
      * unusable is that its storage is about to be replaced. */
     LIST_FOR_EACH_ENTRY_SAFE( thread_data, next_thread_data, &teb_list,
-                              struct ntdll_thread_data, entry )
+                              struct thread_data, entry )
     {
-        TEB *t = CONTAINING_RECORD( thread_data, TEB, GdiTebBatch );
+        TEB *t = thread_data->teb;
 
         if ((ULONG_PTR)t < base || (ULONG_PTR)t >= base + IOS_WOW_WINDOW_SIZE) continue;
         list_remove( &thread_data->entry );
@@ -27375,6 +27372,29 @@ static void *get_host_addr_space_limit(void)
 #ifdef __aarch64__
 
 /***********************************************************************
+ *           is_emulated_code
+ *
+ * Wine 11.22 moved this here from unix_private.h, where it was is_ec_code() with the
+ * opposite sense.  Madeira: pseudo-processes share one address space and the process
+ * globals (`peb`, arm64ec_view, main_image_info) describe whichever process set them
+ * last, so the answer comes from THIS thread's PEB (from the unix thread data, good
+ * even when x18 is clobbered in a signal context) and this thread's own image kind.
+ */
+BOOL is_emulated_code( ULONG_PTR ptr )
+{
+    extern int ios_is_arm64ec_cur(void);
+    struct thread_data *data = get_thread_data();
+    PEB *cur_peb = (data && data->teb) ? (PEB *)data->teb->Peb : peb;
+    const UINT64 *map = cur_peb ? (const UINT64 *)cur_peb->EcCodeBitMap : NULL;
+    ULONG_PTR page = ptr / page_size;
+
+    if (!ios_is_arm64ec_cur() || ptr >= (ULONG_PTR)user_space_limit) return FALSE;
+    if (!map) return TRUE;   /* no bitmap: nothing is known to be ARM64EC code (as is_ec_code did) */
+    return !((map[page / 64] >> (page & 63)) & 1);
+}
+
+
+/***********************************************************************
  *           alloc_arm64ec_map
  */
 /* ml1310: server_ios.c; ends this pseudo-process, never the app */
@@ -28483,52 +28503,60 @@ done:
 
 
 /***********************************************************************
+ *             free_pe_mapping_info
+ */
+static void free_pe_mapping_info( struct pe_mapping_info *info )
+{
+    if (info->shared_file) NtClose( info->shared_file );
+    free( info );
+}
+
+
+/***********************************************************************
  *             get_mapping_info
  */
 static unsigned int get_mapping_info( HANDLE handle, ACCESS_MASK access, unsigned int *sec_flags,
-                                      mem_size_t *full_size, HANDLE *shared_file,
-                                      struct pe_image_info **info, UNICODE_STRING *nt_name,
-                                      ANSI_STRING *exp_name )
+                                      mem_size_t *full_size, struct pe_mapping_info **info_ret )
 {
-    struct pe_image_info *image_info;
-    SIZE_T namelen, total, size = 1024;
+    struct pe_mapping_info *info;
+    SIZE_T total, size = 2048;
     unsigned int status;
 
+    *info_ret = NULL;
     for (;;)
     {
-        if (!(image_info = malloc( size ))) return STATUS_NO_MEMORY;
+        if (!(info = malloc( offsetof(struct pe_mapping_info, image) + size ))) return STATUS_NO_MEMORY;
 
         SERVER_START_REQ( get_mapping_info )
         {
             req->handle = wine_server_obj_handle( handle );
             req->access = access;
-            wine_server_set_reply( req, image_info, size );
+            wine_server_set_reply( req, &info->image, size );
             status = wine_server_call( req );
             *sec_flags   = reply->flags;
             *full_size   = reply->size;
-            namelen      = reply->name_len;
             total        = reply->total;
-            *shared_file = wine_server_ptr_handle( reply->shared_file );
+            info->shared_file = wine_server_ptr_handle( reply->shared_file );
+            info->version_len = reply->ver_len;
+            info->nt_name.Length = info->nt_name.MaximumLength = reply->name_len;
         }
         SERVER_END_REQ;
         if (!status && total <= size) break;
-        free( image_info );
+        free_pe_mapping_info( info );
         if (status) return status;
-        if (*shared_file) NtClose( *shared_file );
         size = total;
     }
 
     if (total)
     {
-        assert( total >= sizeof(*image_info) );
-        total -= sizeof(*image_info);
-        nt_name->Buffer = (WCHAR *)(image_info + 1);
-        nt_name->Length = nt_name->MaximumLength = namelen;
-        exp_name->Buffer = (char *)nt_name->Buffer + namelen;
-        exp_name->Length = exp_name->MaximumLength = total - namelen;
-        *info = image_info;
+        info->version_res     = info->data;
+        info->nt_name.Buffer  = (WCHAR *)(info->data + info->version_len);
+        info->exp_name.Buffer = info->data + info->version_len + info->nt_name.Length;
+        info->exp_name.Length = total - sizeof(info->image) - info->version_len - info->nt_name.Length;
+        info->exp_name.MaximumLength = info->exp_name.Length;
+        *info_ret = info;
     }
-    else free( image_info );
+    else free_pe_mapping_info( info );
 
     return STATUS_SUCCESS;
 }
@@ -28740,14 +28768,18 @@ static NTSTATUS map_image_view( struct file_view **view_ret, struct pe_image_inf
  *
  * Map a PE image section into memory.
  */
-static NTSTATUS virtual_map_image( HANDLE mapping, void **addr_ptr, SIZE_T *size_ptr, HANDLE shared_file,
+static NTSTATUS virtual_map_image( HANDLE mapping, void **addr_ptr, SIZE_T *size_ptr,
                                    ULONG_PTR limit_low, ULONG_PTR limit_high, ULONG alloc_type,
-                                   USHORT machine, struct pe_image_info *image_info,
-                                   UNICODE_STRING *nt_name, BOOL is_builtin, off_t offset)
+                                   struct pe_mapping_info *pe_mapping, USHORT machine,
+                                   BOOL is_builtin, off_t offset)
 {
     int unix_fd = -1, needs_close;
     int shared_fd = -1, shared_needs_close = 0;
-    SIZE_T size = image_info->map_size;
+    SIZE_T size = pe_mapping->image.map_size;
+    /* Wine 11.22 passes one struct pe_mapping_info; these keep the names the body used */
+    HANDLE shared_file = pe_mapping->shared_file;
+    struct pe_image_info *image_info = &pe_mapping->image;
+    UNICODE_STRING *nt_name = &pe_mapping->nt_name;
     struct file_view *view;
     unsigned int status;
     sigset_t sigset;
@@ -28802,14 +28834,14 @@ static NTSTATUS virtual_map_image( HANDLE mapping, void **addr_ptr, SIZE_T *size
             size -= offset;
         }
 
-        image_info->base = wine_server_client_ptr( view->base );
+        pe_mapping->image.base = wine_server_client_ptr( view->base );
         SERVER_START_REQ( map_image_view )
         {
             req->mapping = wine_server_obj_handle( mapping );
-            req->base    = image_info->base;
+            req->base    = pe_mapping->image.base;
             req->size    = size;
-            req->entry   = image_info->entry_point;
-            req->machine = image_info->machine;
+            req->entry   = pe_mapping->image.entry_point;
+            req->machine = pe_mapping->image.machine;
             req->offset  = offset;
             status = wine_server_call( req );
         }
@@ -28893,14 +28925,11 @@ static unsigned int virtual_map_section( HANDLE handle, PVOID *addr_ptr, ULONG_P
     mem_size_t full_size;
     ACCESS_MASK access;
     SIZE_T size;
-    struct pe_image_info *image_info = NULL;
-    UNICODE_STRING nt_name;
-    ANSI_STRING exp_name;
+    struct pe_mapping_info *pe_mapping;
     void *base;
     int unix_handle = -1, needs_close;
     unsigned int vprot, sec_flags;
     struct file_view *view;
-    HANDLE shared_file;
     LARGE_INTEGER offset;
     sigset_t sigset;
 
@@ -28932,8 +28961,7 @@ static unsigned int virtual_map_section( HANDLE handle, PVOID *addr_ptr, ULONG_P
         return STATUS_INVALID_PAGE_PROTECTION;
     }
 
-    res = get_mapping_info( handle, access, &sec_flags, &full_size, &shared_file,
-                            &image_info, &nt_name, &exp_name );
+    res = get_mapping_info( handle, access, &sec_flags, &full_size, &pe_mapping );
     if (res)
     {
         dprintf(2, "[map-sec] get_mapping_info handle=%p access=0x%x -> 0x%x\n",
@@ -28943,19 +28971,21 @@ static unsigned int virtual_map_section( HANDLE handle, PVOID *addr_ptr, ULONG_P
 
     offset.QuadPart = offset_ptr ? offset_ptr->QuadPart : 0;
 
-    if (image_info)
+    if (pe_mapping)
     {
         SECTION_IMAGE_INFORMATION info;
         ULONG64 prev = 0;
+        struct thread_data *data = get_thread_data();
+        TEB64 *teb64 = get_teb64( data->teb );
 
-        if (NtCurrentTeb64())
+        if (teb64)
         {
-            prev = NtCurrentTeb64()->Tib.ArbitraryUserPointer;
-            NtCurrentTeb64()->Tib.ArbitraryUserPointer = PtrToUlong(NtCurrentTeb()->Tib.ArbitraryUserPointer);
+            prev = teb64->Tib.ArbitraryUserPointer;
+            teb64->Tib.ArbitraryUserPointer = PtrToUlong(data->teb->Tib.ArbitraryUserPointer);
         }
         /* check if we can replace that mapping with the builtin */
-        res = load_builtin( image_info, &nt_name, &exp_name, machine, &info,
-                            addr_ptr, size_ptr, limit_low, limit_high, offset.QuadPart );
+        res = load_builtin( pe_mapping, machine, &info, addr_ptr, size_ptr,
+                            limit_low, limit_high, offset.QuadPart );
         if (res == STATUS_IMAGE_ALREADY_LOADED)
         {
 #ifdef WINE_IOS
@@ -28967,16 +28997,15 @@ static unsigned int virtual_map_section( HANDLE handle, PVOID *addr_ptr, ULONG_P
             ios_exe_win_resource_request = !(access & SECTION_MAP_EXECUTE) &&
                                            !NtCurrentTeb()->Tib.ArbitraryUserPointer;
 #endif
-            res = virtual_map_image( handle, addr_ptr, size_ptr, shared_file, limit_low, limit_high,
-                                     alloc_type, machine, image_info, &nt_name, FALSE, offset.QuadPart );
+            res = virtual_map_image( handle, addr_ptr, size_ptr, limit_low, limit_high,
+                                     alloc_type, pe_mapping, machine, FALSE, offset.QuadPart );
 #ifdef WINE_IOS
             ios_map_resource_view = 0;
             ios_exe_win_resource_request = 0;
 #endif
         }
-        if (shared_file) NtClose( shared_file );
-        free( image_info );
-        if (NtCurrentTeb64()) NtCurrentTeb64()->Tib.ArbitraryUserPointer = prev;
+        free_pe_mapping_info( pe_mapping );
+        if (teb64) teb64->Tib.ArbitraryUserPointer = prev;
         return res;
     }
 
@@ -29191,6 +29220,7 @@ void virtual_init(void)
     int i;
     pthread_mutexattr_t attr;
 
+    pthread_key_create( &thread_data_key, NULL );   /* Wine 11.22: per-thread unix data */
     pthread_mutexattr_init( &attr );
     pthread_mutexattr_settype( &attr, PTHREAD_MUTEX_RECURSIVE );
     pthread_mutex_init( &virtual_mutex, &attr );
@@ -29421,14 +29451,14 @@ unsigned long long ios_avail_phys( unsigned long long host_free )
 }
 
 
+/* get_system_affinity_mask() is an inline in unix_private.h since Wine 11.22 */
+
 /***********************************************************************
- *           get_system_affinity_mask
+ *           get_host_page_size
  */
-ULONG_PTR get_system_affinity_mask(void)
+UINT_PTR get_host_page_size(void)
 {
-    ULONG num_cpus = peb->NumberOfProcessors;
-    if (num_cpus >= sizeof(ULONG_PTR) * 8) return ~(ULONG_PTR)0;
-    return ((ULONG_PTR)1 << num_cpus) - 1;
+    return host_page_size;
 }
 
 /* [user-va]: env.MADEIRA_USER_VA_GB = n, off by default: tell a 64-bit process that its user address space ends at n GiB.
@@ -29687,7 +29717,7 @@ void virtual_get_system_info( SYSTEM_BASIC_INFORMATION *info, BOOL wow64 )
     info->AllocationGranularity   = granularity_mask + 1;
     info->LowestUserAddress       = (void *)0x10000;
     info->ActiveProcessorsAffinityMask = get_system_affinity_mask();
-    info->NumberOfProcessors      = peb->NumberOfProcessors;
+    info->NumberOfProcessors      = peb->NumberOfProcessors;   /* Madeira: the PEB count (ml1122), not Wine 11.22's cpu_count */
     if (wow64) info->HighestUserAddress = (char *)get_wow_user_space_limit() - 1;
     else info->HighestUserAddress = (char *)user_space_limit - 1;
 
@@ -29772,47 +29802,48 @@ NTSTATUS virtual_map_builtin_module( HANDLE mapping, void **module, SIZE_T *size
 {
     mem_size_t full_size;
     unsigned int sec_flags;
-    HANDLE shared_file;
-    struct pe_image_info *image_info = NULL;
+    struct pe_mapping_info *pe_mapping;
     NTSTATUS status;
-    UNICODE_STRING nt_name;
-    ANSI_STRING exp_name;
 
-    if ((status = get_mapping_info( mapping, SECTION_MAP_READ, &sec_flags, &full_size, &shared_file,
-                                    &image_info, &nt_name, &exp_name )))
+    if ((status = get_mapping_info( mapping, SECTION_MAP_READ, &sec_flags, &full_size, &pe_mapping )))
         return status;
 
-    if (!image_info) return STATUS_INVALID_PARAMETER;
+    if (!pe_mapping) return STATUS_INVALID_PARAMETER;
 
     *module = NULL;
     *size = 0;
 
-    if (!image_info->wine_builtin) /* ignore non-builtins */
+    if (!pe_mapping->image.wine_builtin) /* ignore non-builtins */
     {
-        if (!image_info->wine_fakedll)
-            WARN_(module)( "%s found in WINEDLLPATH but not a builtin, ignoring\n", debugstr_us(&nt_name) );
+        if (!pe_mapping->image.wine_fakedll)
+            WARN_(module)( "%s found in WINEDLLPATH but not a builtin, ignoring\n",
+                           debugstr_us(&pe_mapping->nt_name) );
         status = STATUS_DLL_NOT_FOUND;
     }
-    else if (prefer_native && (image_info->dll_charact & IMAGE_DLLCHARACTERISTICS_PREFER_NATIVE))
+    else if (prefer_native && (pe_mapping->image.dll_charact & IMAGE_DLLCHARACTERISTICS_PREFER_NATIVE))
     {
-        TRACE_(module)( "%s has prefer-native flag, ignoring builtin\n", debugstr_us(&nt_name) );
+        TRACE_(module)( "%s has prefer-native flag, ignoring builtin\n",
+                        debugstr_us(&pe_mapping->nt_name) );
         status = STATUS_IMAGE_ALREADY_LOADED;
     }
     else
     {
-        status = virtual_map_image( mapping, module, size, shared_file, limit_low, limit_high, 0,
-                                    machine, image_info, &nt_name, TRUE, offset );
-        virtual_fill_image_information( image_info, info );
+        status = virtual_map_image( mapping, module, size, limit_low, limit_high, 0,
+                                    pe_mapping, machine, TRUE, offset );
+        virtual_fill_image_information( &pe_mapping->image, info );
     }
 
-    if (shared_file) NtClose( shared_file );
-    free( image_info );
+    free_pe_mapping_info( pe_mapping );
     return status;
 }
 
 
 /***********************************************************************
  *           virtual_map_module
+ *
+ * Madeira: kept from Wine 11.4.  11.22 replaced it with virtual_map_main_module(), which
+ * writes the process globals main_module / main_image_info; pseudo-processes boot through
+ * this library at the same time, so the caller's own variables are still used.
  */
 NTSTATUS virtual_map_module( HANDLE mapping, void **module, SIZE_T *size, SECTION_IMAGE_INFORMATION *info,
                              ULONG_PTR limit_low, ULONG_PTR limit_high, USHORT machine )
@@ -29820,33 +29851,41 @@ NTSTATUS virtual_map_module( HANDLE mapping, void **module, SIZE_T *size, SECTIO
     unsigned int status;
     mem_size_t full_size;
     unsigned int sec_flags;
-    HANDLE shared_file;
-    struct pe_image_info *image_info = NULL;
-    UNICODE_STRING nt_name;
-    ANSI_STRING exp_name;
+    struct pe_mapping_info *pe_mapping;
 
-    if ((status = get_mapping_info( mapping, SECTION_MAP_READ, &sec_flags, &full_size, &shared_file,
-                                    &image_info, &nt_name, &exp_name )))
+    if ((status = get_mapping_info( mapping, SECTION_MAP_READ, &sec_flags, &full_size, &pe_mapping )))
         return status;
 
-    if (!image_info) return STATUS_INVALID_PARAMETER;
+    if (!pe_mapping) return STATUS_INVALID_PARAMETER;
 
     *module = NULL;
     *size = 0;
 
     /* check if we can replace that mapping with the builtin */
-    status = load_builtin( image_info, &nt_name, &exp_name, machine, info,
-                           module, size, limit_low, limit_high, 0 );
+    status = load_builtin( pe_mapping, machine, info, module, size, limit_low, limit_high, 0 );
     if (status == STATUS_IMAGE_ALREADY_LOADED)
     {
-        ios_exe_win_wait_for_handoff( image_info );
-        status = virtual_map_image( mapping, module, size, shared_file, limit_low, limit_high, 0,
-                                    machine, image_info, &nt_name, FALSE, 0 );
-        virtual_fill_image_information( image_info, info );
+        ios_exe_win_wait_for_handoff( &pe_mapping->image );
+        status = virtual_map_image( mapping, module, size, limit_low, limit_high, 0,
+                                    pe_mapping, machine, FALSE, 0 );
+        virtual_fill_image_information( &pe_mapping->image, info );
     }
-    if (shared_file) NtClose( shared_file );
-    free( image_info );
+    free_pe_mapping_info( pe_mapping );
     return status;
+}
+
+
+/***********************************************************************
+ *           virtual_map_main_module
+ *
+ * The Wine 11.22 entry point, for code that has not been moved off the globals.
+ */
+NTSTATUS virtual_map_main_module( HANDLE mapping, USHORT machine )
+{
+    SIZE_T size = 0;
+
+    main_module = NULL;
+    return virtual_map_module( mapping, &main_module, &size, &main_image_info, 0, 0, machine );
 }
 
 
@@ -29979,10 +30018,47 @@ NTSTATUS virtual_relocate_module( void *module )
 
 
 /* set some initial values in a new TEB */
-static TEB *init_teb( void *ptr, BOOL is_wow )
+/* Madeira: the process id for a new TEB.  Wine 11.22 takes it from the process-global `pid`,
+ * but pseudo-processes share this library, so it is the creating thread's own process id;
+ * the global serves only the very first thread, which has no TEB to ask. */
+static DWORD ios_teb_owner_pid(void)
 {
-    struct ntdll_thread_data *thread_data;
+    struct thread_data *cur = get_thread_data();
+
+    if (cur && cur->teb && cur->teb->ClientId.UniqueProcess)
+        return HandleToULong( cur->teb->ClientId.UniqueProcess );
+    return pid;
+}
+
+/* Madeira (ml1122): Wine 11.4's set_thread_id(), which 11.22 removed because its TEBs are
+ * created with their ids already known.  Madeira's FIRST TEB of every pseudo-process is
+ * created before the server has answered and before the image's machine is known, so the
+ * ids are still written afterwards: by server_ios.c after init_first_thread, and by
+ * env_ios.c init_peb() when the 32-bit half is switched on. */
+void ios_set_thread_id( TEB *teb, DWORD pid, DWORD tid )
+{
+    WOW_TEB *wow_teb = get_wow_teb( teb );
+
+    teb->ClientId.UniqueProcess = ULongToHandle( pid );
+    teb->ClientId.UniqueThread  = ULongToHandle( tid );
+    teb->RealClientId = teb->ClientId;
+    if (wow_teb)
+    {
+        wow_teb->ClientId.UniqueProcess = pid;
+        wow_teb->ClientId.UniqueThread  = tid;
+        wow_teb->RealClientId = wow_teb->ClientId;
+        if (!wow_teb->Tib.FiberData) wow_teb->Tib.FiberData = 0x1e00;   /* as 11.22's init_teb */
+    }
+}
+
+/* TEB64 + TEB32 + the old debug info area: what a reused TEB block is cleared to.  Wine 11.22
+ * dropped teb_size (its TEB blocks have another layout); the iOS blocks keep the 11.4 one. */
+static const SIZE_T ios_teb_size = 0x3800;
+
+static TEB *init_teb( struct thread_data *data, void *ptr, BOOL is_wow )
+{
     TEB *teb;
+    DWORD owner_pid = ios_teb_owner_pid();
     TEB64 *teb64 = ptr;
     TEB32 *teb32 = (TEB32 *)((char *)ptr + teb_offset);
 #ifdef WINE_IOS
@@ -30011,7 +30087,16 @@ static TEB *init_teb( void *ptr, BOOL is_wow )
     teb32->StaticUnicodeString.MaximumLength = sizeof( teb32->StaticUnicodeBuffer );
     teb32->GdiBatchCount = ios_wow_guest_addr( teb64 );
     teb32->WowTebOffset  = -teb_offset;
-    if (is_wow) teb64->WowTebOffset = teb_offset;
+    if (is_wow)
+    {
+        /* Wine 11.22 fills these here (it used to be done by the thread creation code) */
+        teb32->Tib.FiberData = 0x1e00;
+        teb32->ClientId.UniqueProcess = owner_pid;
+        teb32->ClientId.UniqueThread  = data->tid;
+        teb32->RealClientId  = teb32->ClientId;
+        teb->Tib.ExceptionList = (void *)teb32;
+        teb64->WowTebOffset = teb_offset;
+    }
 #else
     teb = (TEB *)teb32;
     teb32->Tib.ExceptionList = ~0u;
@@ -30046,28 +30131,65 @@ static TEB *init_teb( void *ptr, BOOL is_wow )
 #endif
     teb->Tib.Self = &teb->Tib;
     teb->Tib.StackBase = (void *)~0ul;
+    teb->Tib.FiberData = (void *)0x1e00;
+    teb->ClientId = make_client_id( owner_pid, data->tid );
     teb->ActivationContextStackPointer = &teb->ActivationContextStack;
     InitializeListHead( &teb->ActivationContextStack.FrameListCache );
     teb->StaticUnicodeString.Buffer = teb->StaticUnicodeBuffer;
     teb->StaticUnicodeString.MaximumLength = sizeof(teb->StaticUnicodeBuffer);
-    thread_data = (struct ntdll_thread_data *)&teb->GdiTebBatch;
-    thread_data->request_fd = -1;
-    thread_data->reply_fd   = -1;
-    thread_data->wait_fd[0] = -1;
-    thread_data->wait_fd[1] = -1;
-    thread_data->alert_fd   = -1;
-    list_add_head( &teb_list, &thread_data->entry );
+    teb->RealClientId = teb->ClientId;
+    data->teb = teb;
+    /* Madeira (ml1122): back pointer TEB -> thread data, in a spare cpu_data slot. Wine
+     * 11.22 has no such link; the Mach exception thread needs another thread's jmp_buf
+     * (signal_arm64_ios.c, IOS_TEB_THREAD_DATA_SLOT) without walking teb_list. */
+    ((struct teb_data *)&teb->GdiTebBatch)->cpu_data[15] = data;
+    list_add_head( &teb_list, &data->entry );
     return teb;
+}
+
+/* Wine 11.22: the per-thread unix data (server fds, signal stack, kernel stack) has its own
+ * block now instead of living inside the TEB. */
+static struct thread_data *init_thread_data( void *ptr )
+{
+    struct thread_data *data = ptr;
+    data->request_fd = -1;
+    data->reply_fd   = -1;
+    data->wait_fd[0] = -1;
+    data->wait_fd[1] = -1;
+    data->alert_fd   = -1;
+    return data;
+}
+
+static struct thread_data *ios_map_thread_data(void)
+{
+    struct file_view *view;
+    SIZE_T size = signal_stack_mask + 1 + kernel_stack_size;
+
+    /* virtual_mutex held.  Above 4 GB, as the kernel stack was before 11.22
+     * (virtual_alloc_thread_stack( &stack, limit_4g, ... ) in init_thread_stack). */
+    if (map_view( &view, NULL, size, 0, VPROT_READ | VPROT_WRITE | VPROT_COMMITTED, limit_4g, 0, 0 ))
+        return NULL;
+    VIRTUAL_DEBUG_DUMP_VIEW( view );
+    return init_thread_data( view->base );
 }
 
 
 /***********************************************************************
- *           virtual_alloc_first_teb
+ *           virtual_alloc_first_thread_data
+ *
+ * Madeira / Wine 11.22: upstream now starts the first thread with thread data only and
+ * allocates the first TEB and the PEB after the main image is loaded
+ * (virtual_alloc_first_teb, called from init_startup_info).  The iOS boot needs the
+ * PEB from the start: the 32-bit guest window is bound to it, the TEB is published
+ * to the x18 trampolines before any PE code loads, and every per-process table is
+ * keyed on it.  So the first TEB and PEB are still created here, in the 11.4 order,
+ * and virtual_alloc_first_teb() has nothing left to do.
  */
-TEB *virtual_alloc_first_teb(void)
+struct thread_data *virtual_alloc_first_thread_data(void)
 {
     void *ptr;
-    TEB *teb;
+    struct thread_data *data;
+    sigset_t sigset;
     unsigned int status;
     SIZE_T data_size = page_size;
     SIZE_T block_size = signal_stack_mask + 1;
@@ -30164,17 +30286,51 @@ TEB *virtual_alloc_first_teb(void)
 #ifdef WINE_IOS
     ios_session_peb = peb;   /* see ios_wow_window_teardown */
 #endif
-    teb = init_teb( ptr, FALSE );
-    pthread_key_create( &teb_key, NULL );
-    pthread_setspecific( teb_key, teb );
-    return teb;
+    server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+    data = ios_map_thread_data();
+    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+    if (!data)
+    {
+        ERR( "wine: failed to map the first thread data\n" );
+        ios_unix_fatal_exit( 1, "first thread data" );
+    }
+    init_teb( data, ptr, FALSE );
+    pthread_setspecific( thread_data_key, data );
+    return data;
+}
+
+
+/***********************************************************************
+ *           virtual_alloc_first_teb
+ *
+ * See virtual_alloc_first_thread_data: on iOS the first TEB already exists.
+ * The large-address decision upstream makes here is still made by
+ * virtual_set_large_address_space(), called from init_peb as before.
+ */
+void virtual_alloc_first_teb(void)
+{
+}
+
+
+/***********************************************************************
+ *           virtual_alloc_thread_data
+ */
+struct thread_data *virtual_alloc_thread_data(void)
+{
+    sigset_t sigset;
+    struct thread_data *data;
+
+    server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+    data = ios_map_thread_data();
+    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+    return data;
 }
 
 
 /***********************************************************************
  *           virtual_alloc_teb
  */
-NTSTATUS virtual_alloc_teb( TEB **ret_teb )
+NTSTATUS virtual_alloc_teb( struct thread_data *data )
 {
     sigset_t sigset;
     TEB *teb;
@@ -30212,7 +30368,7 @@ NTSTATUS virtual_alloc_teb( TEB **ret_teb )
     {
         ptr = *p_next_free_teb;
         *p_next_free_teb = *(void **)ptr;
-        memset( ptr, 0, teb_size );
+        memset( ptr, 0, ios_teb_size );
     }
     else
     {
@@ -30315,7 +30471,7 @@ NTSTATUS virtual_alloc_teb( TEB **ret_teb )
         return STATUS_NO_MEMORY;
     }
 #endif
-    *ret_teb = teb = init_teb( ptr, is_wow );
+    teb = init_teb( data, ptr, is_wow );
 
     if ((status = signal_alloc_thread( teb )))
     {
@@ -30395,13 +30551,19 @@ static void ios_stack_release( void *base )
     }
 }
 
-void virtual_free_teb( TEB *teb )
+/* Wine 11.22: was virtual_free_teb( TEB * ).  Frees the thread's stacks and TEB and then the
+ * thread data block itself (which holds the kernel stack that used to be freed here).
+ * Upstream returns at once when process_exiting is set; that flag is one per Mach task
+ * here, so it is not consulted. */
+void virtual_free_thread_data( struct thread_data *data )
 {
-    struct ntdll_thread_data *thread_data = (struct ntdll_thread_data *)&teb->GdiTebBatch;
+    TEB *teb;
     void *ptr;
     SIZE_T size;
     sigset_t sigset;
-    WOW_TEB *wow_teb = get_wow_teb( teb );
+    WOW_TEB *wow_teb;
+
+    if (!(teb = data->teb)) goto done;   /* a system thread: no TEB, no stacks of its own */
 
     ios_vh_why = "TEB free (thread stacks)";   /* madeira-bcd: view history */
     if (teb->DeallocationStack) ios_stack_release( teb->DeallocationStack );   /* madeira-bcd: quarantined */
@@ -30412,12 +30574,7 @@ void virtual_free_teb( TEB *teb )
         NtFreeVirtualMemory( GetCurrentProcess(), (void **)&teb->ChpeV2CpuAreaInfo, &size, MEM_RELEASE );
     }
 #endif
-    if (thread_data->kernel_stack)
-    {
-        size = 0;
-        NtFreeVirtualMemory( GetCurrentProcess(), &thread_data->kernel_stack, &size, MEM_RELEASE );
-    }
-    if (wow_teb && (ptr = ULongToPtr( wow_teb->DeallocationStack )))
+    if ((wow_teb = get_wow_teb( teb )) && (ptr = ULongToPtr( wow_teb->DeallocationStack )))
     {
         size = 0;
 #ifdef WINE_IOS
@@ -30484,7 +30641,7 @@ void virtual_free_teb( TEB *teb )
 
     server_enter_uninterrupted_section( &virtual_mutex, &sigset );
     signal_free_thread( teb );
-    list_remove( &thread_data->entry );
+    list_remove( &data->entry );
     ptr = teb;
     if (!is_win64) ptr = (char *)ptr - teb_offset;
 #ifdef WINE_IOS
@@ -30533,6 +30690,13 @@ void virtual_free_teb( TEB *teb )
     next_free_teb = ptr;
 #endif
     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+
+ done:
+    ios_vh_why = "thread data free (kernel stack)";
+    size = 0;
+    ptr = data;
+    NtFreeVirtualMemory( GetCurrentProcess(), &ptr, &size, MEM_RELEASE );
+    ios_vh_why = NULL;
 }
 
 
@@ -30554,6 +30718,7 @@ void virtual_free_teb( TEB *teb )
  */
 struct ios_ea_retired_thread
 {
+    struct thread_data *data;
     TEB *teb;
     CLIENT_ID client;
     pthread_t pthread_id;
@@ -30564,12 +30729,12 @@ static struct ios_ea_retired_thread ios_ea_pending_thread;
 /* virtual_mutex held; do not read the possibly unmapped retired->teb. */
 static int ios_ea_retired_thread_matches( const struct ios_ea_retired_thread *retired )
 {
-    struct ntdll_thread_data *data;
+    struct thread_data *data;
 
-    LIST_FOR_EACH_ENTRY( data, &teb_list, struct ntdll_thread_data, entry )
+    LIST_FOR_EACH_ENTRY( data, &teb_list, struct thread_data, entry )
     {
-        TEB *teb = CONTAINING_RECORD( data, TEB, GdiTebBatch );
-        if (teb != retired->teb) continue;
+        TEB *teb = data->teb;
+        if (data != retired->data || teb != retired->teb) continue;
         return teb->ClientId.UniqueProcess == retired->client.UniqueProcess &&
                teb->ClientId.UniqueThread == retired->client.UniqueThread &&
                data->pthread_id && pthread_equal( data->pthread_id, retired->pthread_id );
@@ -30577,9 +30742,9 @@ static int ios_ea_retired_thread_matches( const struct ios_ea_retired_thread *re
     return 0;
 }
 
-void ios_ea_reap_exited_thread( TEB *current )
+void ios_ea_reap_exited_thread( struct thread_data *current )
 {
-    struct ntdll_thread_data *data, *owned = NULL;
+    struct thread_data *data, *owned = NULL;
     struct ios_ea_retired_thread retired;
     sigset_t sigset;
     int eligible, joined;
@@ -30588,10 +30753,10 @@ void ios_ea_reap_exited_thread( TEB *current )
     /* A laggard of a replaced window can reach here on its native stack.
      * Validate even the caller through list membership before dereferencing
      * its TEB, and never enqueue another thread at a recycled address. */
-    LIST_FOR_EACH_ENTRY( data, &teb_list, struct ntdll_thread_data, entry )
+    LIST_FOR_EACH_ENTRY( data, &teb_list, struct thread_data, entry )
     {
-        if (CONTAINING_RECORD( data, TEB, GdiTebBatch ) != current) continue;
-        if (data->pthread_id && pthread_equal( data->pthread_id, pthread_self() )) owned = data;
+        if (data != current) continue;
+        if (data->teb && data->pthread_id && pthread_equal( data->pthread_id, pthread_self() )) owned = data;
         break;
     }
     if (!owned)
@@ -30600,10 +30765,11 @@ void ios_ea_reap_exited_thread( TEB *current )
         return;
     }
     retired = ios_ea_pending_thread;
-    ios_ea_pending_thread.teb = current;
-    ios_ea_pending_thread.client = current->ClientId;
+    ios_ea_pending_thread.data = owned;
+    ios_ea_pending_thread.teb = owned->teb;
+    ios_ea_pending_thread.client = owned->teb->ClientId;
     ios_ea_pending_thread.pthread_id = owned->pthread_id;
-    eligible = retired.teb && retired.teb != current && retired.pthread_id &&
+    eligible = retired.teb && retired.data != current && retired.pthread_id &&
                !pthread_equal( retired.pthread_id, pthread_self() ) && ios_ea_retired_thread_matches( &retired );
     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
 
@@ -30612,7 +30778,7 @@ void ios_ea_reap_exited_thread( TEB *current )
 
     server_enter_uninterrupted_section( &virtual_mutex, &sigset );
     if (!joined && ios_ea_retired_thread_matches( &retired ))
-        virtual_free_teb( retired.teb );
+        virtual_free_thread_data( retired.data );
     else
     {
         static unsigned int logs;
@@ -30685,7 +30851,7 @@ NTSTATUS ldt_get_entry( WORD sel, CLIENT_ID client_id, LDT_ENTRY *entry )
     struct ldt_bits bits = { 0 };
     unsigned int idx = sel >> 3;
 
-    if (client_id.UniqueProcess == NtCurrentTeb()->ClientId.UniqueProcess)
+    if (HandleToULong(client_id.UniqueProcess) == pid)
     {
         if (ldt_copy)
         {
@@ -30773,7 +30939,7 @@ NTSTATUS WINAPI NtSetLdtEntries( ULONG sel1, ULONG entry1_low, ULONG entry1_high
  */
 NTSTATUS virtual_clear_tls_index( ULONG index )
 {
-    struct ntdll_thread_data *thread_data;
+    struct thread_data *thread_data;
     sigset_t sigset;
 #ifdef WINE_IOS
     /* teb_list holds the threads of every pseudo-process in this task, but a
@@ -30786,9 +30952,9 @@ NTSTATUS virtual_clear_tls_index( ULONG index )
     if (index < TLS_MINIMUM_AVAILABLE)
     {
         server_enter_uninterrupted_section( &virtual_mutex, &sigset );
-        LIST_FOR_EACH_ENTRY( thread_data, &teb_list, struct ntdll_thread_data, entry )
+        LIST_FOR_EACH_ENTRY( thread_data, &teb_list, struct thread_data, entry )
         {
-            TEB *teb = CONTAINING_RECORD( thread_data, TEB, GdiTebBatch );
+            TEB *teb = thread_data->teb;
 #ifdef _WIN64
             WOW_TEB *wow_teb = get_wow_teb( teb );
 #endif
@@ -30809,9 +30975,9 @@ NTSTATUS virtual_clear_tls_index( ULONG index )
         if (index >= 8 * sizeof(peb->TlsExpansionBitmapBits)) return STATUS_INVALID_PARAMETER;
 
         server_enter_uninterrupted_section( &virtual_mutex, &sigset );
-        LIST_FOR_EACH_ENTRY( thread_data, &teb_list, struct ntdll_thread_data, entry )
+        LIST_FOR_EACH_ENTRY( thread_data, &teb_list, struct thread_data, entry )
         {
-            TEB *teb = CONTAINING_RECORD( thread_data, TEB, GdiTebBatch );
+            TEB *teb = thread_data->teb;
 #ifdef _WIN64
             WOW_TEB *wow_teb = get_wow_teb( teb );
 #endif
@@ -31397,12 +31563,13 @@ struct thread_stack_info
 /***********************************************************************
  *           is_inside_thread_stack
  */
-static BOOL is_inside_thread_stack( void *ptr, struct thread_stack_info *stack )
+static BOOL is_inside_thread_stack( struct thread_data *data, void *ptr, struct thread_stack_info *stack )
 {
-    TEB *teb = NtCurrentTeb();
-    WOW_TEB *wow_teb = get_wow_teb( teb );
+    TEB *teb;
+    WOW_TEB *wow_teb;
     size_t min_guaranteed = max( page_size * (is_win64 ? 2 : 1), host_page_size );
 
+    if (!(teb = data->teb)) return FALSE;
     stack->start = teb->DeallocationStack;
     stack->limit = teb->Tib.StackLimit;
     stack->end   = teb->Tib.StackBase;
@@ -31410,7 +31577,7 @@ static BOOL is_inside_thread_stack( void *ptr, struct thread_stack_info *stack )
     stack->is_wow = FALSE;
     if ((char *)ptr > stack->start && (char *)ptr <= stack->end) return TRUE;
 
-    if (!wow_teb) return FALSE;
+    if (!(wow_teb = get_wow_teb( teb ))) return FALSE;
     stack->start = ULongToPtr( wow_teb->DeallocationStack );
     stack->limit = ULongToPtr( wow_teb->Tib.StackLimit );
     stack->end   = ULongToPtr( wow_teb->Tib.StackBase );
@@ -31423,7 +31590,7 @@ static BOOL is_inside_thread_stack( void *ptr, struct thread_stack_info *stack )
 /***********************************************************************
  *           grow_thread_stack
  */
-static NTSTATUS grow_thread_stack( char *page, struct thread_stack_info *stack_info )
+static NTSTATUS grow_thread_stack( struct thread_data *data, char *page, struct thread_stack_info *stack_info )
 {
     NTSTATUS ret = 0;
 
@@ -31443,10 +31610,10 @@ static NTSTATUS grow_thread_stack( char *page, struct thread_stack_info *stack_i
     }
     if (stack_info->is_wow)
     {
-        WOW_TEB *wow_teb = get_wow_teb( NtCurrentTeb() );
+        WOW_TEB *wow_teb = get_wow_teb( data->teb );
         wow_teb->Tib.StackLimit = PtrToUlong( page );
     }
-    else NtCurrentTeb()->Tib.StackLimit = page;
+    else data->teb->Tib.StackLimit = page;
     return ret;
 }
 
@@ -31454,7 +31621,7 @@ static NTSTATUS grow_thread_stack( char *page, struct thread_stack_info *stack_i
 /***********************************************************************
  *           virtual_handle_fault
  */
-NTSTATUS virtual_handle_fault( EXCEPTION_RECORD *rec, void *stack )
+NTSTATUS virtual_handle_fault( struct thread_data *data, EXCEPTION_RECORD *rec, void *stack )
 {
     NTSTATUS ret = STATUS_ACCESS_VIOLATION;
     ULONG_PTR err = rec->ExceptionInformation[0];
@@ -31474,22 +31641,22 @@ NTSTATUS virtual_handle_fault( EXCEPTION_RECORD *rec, void *stack )
     }
 #endif
 
-    if (!is_inside_signal_stack( stack ) && (vprot & VPROT_GUARD))
+    if (!is_inside_signal_stack( data, stack ) && (vprot & VPROT_GUARD))
     {
         struct thread_stack_info stack_info;
-        if (!is_inside_thread_stack( page, &stack_info ))
+        if (!is_inside_thread_stack( data, page, &stack_info ))
         {
             set_page_vprot_bits( page, host_page_size, 0, VPROT_GUARD );
             mprotect_range( page, host_page_size, 0, 0 );
             ret = STATUS_GUARD_PAGE_VIOLATION;
         }
-        else ret = grow_thread_stack( page, &stack_info );
+        else ret = grow_thread_stack( data, page, &stack_info );
     }
     else if (err == EXCEPTION_WRITE_FAULT)
     {
         if (vprot & VPROT_WRITEWATCH)
         {
-            if (enable_write_exceptions && is_vprot_exec_write( vprot ) && !ntdll_get_thread_data()->allow_writes)
+            if (enable_write_exceptions && is_vprot_exec_write( vprot ) && !data->allow_writes)
             {
                 rec->NumberParameters = 3;
                 rec->ExceptionInformation[2] = STATUS_EXECUTABLE_MEMORY_WRITE;
@@ -31699,14 +31866,14 @@ static int ios_range_writable( const void *addr, size_t size )
     return 1;
 }
 
-void *virtual_setup_exception( void *stack_ptr, size_t size, EXCEPTION_RECORD *rec )
+void *virtual_setup_exception( struct thread_data *data, void *stack_ptr, size_t size, EXCEPTION_RECORD *rec )
 {
     char *stack = stack_ptr;
     struct thread_stack_info stack_info;
 
-    if (!is_inside_thread_stack( stack, &stack_info ))
+    if (!is_inside_thread_stack( data, stack, &stack_info ))
     {
-        if (is_inside_signal_stack( stack ))
+        if (is_inside_signal_stack( data, stack ))
         {
             ERR( "nested exception on signal stack addr %p stack %p\n", rec->ExceptionAddress, stack );
             abort_thread(1);
@@ -31770,7 +31937,7 @@ void *virtual_setup_exception( void *stack_ptr, size_t size, EXCEPTION_RECORD *r
     {
         char *page = ROUND_ADDR( stack, host_page_mask );
         mutex_lock( &virtual_mutex );  /* no need for signal masking inside signal handler */
-        if ((get_host_page_vprot( page ) & VPROT_GUARD) && grow_thread_stack( page, &stack_info ))
+        if ((get_host_page_vprot( page ) & VPROT_GUARD) && grow_thread_stack( data, page, &stack_info ))
         {
             rec->ExceptionCode = STATUS_STACK_OVERFLOW;
             rec->NumberParameters = 0;
@@ -33117,7 +33284,19 @@ static NTSTATUS allocate_virtual_memory( void **ret, SIZE_T *size_ptr, ULONG typ
         WARN("called with wrong alloc type flags (%08x) !\n", type);
         return STATUS_INVALID_PARAMETER;
     }
-
+    switch (type & (MEM_PHYSICAL | MEM_LARGE_PAGES))
+    {
+    case MEM_PHYSICAL:
+        if (type & (MEM_COMMIT | MEM_RESET)) return STATUS_INVALID_PARAMETER;
+        break;
+    case MEM_LARGE_PAGES:
+        if (size & (user_shared_data->LargePageMinimum - 1)) return STATUS_INVALID_PARAMETER;
+        if (!(type & MEM_COMMIT)) return STATUS_INVALID_PARAMETER;
+        return STATUS_PRIVILEGE_NOT_HELD;
+    case MEM_PHYSICAL | MEM_LARGE_PAGES:
+        if (size & granularity_mask) return STATUS_INVALID_PARAMETER;
+        break;
+    }
     if (type & MEM_RESERVE_PLACEHOLDER && (protect != PAGE_NOACCESS)) return STATUS_INVALID_PARAMETER;
     if (!arm64ec_view && (attributes & MEM_EXTENDED_PARAMETER_EC_CODE)) return STATUS_INVALID_PARAMETER;
 
@@ -34512,7 +34691,8 @@ NTSTATUS WINAPI NtAllocateVirtualMemory( HANDLE process, PVOID *ret, ULONG_PTR z
 #ifdef WINE_IOS
     ios_tls38_poll( "valloc" );
 #endif
-    static const ULONG type_mask = MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN | MEM_WRITE_WATCH | MEM_RESET;
+    static const ULONG type_mask = MEM_COMMIT | MEM_RESERVE | MEM_RESET | MEM_TOP_DOWN |
+                                   MEM_PHYSICAL | MEM_LARGE_PAGES | MEM_WRITE_WATCH;
     ULONG_PTR limit;
 #ifdef WINE_IOS
     /* ml373: *ret is overwritten with the result, so the [guest-reserve] census
@@ -34601,6 +34781,8 @@ NTSTATUS WINAPI NtAllocateVirtualMemory( HANDLE process, PVOID *ret, ULONG_PTR z
         union apc_call call;
         union apc_result result;
         unsigned int status;
+
+        if (is_old_wow64() && !zero_bits) zero_bits = ~0u;
 
         memset( &call, 0, sizeof(call) );
 
@@ -36189,8 +36371,9 @@ NTSTATUS WINAPI NtAllocateVirtualMemoryEx( HANDLE process, PVOID *ret, SIZE_T *s
                                            ULONG protect, MEM_EXTENDED_PARAMETER *parameters,
                                            ULONG count )
 {
-    static const ULONG type_mask = MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN | MEM_WRITE_WATCH
-                                   | MEM_RESET | MEM_RESERVE_PLACEHOLDER | MEM_REPLACE_PLACEHOLDER;
+    static const ULONG type_mask = MEM_COMMIT | MEM_RESERVE | MEM_RESET | MEM_TOP_DOWN |
+                                   MEM_PHYSICAL | MEM_LARGE_PAGES | MEM_WRITE_WATCH |
+                                   MEM_RESERVE_PLACEHOLDER | MEM_REPLACE_PLACEHOLDER;
     ULONG_PTR limit_low = 0;
     ULONG_PTR limit_high = 0;
     ULONG_PTR align = 0;
@@ -36798,6 +36981,8 @@ retry_code_carve_reuse:
     {
         union apc_call call;
         union apc_result result;
+
+        if (is_old_wow64() && !limit_high && !*ret) limit_high = ~0u;
 
         memset( &call, 0, sizeof(call) );
 
@@ -39089,8 +39274,11 @@ static unsigned int get_basic_memory_info( HANDLE process, LPCVOID addr,
             info->AllocationProtect = result.virtual_query.alloc_prot;
             info->State             = (DWORD)result.virtual_query.state << 12;
             info->Type              = (DWORD)result.virtual_query.alloc_type << 16;
-            if (info->RegionSize != result.virtual_query.size)  /* truncated */
-                return STATUS_INVALID_PARAMETER;  /* FIXME */
+#ifndef _WIN64
+            if (result.virtual_query.base >= ~granularity_mask) return STATUS_INVALID_PARAMETER;
+            if ((result.virtual_query.base + result.virtual_query.size) >> 32)  /* overflow */
+                info->RegionSize = ~granularity_mask - result.virtual_query.base;
+#endif
             if (res_len) *res_len = sizeof(*info);
         }
         return result.virtual_query.status;
@@ -39606,7 +39794,7 @@ NTSTATUS WINAPI NtQueryVirtualMemory( HANDLE process, LPCVOID addr,
             {
                 UINT64 res[2];
                 const UNICODE_STRING *name = addr;
-                NTSTATUS (*entry)(void);
+                NTSTATUS (*entry)(void) = NULL;
                 const void *funcs;
                 void *handle;
 
@@ -39837,6 +40025,8 @@ NTSTATUS WINAPI NtMapViewOfSection( HANDLE handle, HANDLE process, PVOID *addr_p
         union apc_call call;
         union apc_result result;
 
+        if (is_old_wow64() && !zero_bits) zero_bits = ~0u;
+
         memset( &call, 0, sizeof(call) );
 
         call.map_view.type         = APC_MAP_VIEW;
@@ -39910,6 +40100,8 @@ NTSTATUS WINAPI NtMapViewOfSectionEx( HANDLE handle, HANDLE process, PVOID *addr
     {
         union apc_call call;
         union apc_result result;
+
+        if (is_old_wow64() && !limit_high && !*addr_ptr) limit_high = ~0u;
 
         memset( &call, 0, sizeof(call) );
 
@@ -40192,7 +40384,8 @@ NTSTATUS WINAPI NtUnmapViewOfSectionEx( HANDLE process, PVOID addr, ULONG flags 
  */
 void virtual_fill_image_information( const struct pe_image_info *pe_info, SECTION_IMAGE_INFORMATION *info )
 {
-    info->TransferAddress             = wine_server_get_ptr( pe_info->base + pe_info->entry_point );
+    client_ptr_t base = pe_info->map_addr ? pe_info->map_addr : pe_info->base;
+    info->TransferAddress             = wine_server_get_ptr( base + pe_info->entry_point );
     info->ZeroBits                    = pe_info->zerobits;
     info->MaximumStackSize            = pe_info->stack_size;
     info->CommittedStackSize          = pe_info->stack_commit;
@@ -40314,12 +40507,10 @@ static BOOL ios_ucrt_shadow_refused( HANDLE handle, const struct pe_image_info *
     static const char ucrt[] = "ucrtbase.dll";
     static int opt = -1, logged, shadow_logged;
     const char *shadow;
-    struct pe_image_info *info = NULL;
+    struct pe_mapping_info *info = NULL;
     unsigned int sec_flags;
     mem_size_t full_size;
-    HANDLE shared_file = 0;
     UNICODE_STRING nt_name;
-    ANSI_STRING exp_name;
     const WCHAR *name;
     USHORT len, i, name_off;
     BOOL ret = FALSE;
@@ -40331,10 +40522,9 @@ static BOOL ios_ucrt_shadow_refused( HANDLE handle, const struct pe_image_info *
     if (shadow && !*shadow) shadow = NULL;
     if (opt && !shadow) return FALSE;
     memset( &nt_name, 0, sizeof(nt_name) );
-    if (get_mapping_info( handle, SECTION_QUERY, &sec_flags, &full_size, &shared_file,
-                          &info, &nt_name, &exp_name )) return FALSE;
-    if (shared_file) NtClose( shared_file );
+    if (get_mapping_info( handle, SECTION_QUERY, &sec_flags, &full_size, &info )) return FALSE;
     if (!info) return FALSE;
+    nt_name = info->nt_name;
     len = nt_name.Length / sizeof(WCHAR);
     name = nt_name.Buffer;
     for (i = 0; i < len; i++)
@@ -40371,7 +40561,7 @@ static BOOL ios_ucrt_shadow_refused( HANDLE handle, const struct pe_image_info *
                         ios_path_in_windows( nt_name.Buffer, nt_name.Length / sizeof(WCHAR) )
                         ? "in the prefix's system32" : "in the program's own folder" );
     }
-    free( info );
+    free_pe_mapping_info( info );
     return ret;
 }
 
@@ -40440,12 +40630,15 @@ NTSTATUS WINAPI NtQuerySection( HANDLE handle, SECTION_INFORMATION_CLASS class, 
  *             ZwFlushVirtualMemory   (NTDLL.@)
  */
 NTSTATUS WINAPI NtFlushVirtualMemory( HANDLE process, LPCVOID *addr_ptr,
-                                      SIZE_T *size_ptr, ULONG unknown )
+                                      SIZE_T *size_ptr, IO_STATUS_BLOCK *io )
 {
     struct file_view *view;
     unsigned int status = STATUS_SUCCESS;
     sigset_t sigset;
     void *addr = ROUND_ADDR( *addr_ptr, page_mask );
+
+    if (io)
+        FIXME("Currently output io values not set.\n");
 
     if (process != NtCurrentProcess())
     {

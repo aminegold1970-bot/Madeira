@@ -2341,7 +2341,7 @@ static NTSTATUS wgp_create( void *args )
     pthread_once( &wma_av_log_once, wma_install_av_log );
     pthread_once( &wgp_config_once, wgp_configure );
     if (!(parser = calloc( 1, sizeof(*parser) ))) return E_OUTOFMEMORY;
-    if (!(parser->core = mav_create( params->output_compressed )))
+    if (!(parser->core = mav_create( !!(params->flags & WG_PARSER_CREATE_FLAG_OUTPUT_COMPRESSED) )))
     {
         free( parser );
         return E_OUTOFMEMORY;

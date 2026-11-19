@@ -637,10 +637,8 @@ static BOOL ios_defer_section_abort(void)
  *
  * Send a request to the server.
  */
-static unsigned int send_request( const struct __server_request_info *req )
+static unsigned int send_request( int request_fd, const struct __server_request_info *req )
 {
-    int request_fd = ntdll_get_thread_data()->request_fd;
-
     if (!req->u.req.request_header.request_size)
     {
         data_size_t to_write = sizeof(req->u.req);
@@ -716,7 +714,7 @@ static BOOL read_reply_data( void *buffer, size_t size )
 
     for (;;)
     {
-        if ((ret = read( ntdll_get_thread_data()->reply_fd, buffer, size )) > 0)
+        if ((ret = read( get_thread_data()->reply_fd, buffer, size )) > 0)
         {
             if (!(size -= ret)) return TRUE;
             buffer = (char *)buffer + ret;
@@ -727,7 +725,7 @@ static BOOL read_reply_data( void *buffer, size_t size )
         if (errno == EPIPE) break;
 #ifdef WINE_IOS
         {
-            int bad_fd = ntdll_get_thread_data()->reply_fd;
+            int bad_fd = get_thread_data()->reply_fd;
             void *teb = NtCurrentTeb();
             uint64_t x18_val;
             __asm__ volatile("mov %0, x18" : "=r"(x18_val));
@@ -739,7 +737,7 @@ static BOOL read_reply_data( void *buffer, size_t size )
     }
 #ifdef WINE_IOS
     /* EOF flavor: the server-side write end of our reply pipe vanished */
-    ios_fdt_autopsy( "reply-read-eof", ntdll_get_thread_data()->reply_fd, ret, errno );
+    ios_fdt_autopsy( "reply-read-eof", get_thread_data()->reply_fd, ret, errno );
     if (ios_defer_section_abort()) return FALSE;
 #endif
     /* the server closed the connection; time to die... */
@@ -872,7 +870,7 @@ static BOOL ios_read_reply_guest( void *buffer, size_t size, int req, BOOL *faul
     }
     while (size)
     {
-        if ((ret = read( ntdll_get_thread_data()->reply_fd, (void *)dst, size )) > 0)
+        if ((ret = read( get_thread_data()->reply_fd, (void *)dst, size )) > 0)
         {
             dst += ret;
             size -= ret;
@@ -3915,12 +3913,12 @@ unsigned int server_call_unlocked( void *req_ptr )
         struct ios_inflight_entry *inf = (itid >> 2) < IOS_INFLIGHT_SLOTS ? &ios_srv_inflight[itid >> 2] : NULL;
         if (inf)
         {
-            inf->request_fd = ntdll_get_thread_data()->request_fd;
+            inf->request_fd = get_thread_data()->request_fd;
             inf->req = req->u.req.request_header.req;
             inf->t0_ns = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
             __atomic_store_n( &inf->tid, itid, __ATOMIC_RELEASE );
         }
-        if ((ret = send_request( req )))
+        if ((ret = send_request( get_thread_data()->request_fd, req )))
         {
             if (inf) __atomic_store_n( &inf->tid, 0, __ATOMIC_RELEASE );
             return ret;
@@ -4021,24 +4019,25 @@ void server_leave_uninterrupted_section( pthread_mutex_t *mutex, sigset_t *sigse
  *
  * Wait for a reply on the waiting pipe of the current thread.
  */
-static int wait_select_reply( void *cookie )
+static int wait_select_reply( int wait_fd[2], void *cookie )
 {
     int signaled;
     struct wake_up_reply reply;
+
     for (;;)
     {
         int ret;
-        ret = read( ntdll_get_thread_data()->wait_fd[0], &reply, sizeof(reply) );
+        ret = read( wait_fd[0], &reply, sizeof(reply) );
         if (ret == sizeof(reply))
         {
             if (!reply.cookie) abort_thread( reply.signaled );  /* thread got killed */
             if (wine_server_get_ptr(reply.cookie) == cookie) return reply.signaled;
             /* we stole another reply, wait for the real one */
-            signaled = wait_select_reply( cookie );
+            signaled = wait_select_reply( wait_fd, cookie );
             /* and now put the wrong one back in the pipe */
             for (;;)
             {
-                ret = write( ntdll_get_thread_data()->wait_fd[1], &reply, sizeof(reply) );
+                ret = write( wait_fd[1], &reply, sizeof(reply) );
                 if (ret == sizeof(reply)) break;
                 if (ret >= 0) server_protocol_error( "partial wakeup write %d\n", ret );
                 if (errno == EINTR) continue;
@@ -4049,7 +4048,7 @@ static int wait_select_reply( void *cookie )
         if (ret >= 0)
         {
 #ifdef WINE_IOS
-            ios_fdt_autopsy( "wakeup-read", ntdll_get_thread_data()->wait_fd[0], ret, 0 );
+            ios_fdt_autopsy( "wakeup-read", get_thread_data()->wait_fd[0], ret, 0 );
 #endif
             server_protocol_error( "partial wakeup read %d\n", ret );
         }
@@ -4057,7 +4056,7 @@ static int wait_select_reply( void *cookie )
 #ifdef WINE_IOS
         {
             int saved_errno = errno;
-            ios_fdt_autopsy( "wakeup-read", ntdll_get_thread_data()->wait_fd[0], ret, saved_errno );
+            ios_fdt_autopsy( "wakeup-read", get_thread_data()->wait_fd[0], ret, saved_errno );
             errno = saved_errno;
         }
 #endif
@@ -4296,7 +4295,7 @@ static void invoke_system_apc( const union apc_call *call, union apc_result *res
         if ((ULONG_PTR)addr == call->virtual_flush.addr && size == call->virtual_flush.size)
         {
             result->virtual_flush.status = NtFlushVirtualMemory( NtCurrentProcess(),
-                                                                 (const void **)&addr, &size, 0 );
+                                                                 (const void **)&addr, &size, NULL );
             result->virtual_flush.addr = wine_server_client_ptr( addr );
             result->virtual_flush.size = size;
         }
@@ -4472,6 +4471,7 @@ unsigned int server_select( const union select_op *select_op, data_size_t size, 
 #endif
     unsigned int ret;
     int cookie;
+    struct thread_data *data = get_thread_data();
     obj_handle_t apc_handle = 0;
     BOOL suspend_context = !!context;
     union apc_result result;
@@ -4525,7 +4525,7 @@ unsigned int server_select( const union select_op *select_op, data_size_t size, 
         pthread_sigmask( SIG_SETMASK, &old_set, NULL );
         if (signaled) break;
 
-        ret = wait_select_reply( &cookie );
+        ret = wait_select_reply( data->wait_fd, &cookie );
     }
     while (ret == STATUS_USER_APC || ret == STATUS_KERNEL_APC);
 
@@ -5522,22 +5522,22 @@ static const char *init_server_dir( dev_t dev, ino_t ino )
  */
 static int setup_config_dir(void)
 {
-    char *p;
+    char *p, *dir;
     struct stat st;
     int fd_cwd = open( ".", O_RDONLY );
 
     if (chdir( config_dir ) == -1)
     {
         if (errno != ENOENT) fatal_perror( "cannot use directory %s", config_dir );
-        if ((p = strrchr( config_dir, '/' )) && p != config_dir)
+        dir = strdup( config_dir );
+        if ((p = strrchr( dir, '/' )) && p != dir)
         {
-            while (p > config_dir + 1 && p[-1] == '/') p--;
+            while (p > dir + 1 && p[-1] == '/') p--;
             *p = 0;
-            if (!stat( config_dir, &st ) && st.st_uid != getuid())
-                fatal_error( "'%s' is not owned by you, refusing to create a configuration directory there\n",
-                             config_dir );
-            *p = '/';
+            if (!stat( dir, &st ) && st.st_uid != getuid())
+                fatal_error( "'%s' is not owned by you, refusing to create a configuration directory there\n", dir );
         }
+        free( dir );
         mkdir( config_dir, 0777 );
         if (chdir( config_dir ) == -1) fatal_perror( "chdir to %s", config_dir );
         MESSAGE( "wine: created the configuration directory '%s'\n", config_dir );
@@ -5705,6 +5705,8 @@ static int server_connect(void)
 #include <mach/mach.h>
 #include <mach/mach_error.h>
 #include <servers/bootstrap.h>
+
+extern NTSTATUS apple_spawn_main_thread(void);
 
 /* send our task port to the server */
 static void send_server_task_port(void)
@@ -5891,12 +5893,12 @@ static void ios_init_fault_disarm( void )
  *
  * Create the server->client communication pipe.
  */
-static int init_thread_pipe(void)
+static int init_thread_pipe( struct thread_data *data )
 {
     int reply_pipe[2];
     stack_t ss;
 
-    ss.ss_sp    = get_signal_stack();
+    ss.ss_sp    = data->signal_stack;   /* Wine 11.22: in the thread data block, not beside the TEB */
     ss.ss_size  = signal_stack_size;
     ss.ss_flags = 0;
 #ifdef WINE_IOS
@@ -5913,26 +5915,40 @@ static int init_thread_pipe(void)
 #ifdef WINE_IOS
     ios_init_set_step( 5, "wait pipe (into the TEB's thread data)" );
 #endif
-    if (server_pipe( ntdll_get_thread_data()->wait_fd ) == -1) server_protocol_perror( "pipe" );
+    if (server_pipe( data->wait_fd ) == -1) server_protocol_perror( "pipe" );
 #ifdef WINE_IOS
     ios_init_set_step( 6, "fd ledger (ios_jit_current_peb)" );
     {
         void *peb = ios_jit_current_peb();
         ios_fdt_reg( reply_pipe[0], FDT_REPLY_RD, peb );
         ios_fdt_reg( reply_pipe[1], FDT_REPLY_WR, peb );
-        ios_fdt_reg( ntdll_get_thread_data()->wait_fd[0], FDT_WAIT_RD, peb );
-        ios_fdt_reg( ntdll_get_thread_data()->wait_fd[1], FDT_WAIT_WR, peb );
+        ios_fdt_reg( data->wait_fd[0], FDT_WAIT_RD, peb );
+        ios_fdt_reg( data->wait_fd[1], FDT_WAIT_WR, peb );
         wine_log_write("[fdtrace] pipes tid=%04x peb=%p master=%d reply=%d/%d wait=%d/%d rev=ml586",
                        (unsigned int)GetCurrentThreadId(), peb, ios_current_fd_socket(),
                        reply_pipe[0], reply_pipe[1],
-                       ntdll_get_thread_data()->wait_fd[0], ntdll_get_thread_data()->wait_fd[1]);
+                       data->wait_fd[0], data->wait_fd[1]);
     }
     ios_init_set_step( 7, "send pipe fds to the wineserver" );
 #endif
     wine_server_send_fd( reply_pipe[1] );
-    wine_server_send_fd( ntdll_get_thread_data()->wait_fd[1] );
-    ntdll_get_thread_data()->reply_fd = reply_pipe[0];
+    wine_server_send_fd( data->wait_fd[1] );
+    data->reply_fd = reply_pipe[0];
     return reply_pipe[1];
+}
+
+
+extern void ios_set_thread_id( TEB *teb, DWORD pid, DWORD tid );   /* virtual_ios.c: 11.4 set_thread_id */
+
+/***********************************************************************
+ *           init_teb_data
+ */
+static void init_teb_data( struct thread_data *data )
+{
+    struct teb_data *teb_data = get_teb_data( data );
+
+    teb_data->syscall_table = KeServiceDescriptorTable;
+    teb_data->syscall_trace = TRACE_ON(syscall);
 }
 
 
@@ -6737,17 +6753,15 @@ void ios_vcrt_arm64_key_publish(void)
  *
  * Start the server and create the initial socket pair.
  */
-size_t server_init_process(void)
+void server_init_process( struct thread_data *data )
 {
     const char *arch = getenv( "WINEARCH" );
     const char *env_socket = getenv( "WINESERVERSOCKET" );
-    struct ntdll_thread_data *data = ntdll_get_thread_data();
     obj_handle_t version;
     unsigned int i;
     int ret, reply_pipe;
     struct sigaction sig_act;
-    size_t info_size;
-    DWORD pid, tid;
+    DWORD tid = 0;   /* `pid` is the process-global of Wine 11.22 (env_ios.c): the first process's id */
 
     server_pid = -1;
     if (env_socket)
@@ -6838,7 +6852,7 @@ size_t server_init_process(void)
     sigemptyset( &sig_act.sa_mask );
     sigaction( SIGPIPE, &sig_act, NULL );
 
-    reply_pipe = init_thread_pipe();
+    reply_pipe = init_thread_pipe( data );
 #ifdef WINE_IOS
     ios_init_set_step( 8, "init_first_thread request" );
     wine_log_write("[Wine init_process] reply_pipe=%d, sending init_first_thread...", reply_pipe);
@@ -6851,14 +6865,20 @@ size_t server_init_process(void)
         req->reply_fd    = reply_pipe;
         req->wait_fd     = data->wait_fd[1];
         req->debug_level = (TRACE_ON(server) != 0);
+        req->page_size   = get_host_page_size();   /* Wine 11.22: the server checks view addresses against it */
         wine_server_set_reply( req, supported_machines, sizeof(supported_machines) );
         if (!(ret = wine_server_call( req )))
         {
             obj_handle_t handle;
             pid               = reply->pid;
             tid               = reply->tid;
+            data->tid         = reply->tid;
+            /* Wine 11.22 parks these in globals because its first PEB does not exist yet.
+             * Madeira's does, so the PEB is still filled here; the globals are set too
+             * for the code that reads them (env_ios.c). */
+            session_id        = reply->session_id;
             peb->SessionId    = reply->session_id;
-            info_size         = reply->info_size;
+            startup_info_size = reply->info_size;
             server_start_time = reply->server_start;
             supported_machines_count = wine_server_reply_size( reply ) / sizeof(*supported_machines);
             if (reply->inproc_device)
@@ -6876,7 +6896,7 @@ size_t server_init_process(void)
     close( reply_pipe );
 
 #ifdef WINE_IOS
-    wine_log_write("[Wine init_process] init_first_thread ret=%d, pid=%d, tid=%d", ret, pid, tid);
+    wine_log_write("[Wine init_process] init_first_thread ret=%d, pid=%d, tid=%d", ret, (int)pid, (int)tid);
     ios_init_fault_disarm();
 #endif
     if (ret) server_protocol_error( "init_first_thread failed with status %x\n", ret );
@@ -6904,7 +6924,9 @@ size_t server_init_process(void)
             fatal_error( "WINEARCH set to %s but '%s' is a 32-bit installation.\n", arch, config_dir );
     }
 
-    set_thread_id( NtCurrentTeb(), pid, tid );
+    /* Madeira: the first TEB already exists (Wine 11.22 would create it later, ids
+     * included), so its ids are written now that the server has answered. */
+    ios_set_thread_id( data->teb, pid, tid );
 
 #ifdef WINE_IOS
     /* First process only (children use server_init_process_child), so the DOS
@@ -6915,7 +6937,7 @@ size_t server_init_process(void)
 #endif
 
     for (i = 0; i < supported_machines_count; i++)
-        if (supported_machines[i] == current_machine) return info_size;
+        if (supported_machines[i] == current_machine) return;
 
     fatal_error( "wineserver doesn't support the %04x architecture\n", current_machine );
 }
@@ -6931,7 +6953,7 @@ size_t server_init_process(void)
  */
 size_t server_init_process_child( int child_fd_socket )
 {
-    struct ntdll_thread_data *data = ntdll_get_thread_data();
+    struct thread_data *data = get_thread_data();
     obj_handle_t version;
     int ret, reply_pipe;
     size_t info_size;
@@ -6964,7 +6986,7 @@ size_t server_init_process_child( int child_fd_socket )
     if (version != SERVER_PROTOCOL_VERSION)
         server_protocol_error( "version mismatch %d/%d\n", version, SERVER_PROTOCOL_VERSION );
 
-    reply_pipe = init_thread_pipe();
+    reply_pipe = init_thread_pipe( data );
 
     SERVER_START_REQ( init_first_thread )
     {
@@ -6973,12 +6995,14 @@ size_t server_init_process_child( int child_fd_socket )
         req->reply_fd    = reply_pipe;
         req->wait_fd     = data->wait_fd[1];
         req->debug_level = (TRACE_ON(server) != 0);
+        req->page_size   = get_host_page_size();   /* Wine 11.22: per-process on the server */
         wine_server_set_reply( req, supported_machines, sizeof(supported_machines) );
         if (!(ret = wine_server_call( req )))
         {
             obj_handle_t handle;
             pid       = reply->pid;
             tid       = reply->tid;
+            data->tid = reply->tid;
             info_size = reply->info_size;
             if (reply->inproc_device)
             {
@@ -6998,7 +7022,8 @@ size_t server_init_process_child( int child_fd_socket )
 
     if (ret) server_protocol_error( "init_first_thread (child) failed: %x\n", ret );
 
-    set_thread_id( NtCurrentTeb(), pid, tid );
+    /* the child's TEB was created before its ids were known (see ios_set_thread_id) */
+    ios_set_thread_id( data->teb, pid, tid );
 
     return info_size;
 }
@@ -7010,11 +7035,11 @@ size_t server_init_process_child( int child_fd_socket )
  */
 void server_init_process_done(void)
 {
-    void *teb;
     unsigned int status;
     int suspend;
     FILE_FS_DEVICE_INFORMATION info;
-    struct ntdll_thread_data *thread_data = ntdll_get_thread_data();
+    struct thread_data *data = get_thread_data();
+    TEB64 *teb64 = get_teb64( data->teb );
 
     /* iOS-Madeira: this runs on the main (game) thread exactly once —
      * capture its TEB for the server_wait frame-anatomy accounting. */
@@ -7047,18 +7072,15 @@ void server_init_process_done(void)
     /* Install signal handlers; this cannot be done earlier, since we cannot
      * send exceptions to the debugger before the create process event that
      * is sent by init_process_done */
-    signal_init_process();
-    thread_data->syscall_table = KeServiceDescriptorTable;
-    thread_data->syscall_trace = TRACE_ON(syscall);
-
-    /* always send the native TEB */
-    if (!(teb = NtCurrentTeb64())) teb = NtCurrentTeb();
+    signal_init_process( data->teb );
+    init_teb_data( data );
 
     /* Signal the parent process to continue */
     SERVER_START_REQ( init_process_done )
     {
-        req->teb = wine_server_client_ptr( teb );
-        req->peb = NtCurrentTeb64() ? NtCurrentTeb64()->Peb : wine_server_client_ptr( peb );
+        /* always send the native TEB */
+        req->teb = wine_server_client_ptr( teb64 ? (void *)teb64 : (void *)data->teb );
+        req->peb = teb64 ? teb64->Peb : wine_server_client_ptr( peb );
         status = wine_server_call( req );
         suspend = reply->suspend;
     }
@@ -7468,9 +7490,10 @@ void server_init_process_done(void)
         extern void *ios_subfloor_low_entry( void *entry, ULONG image_charact );
         extern void ios_child_boot_unlock( void );
         ios_child_boot_unlock();   /* ml1213: the child's unix boot is done */
+        data->suspend = suspend;   /* Wine 11.22: signal_start_thread reads it from the thread data */
         signal_start_thread( ios_subfloor_low_entry( ios_cur_image_info()->TransferAddress,
                                                      ios_cur_image_info()->ImageCharacteristics ),
-                             peb, suspend, NtCurrentTeb() );
+                             peb, data->teb );
     }
 }
 
@@ -7480,29 +7503,82 @@ void server_init_process_done(void)
  *
  * Send an init thread request.
  */
-void server_init_thread( void *entry_point, BOOL *suspend )
+void server_init_thread( struct thread_data *data )
 {
-    void *teb;
-    int reply_pipe = init_thread_pipe();
+    int reply_pipe;
+    TEB *teb = data->teb;
+    TEB64 *teb64 = get_teb64( teb );
 
-    /* always send the native TEB */
-    if (!(teb = NtCurrentTeb64())) teb = NtCurrentTeb();
+    /* Wine 11.22: this is the pthread entry of every new thread (start_thread() in
+     * thread.c is gone). Madeira's additions to the old start_thread() live here. */
+
+    /* iOS-Madeira 2026-07-04 perf: promote guest threads to USER_INTERACTIVE
+     * QoS. Default-QoS pthreads on iOS are E-core-eligible and get heavy
+     * kernel timer coalescing (tens of ms of wakeup leeway on
+     * select/nanosleep). USER_INTERACTIVE = P-core scheduling + minimal timer
+     * leeway. ml1133: through ios_eco_apply_self (sync.c), which picks the eco
+     * class instead while the ECO switch is on. */
+    {
+        extern void ios_eco_apply_self(void);
+        ios_eco_apply_self();
+    }
+
+    data->pthread_id = pthread_self();
+    pthread_setspecific( thread_data_key, data );
+    if (teb)
+    {
+        /* iOS: publish the TEB through our own pthread key so the x18
+         * trampolines (mrs TPIDRRO_EL0; ldr TEB) work on this newly-created
+         * thread. Without this, worker threads (DXMT command buffers,
+         * NtCreateThreadEx threads) read TEB=0 and fault on the first guest x18
+         * reference. Only the slot backing ios_teb_tls_key is ours to write.
+         * A system thread (Wine 11.22, PsCreateSystemThread) has no TEB and
+         * never runs guest code, so it publishes nothing. */
+        extern pthread_key_t ios_teb_tls_key;
+        extern int ios_teb_tls_slot_offset;
+        extern void ios_thread_qos_start( unsigned int tid );
+        uintptr_t tsd_base;
+        void *raw;
+        pthread_setspecific( ios_teb_tls_key, teb );
+        __asm__ volatile("mrs %0, TPIDRRO_EL0" : "=r"(tsd_base));
+        tsd_base &= ~7ULL;
+        raw = ios_teb_tls_slot_offset ? *(void **)(tsd_base + ios_teb_tls_slot_offset) : NULL;
+        dprintf(2, "[teb-tsd] thread tid=%04x raw=%p pthread=%p %s\n",
+                (unsigned int)(ULONG_PTR)teb->ClientId.UniqueThread, raw, (void *)teb,
+                raw == teb ? "MATCH" : "MISMATCH");
+        ios_thread_qos_start( (unsigned)(ULONG_PTR)teb->ClientId.UniqueThread );   /* MADEIRA_THREAD_QOS */
+    }
+
+    reply_pipe = init_thread_pipe( data );
 
     SERVER_START_REQ( init_thread )
     {
         req->unix_tid  = get_unix_tid();
-        req->teb       = wine_server_client_ptr( teb );
-        req->entry     = wine_server_client_ptr( entry_point );
+        /* always send the native TEB */
+        req->teb       = wine_server_client_ptr( teb64 ? (void *)teb64 : (void *)teb );
         req->reply_fd  = reply_pipe;
-        req->wait_fd   = ntdll_get_thread_data()->wait_fd[1];
+        req->wait_fd   = data->wait_fd[1];
+        if (teb) req->entry = wine_server_client_ptr( data->start );
         wine_server_call( req );
-        *suspend = reply->suspend;
+        data->suspend = reply->suspend;
     }
     SERVER_END_REQ;
 #ifdef WINE_IOS
     ios_fdt_mark_closed( reply_pipe );   /* expected handoff close (server holds a dup) */
 #endif
     close( reply_pipe );
+
+    if (teb)
+    {
+        init_teb_data( data );
+        signal_start_thread( data->start, data->param, teb );
+    }
+    else if (data->start)
+    {
+        void (*entry)(void *) = data->start;
+        entry( data->param );
+        PsTerminateSystemThread( 1 );
+    }
 }
 
 NTSTATUS WINAPI NtAllocateReserveObject( HANDLE *handle, const OBJECT_ATTRIBUTES *attr,
@@ -7515,7 +7591,7 @@ NTSTATUS WINAPI NtAllocateReserveObject( HANDLE *handle, const OBJECT_ATTRIBUTES
     TRACE("(%p, %p, %d)\n", handle, attr, type);
 
     *handle = 0;
-    if ((ret = alloc_object_attributes( attr, &objattr, &len ))) return ret;
+    if ((ret = wine_server_alloc_object_attributes( attr, &objattr, &len ))) return ret;
 
     SERVER_START_REQ( allocate_reserve_object )
     {
@@ -7695,11 +7771,13 @@ NTSTATUS WINAPI NtClose( HANDLE handle )
     }
 #endif
 
-    if (!peb->BeingDebugged) return ret;
+    if (!peb || !peb->BeingDebugged) return ret;
     if (!NtQueryInformationProcess( NtCurrentProcess(), ProcessDebugPort, &port, sizeof(port), NULL) && port)
     {
-        NtCurrentTeb()->ExceptionCode = ret;
-        call_raise_user_exception_dispatcher();
+        struct thread_data *data = get_thread_data();
+        if (!data->teb) return ret;
+        data->teb->ExceptionCode = ret;
+        call_raise_user_exception_dispatcher( data );
     }
     return ret;
 }

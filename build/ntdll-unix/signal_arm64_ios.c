@@ -127,6 +127,26 @@ WINE_DEFAULT_DEBUG_CHANNEL(seh);
 #define NTDLL_DWARF_H_NO_UNWINDER
 #include "dwarf.h"
 
+/* Madeira (ml1122): teb_data.cpu_data[] slot where virtual_ios.c init_teb() stores the
+ * address of the thread's own thread data block (Wine 11.22 keeps no TEB -> data link). */
+#define IOS_TEB_THREAD_DATA_SLOT 15
+
+/* Madeira (ml1122): Wine 11.22 replaced is_ec_code() (unix_private.h) with
+ * is_emulated_code() (virtual_ios.c). This file keeps Madeira's 11.4 resume and
+ * exception paths, which are written against is_ec_code(), so the 11.4 iOS body
+ * lives here: "is this address ARM64EC code of THIS thread's process". The thread's
+ * PEB comes from the unix thread data, good even when x18 is clobbered in a signal. */
+static inline BOOL is_ec_code( ULONG_PTR ptr )
+{
+    struct thread_data *ec_data = get_thread_data();
+    PEB *cur_peb = (ec_data && ec_data->teb) ? (PEB *)ec_data->teb->Peb : peb;
+    const UINT64 *map = cur_peb ? (const UINT64 *)cur_peb->EcCodeBitMap : NULL;
+    ULONG_PTR page = ptr / page_size;
+
+    if (!map) return FALSE;
+    return (map[page / 64] >> (page & 63)) & 1;
+}
+
 /* ml649: runtime diagnostic switch, defined in virtual_ios.c. Default OFF.
  * Gate the WORK, not the print — several probes do expensive reads first. */
 extern volatile int madeira_diag_enabled;
@@ -8847,7 +8867,7 @@ static void restore_context( const CONTEXT *context, ucontext_t *sigcontext )
 NTSTATUS signal_set_full_context( CONTEXT *context )
 {
     extern int ios_is_arm64ec_cur(void);
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame = get_syscall_frame( get_thread_data() );
     ULONG_PTR ml944_req_pc = context->Pc, ml944_req_sp = context->Sp;
     DWORD ml944_req_flags = context->ContextFlags;
     NTSTATUS status = NtSetContextThread( GetCurrentThread(), context );
@@ -9059,7 +9079,7 @@ void *get_wow_context( CONTEXT *context )
     /* Owner-aware (X3): the CPU area machine follows the current thread's
      * pseudo-process, not the session's main exe. */
     extern const SECTION_IMAGE_INFORMATION *ios_cur_image_info(void);
-    return get_cpu_area( ios_cur_image_info()->Machine );
+    return get_cpu_area( get_thread_data(), ios_cur_image_info()->Machine );
 }
 
 
@@ -9069,7 +9089,7 @@ void *get_wow_context( CONTEXT *context )
  */
 NTSTATUS WINAPI NtSetContextThread( HANDLE handle, const CONTEXT *context )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame = get_syscall_frame( get_thread_data() );
     NTSTATUS ret = STATUS_SUCCESS;
     BOOL self = (handle == GetCurrentThread());
     DWORD flags = context->ContextFlags & ~CONTEXT_ARM64;
@@ -9225,7 +9245,7 @@ static int get_context_from_amd64_area( HANDLE handle, CONTEXT *context, DWORD n
  */
 NTSTATUS WINAPI NtGetContextThread( HANDLE handle, CONTEXT *context )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame = get_syscall_frame( get_thread_data() );
     DWORD needed_flags = context->ContextFlags & ~CONTEXT_ARM64;
     BOOL self = (handle == GetCurrentThread());
 
@@ -9287,7 +9307,7 @@ NTSTATUS set_thread_wow64_context( HANDLE handle, const void *ctx, ULONG size )
         if (ret || !self) return ret;
     }
 
-    if (!(frame = get_cpu_area( machine ))) return STATUS_INVALID_PARAMETER;
+    if (!(frame = get_cpu_area( get_thread_data(), machine ))) return STATUS_INVALID_PARAMETER;
 
     switch (machine)
     {
@@ -9411,7 +9431,7 @@ NTSTATUS get_thread_wow64_context( HANDLE handle, void *ctx, ULONG size )
         if (ret || !self) return ret;
     }
 
-    if (!(frame = get_cpu_area( machine ))) return STATUS_INVALID_PARAMETER;
+    if (!(frame = get_cpu_area( get_thread_data(), machine ))) return STATUS_INVALID_PARAMETER;
 
     switch (machine)
     {
@@ -9648,7 +9668,7 @@ static void setup_raise_exception( ucontext_t *sigcontext, EXCEPTION_RECORD *rec
     ios_log_guest_exception( "raise", rec, context->Pc );
     ios_note_guest_delivery( (uint64_t)pthread_mach_thread_np( pthread_self() ) );   /* restarts [fault-stuck] */
 
-    status = send_debug_event( rec, context, TRUE, TRUE );
+    status = send_debug_event( get_thread_data(), rec, context, TRUE );
     if (status == DBG_CONTINUE || status == DBG_EXCEPTION_HANDLED)
     {
         restore_context( context, sigcontext );
@@ -9661,7 +9681,7 @@ static void setup_raise_exception( ucontext_t *sigcontext, EXCEPTION_RECORD *rec
     /* fix up instruction pointer in context for EXCEPTION_BREAKPOINT */
     if (rec->ExceptionCode == EXCEPTION_BREAKPOINT) context->Pc -= 4;
 
-    stack = virtual_setup_exception( stack_ptr, sizeof(*stack), rec );
+    stack = virtual_setup_exception( get_thread_data(), stack_ptr, sizeof(*stack), rec );
     stack->rec = *rec;
     stack->context = *context;
     context_init_empty_xstate( &stack->context, stack->redzone );
@@ -9860,7 +9880,7 @@ static int ios_mach_guard_in_syscall_try( uint64_t pc, uintptr_t rxb, size_t poo
 {
     static int enabled = -1;
     static int said;
-    struct ntdll_thread_data *td;
+    struct thread_data *td = NULL;
     void *jb = NULL;
     mach_vm_size_t got = 0;
 
@@ -9878,7 +9898,15 @@ static int ios_mach_guard_in_syscall_try( uint64_t pc, uintptr_t rxb, size_t poo
         (pc >= 0x7000000000ULL && pc < 0x7400000000ULL))
         return 0;
     if (!teb_addr) return 0;
-    td = (struct ntdll_thread_data *)&((TEB *)teb_addr)->GdiTebBatch;
+    /* Wine 11.22: jmp_buf moved from the TEB to the thread data block. virtual_ios.c
+     * init_teb() keeps a back pointer to that block in the TEB (IOS_TEB_THREAD_DATA_SLOT),
+     * so another thread's block is found without walking the TEB list or taking a lock. */
+    if (mach_vm_read_overwrite( mach_task_self(),
+                                (mach_vm_address_t)(uintptr_t)&((struct teb_data *)&((TEB *)teb_addr)->GdiTebBatch)->cpu_data[IOS_TEB_THREAD_DATA_SLOT],
+                                sizeof(td), (mach_vm_address_t)(uintptr_t)&td, &got ) != KERN_SUCCESS
+        || got != sizeof(td) || !td)
+        return 0;
+    got = 0;
     if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(uintptr_t)&td->jmp_buf, sizeof(jb),
                                 (mach_vm_address_t)(uintptr_t)&jb, &got ) != KERN_SUCCESS
         || got != sizeof(jb) || !jb)
@@ -10807,7 +10835,7 @@ static int ios_mach_deliver_guest_exception( thread_t thread, arm_thread_state64
 NTSTATUS call_user_apc_dispatcher( CONTEXT *context, unsigned int flags, ULONG_PTR arg1, ULONG_PTR arg2, ULONG_PTR arg3,
                                    PNTAPCFUNC func, NTSTATUS status )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame = get_syscall_frame( get_thread_data() );
     ULONG64 sp = context ? context->Sp : frame->sp;
     struct apc_stack_layout *stack;
 
@@ -10843,18 +10871,18 @@ NTSTATUS call_user_apc_dispatcher( CONTEXT *context, unsigned int flags, ULONG_P
 /***********************************************************************
  *           call_raise_user_exception_dispatcher
  */
-void call_raise_user_exception_dispatcher(void)
+void call_raise_user_exception_dispatcher( struct thread_data *data )
 {
-    get_syscall_frame()->pc = (UINT64)pKiRaiseUserExceptionDispatcher;
+    get_syscall_frame( data )->pc = (UINT64)pKiRaiseUserExceptionDispatcher;
 }
 
 
 /***********************************************************************
  *           call_user_exception_dispatcher
  */
-NTSTATUS call_user_exception_dispatcher( EXCEPTION_RECORD *rec, CONTEXT *context )
+NTSTATUS call_user_exception_dispatcher( struct thread_data *data, EXCEPTION_RECORD *rec, CONTEXT *context )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame = get_syscall_frame( data );
     struct exc_stack_layout *stack;
     NTSTATUS status;
 
@@ -11030,11 +11058,11 @@ __ASM_GLOBAL_FUNC( user_mode_abort_thread,
  */
 NTSTATUS KeUserModeCallback( ULONG id, const void *args, ULONG len, void **ret_ptr, ULONG *ret_len )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame = get_syscall_frame( get_thread_data() );
     ULONG64 sp = (frame->sp - offsetof( struct callback_stack_layout, args_data[len] ) - 16) & ~15;
     struct callback_stack_layout *stack = (struct callback_stack_layout *)sp;
 
-    if ((char *)ntdll_get_thread_data()->kernel_stack + min_kernel_stack > (char *)&frame)
+    if ((char *)get_kernel_stack( get_thread_data() ) + min_kernel_stack > (char *)&frame)
         return STATUS_STACK_OVERFLOW;
 
     stack->args = stack->args_data;
@@ -11074,7 +11102,7 @@ NTSTATUS KeUserModeCallback( ULONG id, const void *args, ULONG len, void **ret_p
  */
 NTSTATUS WINAPI NtCallbackReturn( void *ret_ptr, ULONG ret_len, NTSTATUS status )
 {
-    if (!get_syscall_frame()->prev_frame) return STATUS_NO_CALLBACK_ACTIVE;
+    if (!get_syscall_frame( get_thread_data() )->prev_frame) return STATUS_NO_CALLBACK_ACTIVE;
     user_mode_callback_return( ret_ptr, ret_len, status, NtCurrentTeb() );
 }
 
@@ -11086,10 +11114,10 @@ NTSTATUS WINAPI NtCallbackReturn( void *ret_ptr, ULONG ret_len, NTSTATUS status 
  */
 static BOOL handle_syscall_fault( ucontext_t *context, EXCEPTION_RECORD *rec )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame = get_syscall_frame( get_thread_data() );
     DWORD i;
 
-    if (!is_inside_syscall( SP_sig(context) )) return FALSE;
+    if (!is_inside_syscall( get_thread_data(), SP_sig(context) )) return FALSE;
 
     TRACE( "code=%x flags=%x addr=%p pc=%p tid=%04x\n",
            rec->ExceptionCode, rec->ExceptionFlags, rec->ExceptionAddress,
@@ -11122,13 +11150,13 @@ static BOOL handle_syscall_fault( ucontext_t *context, EXCEPTION_RECORD *rec )
           (DWORD64)REGn_sig(28, context), (DWORD64)FP_sig(context),
           (DWORD64)LR_sig(context), (DWORD64)SP_sig(context) );
 
-    if (ntdll_get_thread_data()->jmp_buf)
+    if (get_thread_data()->jmp_buf)
     {
         TRACE( "returning to handler\n" );
-        REGn_sig(0, context) = (ULONG_PTR)ntdll_get_thread_data()->jmp_buf;
+        REGn_sig(0, context) = (ULONG_PTR)get_thread_data()->jmp_buf;
         REGn_sig(1, context) = 1;
         PC_sig(context)      = (ULONG_PTR)longjmp;
-        ntdll_get_thread_data()->jmp_buf = NULL;
+        get_thread_data()->jmp_buf = NULL;
     }
     else
     {
@@ -11211,7 +11239,7 @@ static int ios_bus_syscall_fault( ucontext_t *ctx, EXCEPTION_RECORD *rec )
         enabled = !(e && e[0] == '0');
     }
     if (!enabled) return 0;
-    if (!NtCurrentTeb() || !ntdll_get_thread_data()->jmp_buf) return 0;
+    if (!NtCurrentTeb() || !get_thread_data()->jmp_buf) return 0;
     if (!handle_syscall_fault( ctx, rec )) return 0;
     if (said < 16 && __sync_add_and_fetch( &said, 1 ) <= 16)
         dprintf( 2, "[syscall-fault] a protection fault (SIGBUS) at %p inside a system call with a __TRY: the call fails (pc=%p lr=%p) "
@@ -13538,7 +13566,7 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
         }
     }
 #endif
-    if (!virtual_handle_fault( &rec, (void *)SP_sig(context) ))
+    if (!virtual_handle_fault( get_thread_data(), &rec, (void *)SP_sig(context) ))
     {
 #ifdef WINE_IOS
         ERR("virtual_handle_fault HANDLED addr=%p\n", siginfo->si_addr);
@@ -15642,7 +15670,7 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
                     vrec.ExceptionInformation[0] = EXCEPTION_WRITE_FAULT;
             }
 
-            if (!virtual_handle_fault( &vrec, (void *)SP_sig(bus_ctx) ))
+            if (!virtual_handle_fault( get_thread_data(), &vrec, (void *)SP_sig(bus_ctx) ))
             {
                 static int bus_healed;
                 if (bus_healed < 16 && ++bus_healed <= 16)
@@ -16716,6 +16744,15 @@ static int ios_thread_ctl_has_teb( void )
 {
     return NtCurrentTeb() != NULL;
 }
+
+/* Wine 11.22 has system threads (PsCreateSystemThread; only the ICMP listener of
+ * nsiproxy uses one): a thread WITH unix thread data but WITHOUT a TEB. It has no
+ * guest context, so the control signals are handled the way upstream does for it. */
+static int ios_thread_ctl_is_system( void )
+{
+    struct thread_data *data = get_thread_data();
+    return data && !data->teb;
+}
 #endif
 
 /**********************************************************************
@@ -16728,6 +16765,7 @@ static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
     ucontext_t *context = sigcontext;
 #ifdef WINE_IOS
     ios_track_signal( signal, context );
+    if (ios_thread_ctl_is_system()) abort_thread(0);
     if (!ios_thread_ctl_has_teb())
     {
         static int noteb_quit;
@@ -16736,7 +16774,7 @@ static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
         return;
     }
 #endif
-    if (!is_inside_syscall( SP_sig(context) )) user_mode_abort_thread( 0, get_syscall_frame() );
+    if (!is_inside_syscall( get_thread_data(), SP_sig(context) )) user_mode_abort_thread( 0, get_syscall_frame( get_thread_data() ) );
     abort_thread(0);
 }
 
@@ -16752,6 +16790,11 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *sigcontext )
     CONTEXT context;
 #ifdef WINE_IOS
     ios_track_signal( signal, ucontext );
+    if (ios_thread_ctl_is_system())
+    {
+        server_select( NULL, 0, SELECT_INTERRUPTIBLE, 0, NULL, NULL );   /* as Wine 11.22 */
+        return;
+    }
     if (!ios_thread_ctl_has_teb())      /* ml483 (#87) — see ios_thread_ctl_has_teb */
     {
         static int noteb_usr1;
@@ -16760,7 +16803,7 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *sigcontext )
         return;
     }
 #endif
-    if (is_inside_syscall( SP_sig(ucontext) ))
+    if (is_inside_syscall( get_thread_data(), SP_sig(ucontext) ))
     {
         context.ContextFlags = CONTEXT_FULL | CONTEXT_EXCEPTION_REQUEST;
         NtGetContextThread( GetCurrentThread(), &context );
@@ -16792,7 +16835,7 @@ static void usr2_handler( int signal, siginfo_t *siginfo, void *sigcontext )
                                       * check below — reading TEB+0x378 here is
                                       * what killed the ml482 run. */
 #else
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame = get_syscall_frame( get_thread_data() );
 #endif
     ucontext_t *context = sigcontext;
     DWORD i;
@@ -16805,10 +16848,10 @@ static void usr2_handler( int signal, siginfo_t *siginfo, void *sigcontext )
             dprintf( 2, "[sig-noteb] SIGUSR2 (set-context) on a TEB-less thread — ignoring rev=ml483\n" ); }
         return;
     }
-    frame = get_syscall_frame();
+    frame = get_syscall_frame( get_thread_data() );
 #endif
 
-    if (!is_inside_syscall( SP_sig(context) ))
+    if (!is_inside_syscall( get_thread_data(), SP_sig(context) ))
     {
 #ifdef WINE_IOS
         ios_fixup_x18_for_return( context );
@@ -16853,7 +16896,7 @@ NTSTATUS get_thread_ldt_entry( HANDLE handle, THREAD_DESCRIPTOR_INFORMATION *inf
 /**********************************************************************
  *             signal_init_threading
  */
-void signal_init_threading(void)
+void signal_init_threading(void)   /* Wine 11.22 dropped it; kept as a no-op, nothing calls it */
 {
 }
 
@@ -16878,15 +16921,13 @@ void signal_free_thread( TEB *teb )
 /**********************************************************************
  *		signal_init_process
  */
-void signal_init_process(void)
+void signal_init_process( TEB *teb )
 {
     struct sigaction sig_act;
-    struct ntdll_thread_data *thread_data = ntdll_get_thread_data();
-    void *kernel_stack = (char *)thread_data->kernel_stack + kernel_stack_size;
 
-    thread_data->syscall_frame = (struct syscall_frame *)kernel_stack - 1;
-
-    signal_alloc_thread( NtCurrentTeb() );
+    /* Wine 11.22: the kernel stack follows the signal stack in the thread data block */
+    alloc_syscall_frame( sizeof(struct syscall_frame) );
+    signal_alloc_thread( teb );
 
 #ifdef WINE_IOS
     /* Create TLS key for TEB storage (used by x18 binary patcher trampolines) */
@@ -16948,9 +16989,11 @@ static inline ULONG ios_wow_guest_in( const void *host, ULONG_PTR wow_base )
     return host ? (ULONG)((ULONG_PTR)host - wow_base) : 0;
 }
 
-void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, BOOL suspend, TEB *teb )
+void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, TEB *teb )
 {
-    struct syscall_frame *frame = ((struct ntdll_thread_data *)&teb->GdiTebBatch)->syscall_frame;
+    /* Wine 11.22: `suspend` comes from the thread data (set by server_ios.c) */
+    BOOL suspend = get_thread_data()->suspend;
+    struct syscall_frame *frame = ((struct teb_data *)&teb->GdiTebBatch)->syscall_frame;
     CONTEXT *ctx, context = { CONTEXT_ALL };
     I386_CONTEXT *i386_context;
     ARM_CONTEXT *arm_context;
@@ -16979,7 +17022,7 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, BOOL suspend, 
     void *proc_wow_peb = (wow_child_peb && wow_base) ? (char *)teb->Peb + page_size : (void *)wow_peb;
 #define IOS_WOW_GUEST_IN(ptr) ios_wow_guest_in( (ptr), wow_base )
 
-    if ((i386_context = get_cpu_area( IMAGE_FILE_MACHINE_I386 )))
+    if ((i386_context = get_cpu_area( get_thread_data(), IMAGE_FILE_MACHINE_I386 )))
     {
         XMM_SAVE_AREA32 *fpu = (XMM_SAVE_AREA32 *)i386_context->ExtendedRegisters;
         i386_context->ContextFlags = CONTEXT_I386_ALL;
@@ -16998,7 +17041,7 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, BOOL suspend, 
         fpu->MxCsr = 0x1f80;
         fpux_to_fpu( &i386_context->FloatSave, fpu );
     }
-    else if ((arm_context = get_cpu_area( IMAGE_FILE_MACHINE_ARMNT )))
+    else if ((arm_context = get_cpu_area( get_thread_data(), IMAGE_FILE_MACHINE_ARMNT )))
     {
         arm_context->ContextFlags = CONTEXT_ARM_ALL;
         arm_context->R0 = IOS_WOW_GUEST_IN( entry );
@@ -17347,10 +17390,10 @@ __ASM_GLOBAL_FUNC( signal_start_thread,
                    __ASM_CFI(".cfi_rel_offset 28,0x58\n\t")
                    "add x5, x29, #0xc0\n\t"     /* syscall_cfa */
                    /* set syscall frame */
-                   "ldr x4, [x3, #0x378]\n\t"   /* thread_data->syscall_frame */
+                   "ldr x4, [x2, #0x378]\n\t"   /* thread_data->syscall_frame */
                    "cbnz x4, 1f\n\t"
                    "sub x4, sp, #0x330\n\t"     /* sizeof(struct syscall_frame) */
-                   "str x4, [x3, #0x378]\n\t"   /* thread_data->syscall_frame */
+                   "str x4, [x2, #0x378]\n\t"   /* thread_data->syscall_frame */
                    "1:\tstr wzr, [x4, #0x10c]\n\t" /* frame->restore_flags */
                    "stp xzr, x5, [x4, #0x110]\n\t" /* frame->prev_frame,syscall_cfa */
                    /* switch to kernel stack */

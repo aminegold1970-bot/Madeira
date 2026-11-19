@@ -435,7 +435,15 @@ int send_thread_signal( struct thread *thread, int sig )
  * one is derived rather than documented, so it is VALIDATED at runtime and any
  * implausible value makes the whole substitution fall through. */
 #define IOS_TEB_SYSCALL_FRAME_OFF  0x378
-#define IOS_TEB_KERNEL_STACK_OFF   0x3a8
+/* ml1122 (Wine 11.22): the kernel stack pointer is no longer in the TEB. The unix thread
+ * data moved to its own block (struct thread_data, unix_private.h): 64 KiB holding the
+ * header and the signal stack, then the 1 MiB kernel stack. virtual_ios.c init_teb()
+ * stores that block's address in teb_data.cpu_data[15] = TEB + 0x2f0 + 15*8 (the same
+ * slot signal_arm64_ios.c calls IOS_TEB_THREAD_DATA_SLOT), so the kernel stack base is
+ * that address + 0x10000. Still validated by the callers (kstack < frame, sp in range),
+ * so a wrong value falls through as before. */
+#define IOS_TEB_THREAD_DATA_OFF    0x368
+#define IOS_THREAD_DATA_KSTACK_OFF 0x10000
 /* struct syscall_frame (unix/signal_arm64.c): x[29] 000, fp 0e8, lr 0f0, sp 0f8,
  * pc 100, cpsr 108; sizeof == 0x330. */
 #define IOS_SCF_FP    0x0e8
@@ -485,6 +493,16 @@ static int ios_safe_read( uint64_t addr, void *buf, unsigned int size )
                                 (mach_vm_size_t)size, (mach_vm_address_t)buf, &got ))
         return 0;
     return got == size;
+}
+
+/* kernel stack base of the thread that owns `teb` (see IOS_TEB_THREAD_DATA_OFF) */
+static int ios_read_kernel_stack( uint64_t teb, uint64_t *kstack )
+{
+    uint64_t data = 0;
+
+    if (!ios_safe_read( teb + IOS_TEB_THREAD_DATA_OFF, &data, 8 ) || !data || (data & 0xffff)) return 0;
+    *kstack = data + IOS_THREAD_DATA_KSTACK_OFF;
+    return 1;
 }
 
 /* ================= ml730 REAL THREAD SUSPENSION (opt-in) =================
@@ -686,7 +704,7 @@ static uint64_t ios_wow_syscall_frame( struct thread *thread, uint64_t sp )
 
     if (!thread->teb) return 0;
     if (!ios_safe_read( (uint64_t)thread->teb + IOS_TEB_SYSCALL_FRAME_OFF, &frame, 8 ) ||
-        !ios_safe_read( (uint64_t)thread->teb + IOS_TEB_KERNEL_STACK_OFF, &kstack, 8 ))
+        !ios_read_kernel_stack( (uint64_t)thread->teb, &kstack ))
         return 0;
     if (!frame || !kstack || (frame & 7) || kstack >= frame || sp < kstack || sp > frame) return 0;
     return frame;
@@ -968,7 +986,7 @@ int ios_fill_thread_context( struct thread *thread,
         uint64_t frame = 0, kstack = 0;
         uint64_t sp = native->ctl.arm64_regs.sp;
         if (ios_safe_read( (uint64_t)thread->teb + IOS_TEB_SYSCALL_FRAME_OFF, &frame, 8 ) &&
-            ios_safe_read( (uint64_t)thread->teb + IOS_TEB_KERNEL_STACK_OFF, &kstack, 8 ) &&
+            ios_read_kernel_stack( (uint64_t)thread->teb, &kstack ) &&
             frame && kstack && !(frame & 7) && kstack < frame && sp >= kstack && sp <= frame)
         {
             unsigned char f[IOS_SCF_SIZE];
@@ -1019,7 +1037,7 @@ int ios_fill_thread_context( struct thread *thread,
             uint64_t sp = native->ctl.arm64_regs.sp;
             uint64_t mach_pc = native->ctl.arm64_regs.pc;   /* before substitution */
             if (ios_safe_read( (uint64_t)thread->teb + IOS_TEB_SYSCALL_FRAME_OFF, &frame, 8 ) &&
-                ios_safe_read( (uint64_t)thread->teb + IOS_TEB_KERNEL_STACK_OFF, &kstack, 8 ) &&
+                ios_read_kernel_stack( (uint64_t)thread->teb, &kstack ) &&
                 frame && kstack && !(frame & 7) && kstack < frame &&
                 sp >= kstack && sp <= frame)
             {
