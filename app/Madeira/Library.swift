@@ -2237,7 +2237,7 @@ final class LibraryModel: ObservableObject {
                 var next = self.entries
                 guard let i = next.firstIndex(where: { $0.id == id }), next[i].loadedDirectX != found else { return }
                 next[i].loadedDirectX = found
-                if self.persist(next) { LogStore.shared.log("[dx-pill] \(next[i].title): \(found) loaded this run") }
+                if self.persist(next, metadata: [id]) { LogStore.shared.log("[dx-pill] \(next[i].title): \(found) loaded this run") }
             }
         }
     }

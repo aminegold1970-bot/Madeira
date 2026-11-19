@@ -41,16 +41,20 @@ enum DirectXPill {
 
     /// The pill's text for the part of the log at `url` from byte `offset` on (this run), read in
     /// 1 MB pieces cut at line ends; nil when no API DLL loaded or the file cannot be read. A log
-    /// that is shorter than `offset` (rotated) is read from its start.
+    /// that is shorter than `offset` (rotated) is read from its start. It stops at the size the file had
+    /// when the scan began, so a game started meanwhile is not counted for this run.
     static func scan(_ url: URL, from offset: UInt64) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
-        guard (try? handle.seek(toOffset: offset <= size ? offset : 0)) != nil else { return nil }
+        let first = offset <= size ? offset : 0
+        guard (try? handle.seek(toOffset: first)) != nil else { return nil }
+        var left = size - first
         var found = Set<Int>()
         var carry = Data()
         while true {
-            let chunk = try? handle.read(upToCount: 1 << 20)
+            let chunk = left == 0 ? nil : (try? handle.read(upToCount: Int(min(left, 1 << 20))))
+            left -= UInt64(chunk?.count ?? 0)
             let end = chunk?.isEmpty ?? true
             var data = carry
             if let chunk { data.append(chunk) }

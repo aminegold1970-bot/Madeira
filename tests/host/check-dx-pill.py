@@ -34,6 +34,9 @@ check('if DirectXPill.enabled, let dx = entry.loadedDirectX { texts.append(dx) }
 check('if DirectXPill.enabled { dxLogStart = DirectXPill.logSize() }' in lib, 'the run start offset is taken only with the switch on')
 check('if DirectXPill.enabled, let id = current { noteDirectX(id, from: dxLogStart) }' in lib, 'the end-of-run scan runs only with the switch on')
 check('entry.loadedDirectX = next[i].loadedDirectX' in lib, 'an older copy of an entry never overwrites the stored value')
+share = (app / 'GameSetupShare.swift').read_text(encoding='utf-8')
+check('"loadedDirectX",' in share.split('static let localKeys')[1].split(']')[0],
+      'a shared setup leaves out this device\'s DirectX pill (GameSetup.localKeys)')
 check('graphicsAPI' not in lib.split('static func formatTexts')[1].split('static func sizeText')[0],
       'no pill is read from the program (graphicsAPI) again')
 
