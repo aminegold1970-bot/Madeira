@@ -591,24 +591,25 @@ struct NewLookDownloadsPage: View {
     @ObservedObject private var downloads = NewLookDownloads.shared
     var top = 0
     let stores: () -> Void
+    /// The console look (FluxScreens.swift): on a wide page the downloads are a rail, and the
+    /// picked one is beside it with its steps and buttons.
+    @AppStorage(FluxLook.key) private var consoleLook = true
+    /// The download on the stage; nil or one that is gone: the running one, else the first.
+    @State private var fluxPicked: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        let now = downloads.rows.first(where: \.active)
-        let failed = downloads.rows.filter(\.failed)
-        let waiting = downloads.rows.filter { !$0.failed && $0.id != now?.id }
-        let first = now ?? failed.first ?? waiting.first
-        NewLookListPage(top: top, topID: first.map { Self.rowID($0) }) {
-            if let now {
-                Section {
-                    nowRow(now)
-                    ForEach(Self.steps(now)) { NewLookStepTile(step: $0, plain: true) }
-                    buttons(now, speed: true)
-                } header: { Text(L("Now")) }
-            }
-            if !failed.isEmpty {
-                Section { ForEach(failed) { row($0) } } header: { Text(L("Needs attention")) }
-            }
-            if !waiting.isEmpty {
-                Section { ForEach(waiting) { row($0) } } header: { Text(L("Waiting")) }
+        Group {
+            // Off: the list, built as it always was (no wrapper around it).
+            if FluxLook.allowed, consoleLook {
+                GeometryReader { geo in
+                    if geo.size.width >= FluxLook.splitWidth, !typeSize.isAccessibilitySize, !downloads.rows.isEmpty {
+                        fluxSplit(geo.size.width)
+                    } else {
+                        list
+                    }
+                }
+            } else {
+                list
             }
         }
         .overlay {
@@ -635,6 +636,70 @@ struct NewLookDownloadsPage: View {
             Text("A first install also deletes the files downloaded so far. An update or a repair only stops; the game stays.")
         }
         .background { NewLookPopupLayer(shown: downloads.confirm != nil) { downloads.confirm = nil } }
+    }
+
+    /// The page as one list (the console look off, an upright iPhone, or nothing downloading).
+    @ViewBuilder private var list: some View {
+        let now = downloads.rows.first(where: \.active)
+        let failed = downloads.rows.filter(\.failed)
+        let waiting = downloads.rows.filter { !$0.failed && $0.id != now?.id }
+        let first = now ?? failed.first ?? waiting.first
+        NewLookListPage(top: top, topID: first.map { Self.rowID($0) }) {
+            if let now {
+                Section {
+                    nowRow(now)
+                    ForEach(Self.steps(now)) { NewLookStepTile(step: $0, plain: true) }
+                    buttons(now, speed: true)
+                } header: { Text(L("Now")) }
+            }
+            if !failed.isEmpty {
+                Section { ForEach(failed) { row($0) } } header: { Text(L("Needs attention")) }
+            }
+            if !waiting.isEmpty {
+                Section { ForEach(waiting) { row($0) } } header: { Text(L("Waiting")) }
+            }
+        }
+    }
+
+    /// The console look's two panes: every download in the rail, in the list's order (the
+    /// running one, what failed, what waits), and the picked one on the stage. The running one
+    /// shows each of its steps; another shows its state, as its row in the list does.
+    private func fluxSplit(_ width: CGFloat) -> some View {
+        let now = downloads.rows.first(where: \.active)
+        let failed = downloads.rows.filter(\.failed)
+        let waiting = downloads.rows.filter { !$0.failed && $0.id != now?.id }
+        var all: [NewLookDownloads.Row] = []
+        if let now { all.append(now) }
+        all.append(contentsOf: failed.filter { $0.id != now?.id })
+        all.append(contentsOf: waiting)
+        let shown = all.first(where: { $0.id == fluxPicked }) ?? all.first
+        return FluxSplit(width: width) {
+            ForEach(all) { item in
+                FluxRailRow(id: "fx-dl-" + item.id, title: item.title,
+                            note: item.store.name + " · " + downloads.shownState(item),
+                            value: item.total > 0 && !item.failed ? "\(Int(item.fraction * 100))%" : nil,
+                            picked: item.id == shown?.id, action: { fluxPicked = item.id }) {
+                    NewLookStoreIcon(store: item.store, size: 32)
+                }
+            }
+        } stage: {
+            List {
+                if let shown {
+                    Section {
+                        if shown.active {
+                            // The buttons first: on an iPhone on its side they are on screen, in reach of the highlight.
+                            nowRow(shown)
+                            buttons(shown, speed: true)
+                            ForEach(Self.steps(shown)) { NewLookStepTile(step: $0, plain: true) }
+                        } else {
+                            row(shown)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .padNoSystemFocus()
+        }
     }
 
     private static func rowID(_ row: NewLookDownloads.Row) -> String { "dl-row-" + row.id }
@@ -1027,6 +1092,9 @@ struct NewLookStorePage: View {
     let add: () -> Void
     /// Runs once the page is on screen (opens a game picked in Search).
     var shown: () -> Void = {}
+    /// The page is the stage beside the console look's rail of stores (FluxScreens.swift), not a
+    /// pushed page: it has no layer of its own, so the highlight walks between it and the rail.
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var steam = SteamOwnedLibrary.shared
     @ObservedObject private var epic = EpicLibrary.shared
@@ -1059,7 +1127,7 @@ struct NewLookStorePage: View {
             }
             content
         }
-        .padLayer("store", back: { dismiss() }, page: true)
+        .modifier(FluxPageLayer(name: "store", embedded: embedded, back: { dismiss() }))
         .task { shown() }
         // Change the icon: Apple's action sheet for the choices about something you just chose
         // to do (Apple rulebook 10.33), then Apple's Photos or Files picker.
@@ -1820,6 +1888,9 @@ struct NewLookSettingsList: View {
     var top = 0
     let enableJIT: () -> Void
     let open: (SettingsPages.Page) -> Void
+    /// false: only how things stand, without the rows of pages (the console look's Overview;
+    /// its rail lists the pages: FluxScreens.swift).
+    var listsPages = true
     @ObservedObject private var jit = LibraryJITState.shared
     @ObservedObject private var starter = NewLookJITStart.shared
     @ObservedObject private var games = NewLookGames.shared
@@ -1852,7 +1923,7 @@ struct NewLookSettingsList: View {
                 Text(L("JIT lets games run fast. Madeira needs it to play.") + " "
                      + L("Memory+ lets games use more of this device's memory. It depends on how this copy of Madeira was signed."))
             }
-            ForEach(Array(SettingsPages.groups.enumerated()), id: \.offset) { _, group in
+            ForEach(Array((listsPages ? SettingsPages.groups : []).enumerated()), id: \.offset) { _, group in
                 let pages = group.1.filter(\.shown)
                 if !pages.isEmpty {
                     Section {
@@ -1894,9 +1965,11 @@ struct NewLookSettingsList: View {
 
 /// A Settings page: B goes back. The page is Apple's grouped form on its own background.
 struct NewLookSettingsChrome: ViewModifier {
+    /// The page is the stage beside the console look's rail (FluxScreens.swift): no layer of its own.
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
     func body(content: Content) -> some View {
-        content.padLayer("settings-page", back: { dismiss() }, page: true)
+        content.modifier(FluxPageLayer(name: "settings-page", embedded: embedded, back: { dismiss() }))
     }
 }
 

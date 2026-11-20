@@ -2820,6 +2820,12 @@ struct LibraryDetail: View {
     /// The page is pushed inside a tab's page stack, like any iPhone page (ux-review-0044 #1):
     /// its own pages (Display, Controls...) are pushed on that stack too.
     let stack: LibraryDetailStack
+    /// The console look (FluxScreens.swift): the game's art behind the page, and on a wide page
+    /// the name and Play in a pane of their own beside the settings.
+    @AppStorage(FluxLook.key) private var consoleLook = true
+    /// Goes up when this page replaces the game's cover file (FluxGameBackdrop reads it again).
+    @State private var artRevision = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var model = LibraryModel.shared
     @State private var importCover = false
     /// madeira-bcd: this game's own switches as the fork stores them (reloadBCD).
@@ -3716,7 +3722,7 @@ struct LibraryDetail: View {
                 let dir = LibraryModel.documents.appendingPathComponent("madeira-art", isDirectory: true)
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let name = entry.id.uuidString + ".jpg"; try jpeg.write(to: dir.appendingPathComponent(name), options: .atomic)
-                LibraryCoverCache.Source.coverFileChanged(named: name); entry.coverFile = name
+                LibraryCoverCache.Source.coverFileChanged(named: name); entry.coverFile = name; artRevision += 1
             } catch { self.error = error.localizedDescription }
         }
         .confirmationDialog("Remove this library entry? Your executable and saves stay in drive_c.", isPresented: $remove, titleVisibility: .visible) {
@@ -6594,10 +6600,14 @@ extension LibraryView {
                 }
             case .stores:
                 NavigationStack(path: $storesPath) {
-                    NewLookStoresPage(top: lookTop[.stores, default: 0],
-                                      open: { storesPath.append(NewLookRoute.store($0)) },
-                                      desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
-                        .modifier(NewLookTabRoot(title: item.title))
+                    // The console look's rail of stores beside the picked store's page, or the list
+                    // (FluxScreens.swift); each sets the page's title.
+                    FluxStoresRoot(title: item.title, top: lookTop[.stores, default: 0], open: { selected = $0 }, add: { browser = true },
+                                   desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry }) {
+                        NewLookStoresPage(top: lookTop[.stores, default: 0],
+                                          open: { storesPath.append(NewLookRoute.store($0)) },
+                                          desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
+                    }
                         .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                 }
             case .downloads:
@@ -6608,9 +6618,13 @@ extension LibraryView {
                 }
             case .settings:
                 NavigationStack(path: $settingsPath) {
-                    NewLookSettingsList(top: lookTop[.settings, default: 0], enableJIT: enableJIT,
-                                        open: { settingsPath.append(NewLookRoute.settings($0)) })
-                        .modifier(NewLookTabRoot(title: item.title))
+                    // The console look's rail of Settings pages beside the picked page, or the list
+                    // (FluxScreens.swift); each sets the page's title.
+                    FluxSettingsRoot(title: item.title, top: lookTop[.settings, default: 0], enableJIT: enableJIT,
+                                     startDock: startDock) {
+                        NewLookSettingsList(top: lookTop[.settings, default: 0], enableJIT: enableJIT,
+                                            open: { settingsPath.append(NewLookRoute.settings($0)) })
+                    }
                         .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                 }
             case .search:
@@ -6803,20 +6817,48 @@ extension LibraryDetail {
     var newLookPage: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 600
-            ScrollViewReader { reader in
-                List {
-                    Section {
-                        lookHero(wide: wide)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                            // The page's very top: the highlight on Play scrolls up to it, cover and all.
-                            .id("pad-top")
+            let flux = FluxLook.allowed && consoleLook
+            if flux, geo.size.width >= FluxLook.splitWidth, !typeSize.isAccessibilitySize {
+                // The console look on a wide page: the name and Play stay put on the leading side
+                // (the art behind the page stands in for the cover), the settings scroll beside them.
+                HStack(spacing: 0) {
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            lookHero(wide: false, cover: false)
+                                .padding(.horizontal, 20).padding(.vertical, 16)
+                                .id("pad-top")
+                        }
+                        .padScrollFollow(reader, toTop: ["gp-play"])
                     }
-                    lookSettings
-                    lookHelp
+                    .frame(width: FluxLook.rowRailWidth(geo.size.width))
+                    ScrollViewReader { reader in
+                        List {
+                            lookSettings
+                            lookHelp
+                        }
+                        .listStyle(.insetGrouped)
+                        .scrollContentBackground(.hidden)
+                        .padScrollFollow(reader)
+                    }
                 }
-                .listStyle(.insetGrouped)
-                .padScrollFollow(reader, toTop: ["gp-play"])
+                .background { FluxGameBackdrop(entry: entry, revision: artRevision) }
+            } else {
+                ScrollViewReader { reader in
+                    List {
+                        Section {
+                            lookHero(wide: wide)
+                                .listRowInsets(EdgeInsets())
+                                .listRowBackground(Color.clear)
+                                // The page's very top: the highlight on Play scrolls up to it, cover and all.
+                                .id("pad-top")
+                        }
+                        lookSettings
+                        lookHelp
+                    }
+                    .listStyle(.insetGrouped)
+                    .modifier(FluxGameList(on: flux, entry: entry, revision: artRevision))
+                    .padScrollFollow(reader, toTop: ["gp-play"])
+                }
             }
         }
         // X on a cover: start once Play is laid out, where it ends up (the starting screen grows
@@ -6834,7 +6876,8 @@ extension LibraryDetail {
     }
 
     /// Cover, name, where it is from and when it was played, and Play (the only filled button).
-    private func lookHero(wide: Bool) -> some View {
+    /// `cover` false: without the cover (the console look's wide page has the art behind it).
+    private func lookHero(wide: Bool, cover: Bool = true) -> some View {
         let playing = model.startingJIT == entry.id
         let info: String = {
             var parts: [String] = []
@@ -6881,9 +6924,11 @@ extension LibraryDetail {
                     }
                 }
             } else {
-                artwork(backdrop: false).frame(width: 140, height: 210)
-                    .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
-                Text(entry.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                if cover {
+                    artwork(backdrop: false).frame(width: 140, height: 210)
+                        .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
+                }
+                Text(entry.title).font(cover ? Font.largeTitle.bold() : Font.title.bold()).accessibilityAddTraits(.isHeader)
                 if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                 LibraryBadges(entry: entry)
                 playButton

@@ -300,7 +300,11 @@ import GameController
     /// The nearest item in the top layer that lies `direction` from `from`: mostly straight
     /// ahead, a little to the side when nothing is.
     func nearest(from: CGRect, direction: String, skip: Set<String>) -> String? {
+        // The console look's rails (FluxScreens.swift, ids "fx-..."): between a rail row and the page
+        // beside it Left and Right also take an item that does not line up, when none does.
         var best: (String, CGFloat)?
+        var loose: (String, CGFloat)?
+        let fromRail = focus?.hasPrefix("fx-") ?? false
         for (id, item) in items where item.layer == top.name && !skip.contains(id) && id != focus && item.frame.width > 0 {
             let f = item.frame
             let ahead: CGFloat, side: CGFloat
@@ -312,11 +316,17 @@ import GameController
             default: continue
             }
             // Left and right stay in the row: an item with no overlap at all is skipped.
-            if direction == "left" || direction == "right", side > 0 { continue }
+            if direction == "left" || direction == "right", side > 0 {
+                if id.hasPrefix("fx-") != fromRail {
+                    let score = max(0, ahead) + side * 3
+                    if loose == nil || score < loose!.1 { loose = (id, score) }
+                }
+                continue
+            }
             let score = max(0, ahead) + side * 3
             if best == nil || score < best!.1 { best = (id, score) }
         }
-        return best?.0
+        return best?.0 ?? loose?.0
     }
     /// How far apart two spans are (0 when they overlap).
     private func gap(_ a0: CGFloat, _ a1: CGFloat, _ b0: CGFloat, _ b1: CGFloat) -> CGFloat {

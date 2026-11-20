@@ -138,6 +138,8 @@ enum SettingsPages {
 struct SettingsPageView: View {
     let page: SettingsPages.Page
     var startDock: (DockGame, Bool) -> Void
+    /// The page is the stage beside the console look's rail of pages (FluxScreens.swift), not a pushed page.
+    var embedded = false
     @State private var sheet: SettingsSheet?
     @State private var refresh = 0
     @ObservedObject private var input = InputSettings.shared
@@ -154,7 +156,7 @@ struct SettingsPageView: View {
         Form { content }
             .navigationTitle(page.title).navigationBarTitleDisplayMode(.inline)
             // B goes back.
-            .modifier(NewLookSettingsChrome())
+            .modifier(NewLookSettingsChrome(embedded: embedded))
             .alert("Restart Madeira", isPresented: $restartNotice) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -240,7 +242,7 @@ struct SettingsPageView: View {
                 Toggle("Console look", isOn: $consoleLook)
                     .padItem("ap-console-look", cornerRadius: 12) { consoleLook.toggle() }
             } footer: {
-                Text("The Library shows a rail of covers, and the game you pick fills the screen. Turn it off for the grid of covers.")
+                Text("The Library shows a rail of covers, and the game you pick fills the screen. On a wide screen, Stores, Downloads and Settings show a rail beside the page, and a game's page shows its art behind it. Turn it off for the pages as they were.")
             }
         }
         Section {
