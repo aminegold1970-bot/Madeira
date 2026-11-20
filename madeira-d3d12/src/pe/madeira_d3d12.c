@@ -22449,7 +22449,8 @@ static int mad_swap_resize_window(struct mad_swapchain *s, UINT w, UINT h, RECT 
     typedef LONG (WINAPI *getlong_fn)(HWND, int);
     typedef BOOL (WINAPI *adjust_fn)(RECT *, DWORD, BOOL, DWORD);
     typedef BOOL (WINAPI *pos_fn)(HWND, HWND, int, int, int, int, UINT);
-    static LONG state;   /* 0 = not read yet, 1 = on, 2 = off */
+    /* On by default: a windowed swap chain resize also sizes the target. 0 turns it off (the old no-op). state: 0 = not read yet, 1 = on, 2 = off */
+    static LONG state;
     HMODULE u;
     is_window_fn is_window; getlong_fn getlong; adjust_fn adjust; pos_fn pos;
     DWORD style, exstyle;
