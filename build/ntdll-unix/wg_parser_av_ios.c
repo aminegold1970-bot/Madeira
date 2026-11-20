@@ -1037,6 +1037,27 @@ static int mav_connect_locked( struct mav_parser *p )
     {
         /* avformat_open_input freed the context (not our AVIO) */
         p->fmt = NULL;
+        /* wg-head (LOG ONLY): log avformat's error and the stream's first 16
+         * bytes (Resident Evil Village's intro video, 0.2.53).  Usually served
+         * from the probe data still in the AVIO buffer; MADEIRA_WG_HEAD_LOG=0 skips it. */
+        if (err != AVERROR_EXIT && err != AVERROR(EIO))
+        {
+            const char *off = getenv( "MADEIRA_WG_HEAD_LOG" );
+            if (!(off && off[0] == '0' && !off[1]) && avio_seek( p->avio, 0, SEEK_SET ) == 0)
+            {
+                unsigned char head[16];
+                char hex[16 * 3 + 1], txt[17];
+                int n = avio_read( p->avio, head, sizeof(head) ), k;
+                for (k = 0; k < n && k < 16; k++)
+                {
+                    snprintf( hex + 3 * k, 4, "%02x ", head[k] );
+                    txt[k] = head[k] >= 0x20 && head[k] < 0x7f ? (char)head[k] : '.';
+                }
+                hex[n > 0 ? 3 * k : 0] = 0; txt[n > 0 ? k : 0] = 0;
+                mav_log( "open failed (avformat error %d): size %llu, first %d bytes: %s|%s|",
+                         err, (unsigned long long)p->file_size, n, hex, txt );
+            }
+        }
         return mav_refuse( p, err == AVERROR_EXIT || err == AVERROR(EIO) ? MAV_E_IO : MAV_E_UNSUPPORTED,
                            "no enabled demuxer recognised the stream" );
     }
