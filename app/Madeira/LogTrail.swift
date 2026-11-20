@@ -377,6 +377,7 @@ enum LogTrail {
             if let background { lines.append("background=\(LogTrail.clock(background))") }
             if let lastError { lines.append("last-error=\(lastError)") }
             LogTrail.lock.unlock()
+            lines += AutoTune.markerLines()   // (auto-tune) where this run starts in the log
             guard let url = Self.markerURL else { return }
             try? (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
         }
@@ -414,6 +415,7 @@ enum LogTrail {
         // (get-help) Not after the background: iOS ending it there, or a swipe, is no game problem.
         if fields["background"] == nil, let game = fields["game"] {
             GetHelpCenter.stopped(title: game, windowsPath: fields["path"], why: "Madeira closed while it ran")
+            AutoTune.lastRunKilled(title: game, windowsPath: fields["path"], fields: fields)   // (auto-tune)
         }
         LogRuns.previousRun(String(words.dropFirst("[last-run] ".count)))
         RunLedger.unknownEnd(game: fields["game"] ?? "?", words: String(words.dropFirst("[last-run] ".count)))   // (run-ledger)
@@ -435,6 +437,7 @@ enum LogTrail {
         else if let id = entry.itchGameID { store = "itch \(id)" }
         else if let id = entry.eaOfferID { store = "EA \(id)" }
         write(.step, "[step] \(entry.title): play (\(store), \(entry.windowsPath))")
+        AutoTune.play()   // (auto-tune) where this run starts in the log
         LogRuns.start(title: entry.title, store: store, windowsPath: entry.windowsPath, settings: RunLedger.settingsText(entry))
     }
 
@@ -452,6 +455,7 @@ enum LogTrail {
         }
         session.inMenu = false; session.began = true
         lock.unlock()
+        if fresh { AutoTune.play() }   // (auto-tune) a start without Play: its run starts here in the log
         if !LogRuns.began(title: entry.title) {   // a start without Play: its run starts here
             LogRuns.start(title: entry.title, store: dock ? "Madeira Dock" : "", windowsPath: entry.windowsPath, settings: RunLedger.settingsText(entry))
             LogRuns.began(title: entry.title)
@@ -560,6 +564,9 @@ enum LogTrail {
         // (rate-after-run) Only a clean run: no Windows error or exit code other than 0 (even if the player pressed Stop), a window showed, no Wine crash.
         let badEnd = code.hasPrefix("Windows error") || (code.hasPrefix("exit code ") && !code.hasPrefix("exit code 0"))
         if !badEnd, crash == nil, shown != nil { GetHelpCenter.ratePrompt(title: title, windowsPath: windowsPath, seconds: total) }
+        // (auto-tune) Read this run's log: judge a fix being tried, or get an offer ready after a crash.
+        AutoTune.ended(title: title, windowsPath: windowsPath, started: Date().addingTimeInterval(-total), seconds: total,
+                       windowShown: shown != nil, ending: stoppedByItself ? .crashed : .played)
         LogRuns.ended(why + ", " + code + (dock.map { ", Madeira Dock result \($0)" } ?? "") + (crash.map { ", Wine: \($0)" } ?? ""), seconds: total,
                       quit: reason.map { $0.hasPrefix("the start failed") ? "start failed" : (shown == nil ? "user, no window" : "user") }
                           ?? (stoppedByItself ? "crash" : "normal"))

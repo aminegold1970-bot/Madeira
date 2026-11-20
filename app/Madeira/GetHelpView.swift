@@ -271,27 +271,47 @@ enum GetHelp {
 
     /// Adds the lines to the game's own config (and, get-help-steam-starts, sets Madeira Dock's
     /// "Steam starts" for Steam game `steamApp`) and keeps what Undo needs.
+    /// `source` (auto-tune-writer): Get Help, or auto-tune for one rule. Both go through here, so they share one record:
+    /// auto-tune never sets a key Get Help set, and Get Help's lines first take out an auto-tune block with the same key.
     static func apply(_ lines: [GetHelpCore.ConfigLine], steamStarts program: String? = nil, steamApp: Int? = nil,
-                      windowsPath: String, title: String) -> Applied {
+                      windowsPath: String, title: String, source: GetHelpCore.Source = .getHelp) -> Applied {
         let file = GameProfile(windowsPath: windowsPath)
         let date = Date().formatted(date: .abbreviated, time: .shortened)
-        let change = lines.isEmpty ? nil : GetHelpCore.apply(lines, to: file.text, date: date)
-        if let change {
-            file.text = change.text
-            guard file.text == change.text else {
-                LogStore.shared.log("[get-help] apply: could not write \(title)'s config", level: .error)
+        let tag = source.isAutoTune ? "[auto-tune]" : "[get-help]"
+        var record = Self.record(windowsPath) ?? GetHelpCore.Record(game: title, date: date, added: [])
+        let conflicts = GetHelpCore.conflicts(lines, source: source, record: Self.record(windowsPath))
+        var lines = lines
+        if !conflicts.dropKeys.isEmpty {
+            lines.removeAll { conflicts.dropKeys.contains($0.key.trimmingCharacters(in: .whitespaces)) }
+            LogStore.shared.log("\(tag) apply: left out \(conflicts.dropKeys.sorted().joined(separator: ", ")) for \(title): Get Help set it")
+        }
+        var text = file.text
+        if !conflicts.autoTuneBlocks.isEmpty {
+            let picked = conflicts.autoTuneBlocks
+            let removed = GetHelpCore.removing({ picked.contains($0) }, from: record)
+            text = GetHelpCore.undo(blocks: GetHelpCore.blocks(of: record), picked: { picked.contains($0) }, from: text)
+            record = removed.record ?? GetHelpCore.Record(game: title, date: date, added: [])
+            LogStore.shared.log("[get-help] apply: took out \(picked.count) auto-tune block(s) for \(title) that set the same setting(s)")
+        }
+        let change = lines.isEmpty ? nil : GetHelpCore.apply(lines, to: text, date: date, source: source)
+        if let change { text = change.text }
+        if text != file.text {
+            file.text = text
+            guard file.text == text else {
+                LogStore.shared.log("\(tag) apply: could not write \(title)'s config", level: .error)
                 return .failed
             }
         }
-        var record = Self.record(windowsPath) ?? GetHelpCore.Record(game: title, date: date, added: [])
         var count = 0
         if let change {
-            record.added += change.added
+            record = GetHelpCore.adding(change.added, source: source, date: date, to: record)
             let keys = change.added.filter { !$0.hasPrefix("#") }
             count += keys.count
-            LogStore.shared.log("[get-help] applied \(keys.count) line(s) to \(title)'s config: \(keys.joined(separator: "; "))")
+            LogStore.shared.log("\(tag) applied \(keys.count) line(s) to \(title)'s config: \(keys.joined(separator: "; "))")
         }
-        if let program, let steamApp, DockStartProgram.chosen(steamApp) != program {
+        if program != nil, steamApp != nil, source.isAutoTune {
+            LogStore.shared.log("[auto-tune] apply: Steam starts is Get Help's only; left as it is for \(title)")
+        } else if let program, let steamApp, DockStartProgram.chosen(steamApp) != program {
             let before = DockStartProgram.chosen(steamApp)
             DockStartProgram.setChosen(steamApp, program)
             // A second Apply keeps the choice from before the first, so Undo goes all the way back.
@@ -301,7 +321,8 @@ enum GetHelp {
             LogStore.shared.log("[get-help] applied Steam starts = \(program) to \(title) (app=\(steamApp), was \(before ?? "steam"))")
         }
         guard count > 0 else {
-            LogStore.shared.log("[get-help] apply: \(title) already has these setting(s)")
+            if !conflicts.autoTuneBlocks.isEmpty { save(record.added.isEmpty && record.steamStarts == nil ? nil : record, windowsPath) }
+            LogStore.shared.log("\(tag) apply: \(title) already has these setting(s)")
             return .already
         }
         record.date = date
@@ -309,13 +330,47 @@ enum GetHelp {
         return .added(count)
     }
 
-    /// Takes the lines Get Help added out of the game's config again.
+    /// (auto-tune-writer) Whether Get Help has lines (or a Steam starts choice) in this game's record.
+    static func hasGetHelp(_ record: GetHelpCore.Record) -> Bool {
+        record.steamStarts != nil || GetHelpCore.blocks(of: record).contains { !GetHelpCore.Source(tag: $0.source).isAutoTune }
+    }
+
+    /// (auto-tune-writer) When Get Help last added lines (for the Undo Get Help footer), else the record's date.
+    static func getHelpDate(_ record: GetHelpCore.Record) -> String {
+        GetHelpCore.blocks(of: record).last { !GetHelpCore.Source(tag: $0.source).isAutoTune }?.date ?? record.date
+    }
+
+    /// (auto-tune-writer) Takes auto-tune's lines out again: the newest block of `rule`, or every auto-tune block
+    /// when `rule` is nil. Get Help's lines stay. False when there was nothing to take out.
+    @discardableResult
+    static func undoAutoTune(windowsPath: String, title: String, rule: String? = nil) -> Bool {
+        guard let record = record(windowsPath) else { return false }
+        let all = GetHelpCore.blocks(of: record)
+        let mine = all.indices.filter {
+            let s = GetHelpCore.Source(tag: all[$0].source)
+            return s.isAutoTune && (rule == nil || s == .autoTune(rule!))
+        }
+        // By position: the newest block of the rule only, even when an older one looks the same.
+        let picked = Set(rule == nil ? mine : Array(mine.suffix(1)))
+        guard !picked.isEmpty else { return false }
+        let removed = GetHelpCore.removing(at: picked, from: record)
+        let file = GameProfile(windowsPath: windowsPath)
+        file.text = GetHelpCore.undo(blocks: all, pickedAt: { picked.contains($0) }, from: file.text)
+        save(removed.record, windowsPath)
+        LogStore.shared.log("[auto-tune] undo: took \(removed.lines.filter { !$0.hasPrefix("#") }.count) line(s) out of \(title)'s config")
+        return true
+    }
+
+    /// Takes the lines Get Help added out of the game's config again (auto-tune's lines stay).
     @discardableResult
     static func undo(windowsPath: String, title: String) -> Bool {
-        guard let record = record(windowsPath) else { return false }
+        guard let full = record(windowsPath) else { return false }
+        let isHelp: (GetHelpCore.Record.Block) -> Bool = { !GetHelpCore.Source(tag: $0.source).isAutoTune }
+        let split = GetHelpCore.removing(isHelp, from: full)
+        let record = GetHelpCore.Record(game: full.game, date: full.date, added: split.lines, steamStarts: full.steamStarts)
         if !record.added.isEmpty {
             let file = GameProfile(windowsPath: windowsPath)
-            file.text = GetHelpCore.undo(record.added, from: file.text)
+            file.text = GetHelpCore.undo(blocks: GetHelpCore.blocks(of: full), picked: isHelp, from: file.text)
         }
         // (get-help-steam-starts) "Steam starts" goes back, unless the player picked another program since.
         if let s = record.steamStarts {
@@ -327,7 +382,10 @@ enum GetHelp {
                 LogStore.shared.log("[get-help] undo: Steam starts left at \(current ?? "steam") for \(title): changed since Get Help set it")
             }
         }
-        save(nil, windowsPath)
+        // Auto-tune's blocks stay in the record; Steam starts went back above.
+        var left = split.record
+        left?.steamStarts = nil
+        save(left.flatMap { $0.added.isEmpty ? nil : $0 }, windowsPath)
         stopWatching(windowsPath)
         LogStore.shared.log("[get-help] undo: took \(record.added.filter { !$0.hasPrefix("#") }.count) line(s) out of \(title)'s config")
         return true
@@ -740,7 +798,7 @@ struct GetHelpUndoSection: View {
     @State private var undoCount = 0
     var body: some View {
         let _ = undoCount
-        if let record = GetHelp.record(windowsPath) {
+        if let record = GetHelp.record(windowsPath), GetHelp.hasGetHelp(record) {
             Section {
                 Button("Undo Get Help", systemImage: "arrow.uturn.backward") {
                     GetHelp.undo(windowsPath: windowsPath, title: title)
@@ -748,7 +806,7 @@ struct GetHelpUndoSection: View {
                     undone()
                 }
             } footer: {
-                Text(String(format: L("Takes out the settings Get Help added to this game on %@."), record.date))
+                Text(String(format: L("Takes out the settings Get Help added to this game on %@."), GetHelp.getHelpDate(record)))
             }
         }
     }

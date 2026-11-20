@@ -239,17 +239,21 @@ enum DebugLogging {
     /// How many setting lines Reset to clean state would take out: (Debug logging, Get Help).
     static func cleanCounts(windowsPath: String) -> (debug: Int, getHelp: Int) {
         let text = GameProfile(windowsPath: windowsPath).text
-        let added = GetHelp.record(windowsPath)?.added ?? []
-        let afterHelp = added.isEmpty ? text : GetHelpCore.undo(added, from: text)
+        // (auto-tune-writer) Counted with the same walk Reset takes the lines out with.
+        let record = GetHelp.record(windowsPath)
+        let afterHelp = record.map { GetHelpCore.undo(blocks: GetHelpCore.blocks(of: $0), picked: { _ in true }, from: text) } ?? text
         return (lineCount(afterHelp) - lineCount(apply(.off, to: afterHelp)), lineCount(text) - lineCount(afterHelp))
     }
 
-    /// Takes Get Help's added lines out through Get Help's own Undo (so its record goes the same way), then the
+    /// Takes Get Help's (and auto-tune's) added lines out through their own Undo (so its record goes the same way), then the
     /// Debug logging lines, in this game's own config only. Returns what was removed.
     @discardableResult
     static func resetToClean(windowsPath: String, title: String) -> (debug: Int, getHelp: Int) {
         let counts = cleanCounts(windowsPath: windowsPath)
-        if GetHelp.record(windowsPath) != nil { GetHelp.undo(windowsPath: windowsPath, title: title) }
+        if GetHelp.record(windowsPath) != nil {
+            GetHelp.undo(windowsPath: windowsPath, title: title)
+            GetHelp.undoAutoTune(windowsPath: windowsPath, title: title)   // (auto-tune-writer) its lines go too
+        }
         let file = GameProfile(windowsPath: windowsPath)
         let before = file.text
         let after = apply(.off, to: before)
