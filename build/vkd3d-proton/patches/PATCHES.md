@@ -1,7 +1,7 @@
 # vkd3d-proton patches
 
 Applied in numeric order by `build/vkd3d-proton/build.sh` (`patch -p1`) to upstream
-vkd3d-proton `750061ae2be846d19d6364628eaf5ea4beb8e619`. All three come from NutsEmu
+vkd3d-proton `4522cc1a8b1347f1ab1b0f7b14a23ed9444d95d1` (v3.1; the first three were written against 750061ae2b and apply unchanged). All three come from NutsEmu
 0.0.1 build 1382 (Evan Bolton, published corresponding source,
 `patches/vkd3d-proton/`), LGPL-2.1-or-later like vkd3d-proton. Each file's header keeps
 the origin and the dates NutsEmu gives. Madeira's copies (2026-10-12) change no code;

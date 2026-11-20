@@ -11,7 +11,7 @@ no focus.
 Source checks only (no Swift compiler here); the PC's typecheck and the build compile it.
 """
 from pathlib import Path
-import json, re, struct, sys
+import json, os, re, struct, sys
 
 root = Path(__file__).resolve().parents[2]
 app = root / 'app/Madeira'
@@ -155,7 +155,8 @@ check('if new == lookTab { lookReselect(new) } else { lookTab = new }' in librar
 for store, section in [('steam', 'SteamGamesSection('), ('epic', 'EpicGamesSection('), ('gog', 'GOGGamesSection('),
                        ('itch', 'ItchGamesSection('), ('ea', 'EAGamesSection(')]:
     check(f'case .{store}: {section}' in look, f'the {store} page is the store\'s own section')
-check('.padLayer("store", back: { dismiss() }, page: true)' in look and '"sp-back"' not in look,
+check('FluxPageLayer(name: "store", embedded: embedded, back: { dismiss() })' in look and '"sp-back"' not in look
+      and 'content.padLayer(name, back: back, page: true)' in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'app/Madeira/FluxScreens.swift')).read(),
       "B on a store's page goes back a page (the system Back button; no home-made one)")
 check('static var collapsible: Bool { false }' in steamgames, "a store's page never hides its games under a folded title")
 check('if let pad, PadHighlight.enabled { buttonStyle(PadCardStyle(id: pad, grid: grid)) }' in library
@@ -194,12 +195,13 @@ check('.modifier(NewLookOverlays())' in library, "the icon's Photos and Files pi
 # 6c. Stage 3: Settings and Search.
 pages_src = pages
 check('NewLookSettingsList(top: lookTop[.settings, default: 0], enableJIT: enableJIT,\n'
-      '                                        open: { settingsPath.append(NewLookRoute.settings($0)) })' in library,
+      '                                            open: { settingsPath.append(NewLookRoute.settings($0)) })' in library
+      and 'FluxSettingsRoot(title: item.title, top: lookTop[.settings, default: 0], enableJIT: enableJIT,' in library,
       "the Settings tab is Apple's grouped list of pages")
 check('SettingsPagesList(startDock: startDock).scrollContentBackground(.hidden)' not in library, 'the old Settings list is gone from the new look')
 check('case .settings(let page):\n            SettingsPageView(page: page, startDock: startDock)' in library,
       'a Settings page is the same page as before, pushed inside its tab (the tab bar stays)')
-check('.modifier(NewLookSettingsChrome())' in pages_src and '.padLayer("settings-page", back: { dismiss() }, page: true)' in look,
+check('.modifier(NewLookSettingsChrome(embedded: embedded))' in pages_src and 'FluxPageLayer(name: "settings-page", embedded: embedded, back: { dismiss() })' in look,
       'a Settings page: B goes back')
 check('NewLookLinkRow(id: "set-" + page.key, title: L(page.title), action: { open(page) }) {\n'
       '                                NewLookBadge(symbol: page.symbol, color: page.color)' in look
@@ -380,7 +382,7 @@ check('func isPaused(_ row: Row) -> Bool { flipped[row.id] ?? row.paused }' in l
 # 0053: Test 6 controller (LB/RB stuck over a pushed page; one stick push moved 2-3 rows).
 check('private var onTabPage: Bool { layers.dropFirst().allSatisfy(\\.page) }' in pad
       and 'if onTabPage { tabs?(command == "next" ? 1 : -1) }' in pad and 'if onTabPage { search?() }' in pad
-      and '.padLayer("store", back: { dismiss() }, page: true)' in look and '.padLayer("settings-page", back: { dismiss() }, page: true)' in look
+      and 'FluxPageLayer(name: "store", embedded: embedded, back: { dismiss() })' in look and 'FluxPageLayer(name: "settings-page", embedded: embedded, back: { dismiss() })' in look
       and '.padLayer("game", start: lookReturn ?? "gp-play", back: { lookBack() }, play: { start() }, page: true)' in library
       and '.padLayer("popup", back: close)' in look and 'page: true' not in look[look.index('struct NewLookPopupLayer'):look.index('// MARK: - Library')],
       'LB/RB and Y change tabs over a page pushed in a tab, never under a popup')
