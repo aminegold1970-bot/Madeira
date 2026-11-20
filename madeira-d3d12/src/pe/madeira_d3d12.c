@@ -22719,7 +22719,9 @@ struct mad_swap_factory {
     struct mad_queue *queue;
 };
 static int mad_swapfactory_enabled(void) {
-    static LONG state;   /* 0 = not read yet, 1 = on, 2 = off */
+    /* On by default; 0 turns off the swapchain-factory answer (a game's DX12 swapchain then fails as before).
+     * state: 0 = not read yet, 1 = on, 2 = off */
+    static LONG state;
     if (!state) {
         char v[8];
         DWORD n = GetEnvironmentVariableA("MADEIRA_D3D12_SWAP_FACTORY", v, sizeof v);

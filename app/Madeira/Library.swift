@@ -1952,6 +1952,7 @@ final class LibraryModel: ObservableObject {
         MetalHostView.shared.isHidden = false
         ProMotionIntent.apply(mode: entry.effectiveFPSMode)
         ThermalPacing.shared.begin()
+        SessionSummary.shared.begin(title: entry.title)   // (session-summary) one line on how the session ran
         if remember { var played = entry; played.lastPlayed = Date(); save(played) }
         // In the log, so a Library that shows another game first can be traced (Cameron, Nov 10).
         if remember {
@@ -2273,6 +2274,7 @@ final class LibraryModel: ObservableObject {
         MetalHostView.shared.isHidden = true
         ProMotionIntent.shared.setActive(false)
         ThermalPacing.shared.end()
+        SessionSummary.shared.end()   // (session-summary) the final line
         fputs("[frontend] returned to library\n", stderr)
         // madeira-log-trail: the end line, once Wine is done (LogTrail.swift).
         if Thread.isMainThread { MainActor.assumeIsolated { LogTrail.backInLibrary() } }

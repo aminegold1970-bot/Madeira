@@ -12,3 +12,5 @@ comments were reworded to leave out application names.
 | 0001-transform-feedback-and-texel-alignment-optional.patch | 2026-10-05 | No transform feedback or single-texel alignment: a warning instead of a device-creation failure (stream output then unavailable) |
 | 0002-no-layered-api-properties.patch | 2026-10-05 | The VK_KHR_maintenance7 layered-API properties chain is not queried (winevulkan faulted converting it back) |
 | 0003-kosmickrisp-shader-model-gates.patch | 2026-10-06 | On VK_DRIVER_ID_MESA_KOSMICKRISP only: feature level 12_0 without tiled resources, shader model past 6.0 without float32 denormal control, the compute-derivatives fallback for 6.6; plus one INFO line with the feature-level inputs (every driver) |
+| 0004-kosmickrisp-small-occlusion-pool.patch | Madeira, 2026-11-20 | Smaller occlusion query pools (env MADEIRA_KK_OCCLUSION_POOL = 0 turns it off; 64-4096 sets the size) |
+| 0005-placed-buffer-offset.patch | Madeira, 2026-11-20 | Placed buffers at the offset the heap needs (env MADEIRA_VKD3D_PLACED_BUFFER_OFFSET = 0 turns it off) |
