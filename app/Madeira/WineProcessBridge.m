@@ -1120,6 +1120,93 @@ static void madeira_prune_dead_farm_links(NSString *dir)
         dprintf(STDERR_FILENO, "[farm-names] removed %d dead bundle links from %s\n", pruned, dir.UTF8String);
 }
 
+/* OpenAL Soft (LGPL-2 or later), built by us as OpenAL32.dll (build/openal-soft/build.sh)
+ * and bundled as openal/arm64ec-windows (x64 programs) and openal/i386-windows (32-bit
+ * programs). Wine has no OpenAL of its own, and games that expect Creative's installer
+ * (BIT.TRIP BEAT's dep\oalinst.exe) end with c0000135 without it. A program's own
+ * OpenAL32.dll next to its exe is found first, so a game that ships one keeps using it.
+ *
+ * Rules, as madeira_link_wine_mono / madeira_link_wine_gecko:
+ *  - Any OpenAL32.dll in a farm, in any letter case, that is not our link (a real file such
+ *    as one Creative's oalinst.exe wrote, or a link pointing anywhere but this app's
+ *    openal/ folder) is the prefix's own: never removed or replaced, and no link of ours
+ *    is put next to it (the farm is case-sensitive, Wine's lookup is not).
+ *  - Only a symlink whose target is inside an app bundle's openal/ folder is ours and the
+ *    only thing ever removed.
+ *  - The EC file goes where madeira_setup_vulkan puts the Vulkan DLLs: system32 + sysx64
+ *    in an ARM64EC session, sysx64 only otherwise (x64 children of an aarch64 or i386
+ *    session, e.g. the Dock under Steam); the i386 file goes into syswow64.
+ * env.MADEIRA_OPENAL = 0: no link is made and our links from an earlier session are
+ * removed from system32, sysx64 and syswow64, so the prefix is back to stock (the old
+ * behaviour: no OpenAL32.dll unless the prefix or the game has its own). */
+static BOOL madeira_openal_link_is_ours(NSString *target)
+{
+    return target && [target rangeOfString:@".app/openal/"].location != NSNotFound;
+}
+
+static void madeira_overlay_openal(NSFileManager *fm, NSString *prefix, NSString *bundle,
+                                   BOOL has_i386_set, BOOL use_arm64ec)
+{
+    const char *e = getenv("MADEIRA_OPENAL");   /* 0: no OpenAL Soft link, and our earlier links are removed */
+    const BOOL off = (e && e[0] == '0');
+    NSString *ec = [bundle stringByAppendingPathComponent:@"openal/arm64ec-windows/OpenAL32.dll"];
+    NSString *x86 = [bundle stringByAppendingPathComponent:@"openal/i386-windows/OpenAL32.dll"];
+    NSString *farms[] = { @"system32", @"sysx64", @"syswow64" };
+    NSString *srcs[] = { ec, ec, x86 };
+    const BOOL wanted[] = { use_arm64ec, YES, has_i386_set };   /* EC: as madeira_setup_vulkan's dirs */
+
+    if (off)
+        dprintf(STDERR_FILENO, "[openal-soft] MADEIRA_OPENAL=0: off; nothing linked, earlier links of ours removed\n");
+    for (int i = 0; i < 3; i++) {
+        NSString *dir = [[prefix stringByAppendingPathComponent:@"drive_c/windows"] stringByAppendingPathComponent:farms[i]];
+        const BOOL want = !off && wanted[i] && access(srcs[i].fileSystemRepresentation, R_OK) == 0;
+        NSArray<NSString *> *names = [fm contentsOfDirectoryAtPath:dir error:nil];
+        NSMutableArray<NSString *> *ours = [NSMutableArray array];
+        NSString *own = nil;   /* the prefix's own OpenAL32.dll, any case */
+
+        if (!names) continue;   /* no such farm in this prefix: nothing to link or clean */
+        for (NSString *f in names) {
+            if ([f caseInsensitiveCompare:@"OpenAL32.dll"] != NSOrderedSame) continue;
+            NSString *path = [dir stringByAppendingPathComponent:f];
+            struct stat st;
+            if (lstat(path.fileSystemRepresentation, &st) != 0) continue;
+            if (S_ISLNK(st.st_mode) && madeira_openal_link_is_ours([fm destinationOfSymbolicLinkAtPath:path error:nil]))
+                [ours addObject:f];
+            else
+                own = f;   /* real file, or a link somewhere else (Documents): not ours */
+        }
+
+        BOOL keep = NO;
+        for (NSString *f in ours) {
+            NSString *path = [dir stringByAppendingPathComponent:f];
+            if (want && !own && !keep && [f isEqualToString:@"OpenAL32.dll"] &&
+                [[fm destinationOfSymbolicLinkAtPath:path error:nil] isEqualToString:srcs[i]]) {
+                keep = YES;   /* already this bundle's link */
+                continue;
+            }
+            if (unlink(path.fileSystemRepresentation) == 0 && !(want && !own))   /* a relink below logs "linked" */
+                dprintf(STDERR_FILENO, "[openal-soft] removed old link %s\\%s\n", farms[i].UTF8String, f.UTF8String);
+        }
+
+        if (own) {
+            if (want || ours.count)
+                dprintf(STDERR_FILENO, "[openal-soft] kept real file %s\\%s (the prefix's own); OpenAL Soft not linked there\n",
+                        farms[i].UTF8String, own.UTF8String);
+            continue;
+        }
+        if (!want) continue;
+        NSString *dst = [dir stringByAppendingPathComponent:@"OpenAL32.dll"];
+        if (!keep) {
+            if (![fm createSymbolicLinkAtPath:dst withDestinationPath:srcs[i] error:nil]) {
+                dprintf(STDERR_FILENO, "[openal-soft] FAILED to link %s\\OpenAL32.dll errno=%d\n", farms[i].UTF8String, errno);
+                continue;
+            }
+        }
+        dprintf(STDERR_FILENO, "[openal-soft] linked OpenAL Soft into %s (env.MADEIRA_OPENAL = 0 leaves it out)\n",
+                farms[i].UTF8String);
+    }
+}
+
 /* C:\windows\syswow64: the i386 farm, the Windows name for this pattern. A
  * 32-bit process's system32 is redirected here, and the unix loader's
  * machine -> directory mapping looks here for the 32-bit ntdll, kernel32 and
@@ -2660,6 +2747,7 @@ static void *wine_process_thread(void *arg) {
                 madeira_overlay_vcruntime32(fm, prefix);   /* VCRedist.swift's Microsoft x86 runtime */
                 madeira_overlay_xaudio2(fm, prefix, YES);   /* VCRedist.swift's XAudio2 2.7 */
             }
+            madeira_overlay_openal(fm, prefix, bundlePath, has_i386_set, use_arm64ec);   /* OpenAL Soft, only where the prefix has none */
             madeira_ensure_wine_inf_dirs(fm, prefix, has_i386_set);
             madeira_link_wine_mono(fm, prefix, bundlePath);
             madeira_link_wine_gecko(fm, prefix);
