@@ -854,7 +854,8 @@ enum DiscordLog {
     static let madeiraShare = 2 * 1024 * 1024
 
     /// Writes the report and the full log to a temporary "<game> log.txt". Off the main thread.
-    static func file(title: String?, report: String) -> URL? {
+    /// `gameFolder` (share-game-logs): the game (library path, program, other games), for its own log files (GameOwnLogs, LogsView.swift).
+    static func file(title: String?, report: String, gameFolder: GameOwnLogs.Game? = nil) -> URL? {
         let safe = (title ?? "Madeira").map { "/\\:?*\"<>|".contains($0) ? "-" : $0 }
         let name = String(String(safe).prefix(60)).trimmingCharacters(in: .whitespaces) + " log.txt"
         let url = LogFiles.shareFolder.appendingPathComponent(name)
@@ -876,16 +877,21 @@ enum DiscordLog {
         var extra = RunLedger.extras(title: title, log: log)
         if title == nil, log?.lastPathComponent == "madeira-log.txt" { extra += RunLedger.previousLaunchRun() }
         let extraData = Data(extra.utf8)
-        let reserve = (wantMadeira ? min(madeiraSize, madeiraShare) : 0) + extraData.count
+        // (share-game-logs) The game's own log files (a launcher's .log, Player.log, Steam's logs), after its run.
+        let gameData = Data(GameOwnLogs.section(game: gameFolder).utf8)
+        let reserve = (wantMadeira ? min(madeiraSize, madeiraShare) : 0) + extraData.count + gameData.count
         let added = log.map { appendFullLog($0, to: url, after: report.utf8.count, limit: maxBytes - reserve) } ?? 0
+        if !gameData.isEmpty, let out = try? FileHandle(forWritingTo: url) {
+            _ = try? out.seekToEnd(); out.write(gameData); try? out.close()
+        }
         var addedMadeira = 0
         if wantMadeira, let madeira {
-            addedMadeira = appendFullLog(madeira, to: url, after: report.utf8.count + added, limit: maxBytes - extraData.count)
+            addedMadeira = appendFullLog(madeira, to: url, after: report.utf8.count + added + gameData.count, limit: maxBytes - extraData.count)
         }
         if !extraData.isEmpty, let out = try? FileHandle(forWritingTo: url) {
             _ = try? out.seekToEnd(); out.write(extraData); try? out.close()
         }
-        LogStore.shared.log("[logs] share \(name) (\(report.utf8.count) bytes report + \(added) bytes full log + \(addedMadeira) bytes madeira-log.txt + \(extraData.count) bytes run history, scrubbed)")
+        LogStore.shared.log("[logs] share \(name) (\(report.utf8.count) bytes report + \(added) bytes full log\(gameData.isEmpty ? "" : " + \(gameData.count) bytes game's own logs") + \(addedMadeira) bytes madeira-log.txt + \(extraData.count) bytes run history, scrubbed)")
         return url
     }
 
@@ -1278,9 +1284,10 @@ struct DiscordLogButton: View {
         let entry = entry, made = report, shown = shown
         let game = entry.map(ClaudeHelp.gameText)
         let device = ClaudeHelp.deviceLine()
+        let folder = GameOwnLogs.game(for: entry)   // (share-game-logs) read on main
         DispatchQueue.global(qos: .userInitiated).async {
             let text = made ?? GetHelp.report(game: game, title: entry?.title, device: device, shown: shown)
-            let url = DiscordLog.file(title: entry?.title, report: text)
+            let url = DiscordLog.file(title: entry?.title, report: text, gameFolder: folder)
             DispatchQueue.main.async {
                 busy = false
                 if let url { file = DiscordLogFile(url: url) }
