@@ -6519,6 +6519,9 @@ extension LibraryView {
     /// at the top on an iPad, as the system places it. Re-tapping a tab goes back to its first page.
     var newLookBody: some View {
         lookTabView
+        // An iPhone on its side: a tap just beside Back, in the strip by the camera, goes back too
+        // (NewLookBackStrip watches the window's taps; it draws nothing).
+        .background { NewLookBackStrip().frame(width: 0, height: 0).accessibilityHidden(true) }
         .modifier(LibrarySheets(model: model, browser: $browser, selected: $selected, jit: jit))
         // A game's page: every way of opening one (a cover, the banner, Search, a store's game,
         // Add a game) sets `selected`; in the new look it is pushed on the open tab instead.
@@ -6647,8 +6650,6 @@ extension LibraryView {
             }
         }
         .modifier(NewLookTabChrome(tab: item))
-        // An iPhone on its side: a tap just beside Back, in the strip by the camera, goes back too.
-        .overlay { NewLookBackStrip() }
     }
 
     /// A tab, from the controller (LB/RB, Y) or a button on a page.

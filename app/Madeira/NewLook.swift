@@ -2213,53 +2213,95 @@ struct NewLookStepTile: View {
 // MARK: - Back, on an iPhone on its side
 
 /// On an iPhone on its side the bar's Back button starts after the camera's safe area (62 points
-/// on an iPhone 17 Pro Max), and a tap a few points to its left does nothing: Cameron's log of
-/// Nov 20 2026 (0.2.60) has ten taps at x 45 to 58 that missed Back (nine of them on the bar),
-/// and one at x 70 that went back. This is a clear strip over that part of the bar, as wide as the
-/// safe area and as tall as the bar: a tap on it goes back a page, exactly as Back does (the
-/// page stack's own pop). On a tab's first page, upright, and on an iPad there is no strip or it
-/// does nothing. env.MADEIRA_BACK_STRIP = 0 takes it away.
-struct NewLookBackStrip: View {
+/// on an iPhone 17 Pro Max), and a tap a few points to its left does nothing. Cameron's logs of
+/// Nov 20 2026: on 0.2.60 ten taps at x 45 to 58 missed Back and one at x 70 went back; on
+/// 0.2.64 twelve at x 48 to 61 missed and one at x 62 went back.
+///
+/// The first fix (0.2.64) was a clear SwiftUI strip laid over each tab's page stack. It never
+/// took a tap (no "back strip" line in his 0.2.64 log), so this one does not depend on how
+/// SwiftUI lays out or hit-tests over the bar: a watcher on the app's window (NewLookBackWatch,
+/// built like LogTrailTapWatch) sees each tap, and one in that strip, measured from the window's
+/// own safe area and the bar's own frame, pops the top page exactly as Back does (the page
+/// stack's own pop, so it works for a page pushed by a path and by a NavigationLink).
+/// No touch is ever taken from a view.
+/// env.MADEIRA_BACK_STRIP = 0 takes it away (read at app start).
+struct NewLookBackStrip: UIViewRepresentable {
     static let enabled = MadeiraConfig.flag("MADEIRA_BACK_STRIP")
-    var body: some View {
-        if Self.enabled {
-            GeometryReader { geo in
-                let inset = geo.safeAreaInsets.leading
-                if inset >= 30 {
-                    ZStack(alignment: .topLeading) {
-                        Color.clear.allowsHitTesting(false)
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .frame(width: inset, height: geo.safeAreaInsets.top + 80)
-                            .onTapGesture { Self.back() }
-                            .accessibilityHidden(true)
-                    }
-                    .ignoresSafeArea(.container, edges: [.leading, .top])
-                }
-            }
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        return probe
+    }
+    func updateUIView(_ view: Probe, context: Context) {}
+
+    /// Draws nothing: it is only how the watcher finds the window the library is in.
+    final class Probe: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard NewLookBackStrip.enabled, let window else { return }
+            NewLookBackTap.shared.install(on: window)
         }
     }
+}
 
+/// NewLookBackStrip's watcher: finds the window's taps in the strip and goes back a page.
+@MainActor final class NewLookBackTap {
+    static let shared = NewLookBackTap()
     /// When the strip last went back a page.
-    @MainActor private static var lastBack = Date.distantPast
+    private var lastBack = Date.distantPast
 
-    /// Takes the top page off the page stack on screen, as its Back button does. Nothing when a
-    /// sheet is up or the stack is on its first page.
-    @MainActor static func back() {
-        let window = UIApplication.shared.phoneScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first { $0.isKeyWindow }
-        // One page per tap: he taps again within a fraction of a second (the log), and a second
+    func install(on window: UIWindow) {
+        // Once per window, however often the probe comes and goes.
+        guard !(window.gestureRecognizers ?? []).contains(where: { $0 is NewLookBackWatch }) else { return }
+        window.addGestureRecognizer(NewLookBackWatch(target: nil, action: nil))
+        LogStore.shared.log("[new-look] back strip: on")
+    }
+
+    /// A tap that began at `point` on `hit`: back a page when it was in the strip. A tap near
+    /// the strip that does nothing says why in the log, so a miss can be read from a report.
+    func tapped(at point: CGPoint, in window: UIWindow, hit: UIView?) {
+        let rightToLeft = window.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let inset = rightToLeft ? window.safeAreaInsets.right : window.safeAreaInsets.left
+        // No strip upright or on an iPad (no side safe area); far from it nothing is logged.
+        let fromEdge = rightToLeft ? window.bounds.width - point.x : point.x
+        guard inset >= 30, fromEdge < inset, point.y < 110 else { return }
+        func skip(_ why: String) {
+            LogStore.shared.log("[new-look] back strip: no (\(why)) at \(Int(point.x)),\(Int(point.y))")
+        }
+        // In a game, its starting screen or first-time setup the library is not what is touched.
+        let model = LibraryModel.shared
+        // (Silent in a game: its taps in that corner are many and none of this page's business.)
+        guard model.current == nil, model.preparing == nil else { return }
+        guard !OnboardingModel.shared.presented else { return skip("setup") }
+        guard let root = window.rootViewController else { return skip("no root") }
+        guard root.presentedViewController == nil else { return skip("sheet up") }
+        guard let stack = Self.pushed(in: root) else { return skip("no pushed page") }
+        guard !stack.isNavigationBarHidden else { return skip("bar hidden") }
+        // Never on a button (Back itself) or a list's row. (Not "anything inside the page": left
+        // of the bar's own touch area the view under the finger most likely IS the page's own
+        // hosting view, which runs under the bar, so that test would refuse the very taps this is for.)
+        var view = hit
+        while let here = view {
+            if here is UIControl || here is UICollectionViewCell || here is UITableViewCell {
+                return skip("on \(LogTrail.shortType(here))")
+            }
+            view = here.superview
+        }
+        let bar = stack.navigationBar.convert(stack.navigationBar.bounds, to: window)
+        guard bar.height > 0, point.y < bar.maxY else {
+            return skip("under the bar \(Int(bar.minY))-\(Int(bar.maxY))")
+        }
+        // One page per tap: he taps again within a fraction of a second (the logs), and a second
         // pop while the first is still moving would take another page off.
-        guard let root = window?.rootViewController, root.presentedViewController == nil,
-              let stack = pushed(in: root), stack.transitionCoordinator == nil,
-              Date().timeIntervalSince(lastBack) > 0.6 else { return }
+        guard stack.transitionCoordinator == nil else { return skip("page still moving") }
+        guard Date().timeIntervalSince(lastBack) > 0.6 else { return skip("just went back") }
         lastBack = Date()
         stack.popViewController(animated: true)
-        LogStore.shared.log("[new-look] back strip: back a page")
+        LogStore.shared.log("[new-look] back strip: back a page at \(Int(point.x)),\(Int(point.y)) on \(hit.map { LogTrail.shortType($0) } ?? "-")")
     }
 
     /// The page stack that is on screen with a page pushed on it (the other tabs' stacks are not in the window).
-    @MainActor private static func pushed(in controller: UIViewController) -> UINavigationController? {
+    private static func pushed(in controller: UIViewController) -> UINavigationController? {
         if let stack = controller as? UINavigationController, stack.viewControllers.count > 1,
            stack.viewIfLoaded?.window != nil { return stack }
         for child in controller.children {
@@ -2267,4 +2309,39 @@ struct NewLookBackStrip: View {
         }
         return nil
     }
+}
+
+/// Sees each tap on the window and never takes it, exactly as LogTrailTapWatch does (the
+/// recognizer that logged every one of his missed taps, so this path is known to get them):
+/// it never has to be recognized, cannot prevent or be prevented, and acts when the finger lifts.
+final class NewLookBackWatch: UIGestureRecognizer {
+    private var start: CGPoint?
+    private weak var hit: UIView?
+    private var startTime = Date()
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard touches.count == 1, let touch = touches.first, let view else { state = .failed; return }
+        start = touch.location(in: view); hit = touch.view; startTime = Date()
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let start, let touch = touches.first, let view else { return }
+        let p = touch.location(in: view)
+        if abs(p.x - start.x) > 12 || abs(p.y - start.y) > 12 { state = .failed }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let start, let window = view as? UIWindow, Date().timeIntervalSince(startTime) < 1 {
+            let hit = self.hit
+            MainActor.assumeIsolated { NewLookBackTap.shared.tapped(at: start, in: window, hit: hit) }
+        }
+        state = .failed
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    override func reset() { super.reset(); start = nil; hit = nil }
 }
