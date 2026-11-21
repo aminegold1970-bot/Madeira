@@ -418,6 +418,7 @@ enum LogTrail {
             AutoTune.lastRunKilled(title: game, windowsPath: fields["path"], fields: fields)   // (auto-tune)
         }
         LogRuns.previousRun(String(words.dropFirst("[last-run] ".count)))
+        FlightRecorder.lastRunDied()   // (flight-recorder)
         RunLedger.unknownEnd(game: fields["game"] ?? "?", words: String(words.dropFirst("[last-run] ".count)))   // (run-ledger)
     }
 
@@ -847,6 +848,7 @@ enum LogRuns {
         let number = runs[i].number
         let run = runs[i]
         lock.unlock()
+        if run.began { FlightRecorder.runEnded(started: run.started) }   // (flight-recorder) before [run-end], inside the run
         LogStore.shared.log("[run-end] #\(number)")
         writeHeader()
         RunLedger.ended(run: run, words: words, seconds: seconds, quit: quit)   // (run-ledger)
@@ -1191,5 +1193,152 @@ enum RunLedger {
         var first: String?
         if let log { LogLines.scan(in: log) { first = $0; return false } }
         return (tailText(game: title) ?? "") + gameRuns(title: title, skipping: first)
+    }
+}
+
+// MARK: - (flight-recorder) Wine's ring of extra traces, copied into the log when a run ends
+//
+// Cameron, Nov 21: "is there like an ultimate perfect log that we can make every time? ... you always
+// have to add stuff to it". Wine (dlls/ntdll/unix/debug.c, flight_take) formats a few extra trace
+// channels (by default DLL loads and the loader's, process and thread code's warnings) into a fixed
+// ring in Library/Caches/flight-recorder.bin instead of the log, so they cost no log writes and no
+// LogStore parsing. The file outlives a crash or an iOS kill; it is not in Documents (no Files app,
+// no backup). When a game run ends (Stop, quit, a crash, the game closing), its last 60 s go into
+// madeira-log.txt just before [run-end], so every shared log and Get Help report carries them. After
+// Madeira itself died mid-game ([last-run]), they go at the end of madeira-log.prev.txt.
+//
+// Lines are scrubbed (PrivacyScrub), repeats are counted, at most 256 KB (newest) go in. The log's
+// own readers skip "] [flight] " lines (LogStore.shouldDropLine, HelpReport.noiseTags, LogSummary).
+// Off switch: env.MADEIRA_FLIGHT = 0 (Wine adds no channels; nothing is copied).
+// Also: env.MADEIRA_FLIGHT_CHANNELS = trace+seh,trace+module (only trace+/warn+ entries) for more,
+//       env.MADEIRA_FLIGHT_MB = <1-64> for the ring's size (default 8). Wine reads these once per
+//       Madeira launch.
+// Layout (keep in step with debug.c): 4096-byte header {magic "MFR1", slot size, slots, version,
+// next (UInt64 @16), opened_ms (UInt64 @24)}, then slots of 512 bytes {seq (0 = being written), ms,
+// len (UInt16 @16), text @20}.
+enum FlightRecorder {
+    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_FLIGHT") }
+    static let window: TimeInterval = 60
+    static let maxBytes = 256 * 1024
+    static let fileName = "flight-recorder.bin"
+    static let tag = "] [flight] "
+
+    static var url: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent(fileName)
+    }
+
+    struct Line { let seq: UInt64; let ms: UInt64; let text: String }
+
+    /// The finished lines written from `fromMS` to `toMS`, oldest first, and the ring's header numbers.
+    /// A plain read (not mapped): Wine may replace the file at the next start.
+    static func lines(fromMS: UInt64, toMS: UInt64) -> (lines: [Line], written: UInt64, opened: UInt64, newest: UInt64) {
+        guard let url, let data = try? Data(contentsOf: url), data.count >= 4096 else { return ([], 0, 0, 0) }
+        return data.withUnsafeBytes { raw in
+            func u32(_ at: Int) -> UInt32 { raw.loadUnaligned(fromByteOffset: at, as: UInt32.self) }
+            func u64(_ at: Int) -> UInt64 { raw.loadUnaligned(fromByteOffset: at, as: UInt64.self) }
+            guard u32(0) == 0x3152464d, u32(4) == 512, u32(12) == 1 else { return ([], 0, 0, 0) }
+            let slots = Int(u32(8)), written = u64(16), opened = u64(24)
+            guard slots > 0, 4096 + slots * 512 <= raw.count else { return ([], 0, 0, 0) }
+            var out: [Line] = []
+            var newest: UInt64 = 0
+            for i in 0..<slots {
+                let at = 4096 + i * 512
+                let seq = u64(at)
+                // A slot holds line seq-1 at index (seq-1) % slots; anything else is torn or stale.
+                guard seq != 0, seq <= written, Int((seq - 1) % UInt64(slots)) == i else { continue }
+                let ms = u64(at + 8)
+                newest = max(newest, ms)
+                guard ms >= fromMS, ms <= toMS else { continue }   // time first: only these are decoded
+                let len = min(Int(raw.loadUnaligned(fromByteOffset: at + 16, as: UInt16.self)), 492)
+                let bytes = UnsafeRawBufferPointer(rebasing: raw[(at + 20)..<(at + 20 + len)])
+                out.append(Line(seq: seq, ms: ms, text: String(decoding: bytes, as: UTF8.self)))
+            }
+            out.sort { $0.seq < $1.seq }
+            return (out, written, opened, newest)
+        }
+    }
+
+    static func ms(_ date: Date) -> UInt64 { UInt64(max(0, date.timeIntervalSince1970 * 1000)) }
+
+    /// The block for the log, "" when off or nothing is in the window. `died`: the run's end is the
+    /// ring's newest line, and nothing older than the launch that wrote it.
+    static func block(from: Date?, to: Date = Date(), died: Bool = false, why: String) -> String {
+        guard enabled else { return "" }
+        var toMS = ms(to) + 2000
+        var fromMS = from.map(ms) ?? 0
+        if died {
+            // First pass for the newest line and the launch it came from.
+            let probe = lines(fromMS: UInt64.max, toMS: UInt64.max)
+            guard probe.newest > 0 else { return "" }
+            toMS = probe.newest
+            fromMS = max(fromMS, probe.opened)
+        }
+        fromMS = max(fromMS, toMS > UInt64(window * 1000) ? toMS - UInt64(window * 1000) : 0)
+        let (picked, written, _, _) = lines(fromMS: fromMS, toMS: toMS)
+        guard !picked.isEmpty else { return "" }
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.dateFormat = "HH:mm:ss.SSS"
+        // Newest first, so the cap keeps the end; reversed at the end.
+        var body: [String] = []
+        var size = 0, shown = 0, cut = 0
+        var last: String?
+        var repeats = 0
+        func flushRepeat() {
+            if repeats > 0 { body.append("    (the line below \(repeats) more time\(repeats == 1 ? "" : "s"))"); repeats = 0 }
+        }
+        for line in picked.reversed() {
+            if size >= maxBytes { cut += 1; continue }
+            let stamp = "[\(clock.string(from: Date(timeIntervalSince1970: Double(line.ms) / 1000)))" + tag
+            // A slot can hold several lines of one trace: each gets the tag.
+            for part in line.text.split(separator: "\n", omittingEmptySubsequences: true).reversed() {
+                let text = PrivacyScrub.line(String(part))
+                if text == last { repeats += 1; continue }
+                flushRepeat()
+                last = text
+                let out = stamp + text
+                body.append(out)
+                size += out.utf8.count + 1
+            }
+            shown += 1
+        }
+        flushRepeat()
+        var head = "=== Flight recorder (\(why)): Wine's extra traces, up to the last \(Int(window)) s, \(shown) lines"
+        if cut > 0 { head += ", \(cut) older lines left out (256 KB cap)" }
+        head += "; \(written) lines recorded since the ring was made ==="
+        return ([head] + body.reversed() + ["=== end of flight recorder ==="]).joined(separator: "\n") + "\n"
+    }
+
+    /// Appends `text` to a log file with O_APPEND, so Wine's own appends are never overwritten.
+    static func append(_ text: String, to url: URL) {
+        guard !text.isEmpty else { return }
+        let fd = open(url.path, O_WRONLY | O_APPEND)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        let data = Data(text.utf8)
+        _ = data.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+    }
+
+    /// A run ended: its last 60 s into madeira-log.txt (before its [run-end] line). Only the
+    /// lines in the window are decoded and at most 256 KB scrubbed, so this stays short.
+    static func runEnded(started: Date) {
+        let text = block(from: started.addingTimeInterval(-5), why: "the end of this game run")
+        guard !text.isEmpty else { LogStore.shared.log("[flight-recorder] nothing recorded for this run"); return }
+        LogStore.shared.flushRepeats()   // a held-back repeat count belongs before the block
+        append(text, to: LogStore.shared.logURL)
+        LogStore.shared.log("[flight-recorder] \(text.utf8.count) bytes copied into the log")
+    }
+
+    /// Madeira died while a game ran: the ring's last 60 s go to the end of madeira-log.prev.txt.
+    static func lastRunDied() {
+        guard enabled, let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let prev = docs.appendingPathComponent("madeira-log.prev.txt")
+        DispatchQueue.global(qos: .utility).async {
+            guard FileManager.default.fileExists(atPath: prev.path) else { return }
+            let text = block(from: nil, died: true, why: "the last 60 s before Madeira closed")
+            guard !text.isEmpty else { return }
+            append("\n" + text, to: prev)
+            LogStore.shared.log("[flight-recorder] the previous run's last 60 s (\(text.utf8.count) bytes) were added to madeira-log.prev.txt")
+        }
     }
 }

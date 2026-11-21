@@ -43,7 +43,7 @@ enum HelpReport {
         "[srv-stuck]", "[srv-own]", "[srv-queues]", "[mach-deliver]", "[mach_exc]", "[waiters]", "[winios",
         "[placed]", "[thread-sample]", "[xlate-exec]", "[alert-ring]", "[footprint]", "[freeze] alive",
         "[ios_audio]", "[hwinput]", "[bigres-use]", "[draw-dump]", "[fdtrace]", "[x18-", "[cs-life]",
-        "[mem-census]", "[span-census]", "[bc-census]", "[rip-profile]",
+        "[mem-census]", "[span-census]", "[bc-census]", "[rip-profile]", "] [flight] ",
     ]
 
     /// Wine ended: the tail is taken here, so idle lines after the game don't push the end out.

@@ -152,6 +152,7 @@ enum LogSummary {
 
         mutating func feed(_ raw: String) {
             let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+            if line.contains(FlightRecorder.tag) { return }   // (flight-recorder) Wine's copied traces are no new facts
             if let time = LogSummary.timestamp(line) {
                 if facts.firstTime == nil { facts.firstTime = time }
                 facts.lastTime = time
