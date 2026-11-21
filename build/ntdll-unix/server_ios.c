@@ -1216,6 +1216,29 @@ static void ios_thread_sampler_pass(int burst)
             }
             wine_log_write("%s", line);
             printed++;
+            /* iOS-Madeira bo3-ring-sample (Nov 21 2026): Black Ops III's main thread spends 12+ minutes
+             * at 100% CPU inside its anti-tamper code with no crash, so the fatal-only [block-ring] dump
+             * never fires. env.MADEIRA_BLOCK_RING_SAMPLE = <seconds> (default unset = off; needs
+             * env.MADEIRA_BLOCK_RING = 1) dumps the last 1536 block entries of a RUNNING thread with a
+             * guest RIP, once that many seconds have passed since the first such sample (first burst ~20 s),
+             * at most twice per process, so the loop it is in can be read. Log-only: it reads the ring
+             * with checked reads and changes nothing. */
+            if (running && rip && x18 && bi.cpu_usage / 10 >= 90) {   /* the busy thread (BO3: its spinning main thread) */
+                static int rs_secs = -2, rs_done;
+                static time_t rs_t0;
+                if (rs_secs == -2) {
+                    const char *e = getenv("MADEIRA_BLOCK_RING_SAMPLE");
+                    rs_secs = (e && *e >= '0' && *e <= '9') ? atoi(e) : -1;
+                    rs_t0 = time(NULL);
+                }
+                if (rs_secs >= 0 && rs_done < 2 && time(NULL) - rs_t0 >= (time_t)rs_secs * (rs_done + 1)) {   /* dump 2 at 2N */
+                    extern void ios_block_ring_dump( uintptr_t teb, unsigned max_entries, const char *why );
+                    rs_done++;
+                    wine_log_write("[ring-sample] dump %d of 2: teb=0x%llx guest rip=0x%llx (MADEIRA_BLOCK_RING_SAMPLE=%d)",
+                                   rs_done, (unsigned long long)x18, (unsigned long long)rip, rs_secs);
+                    ios_block_ring_dump((uintptr_t)x18, 1536, "sample");
+                }
+            }
         }
     }
     for (k = 0; k < tcount; k++) mach_port_deallocate(mach_task_self(), tlist[k]);

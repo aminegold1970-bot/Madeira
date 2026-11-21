@@ -6647,6 +6647,8 @@ extension LibraryView {
             }
         }
         .modifier(NewLookTabChrome(tab: item))
+        // An iPhone on its side: a tap just beside Back, in the strip by the camera, goes back too.
+        .overlay { NewLookBackStrip() }
     }
 
     /// A tab, from the controller (LB/RB, Y) or a button on a page.

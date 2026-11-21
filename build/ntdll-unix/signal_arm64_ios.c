@@ -842,7 +842,7 @@ void ios_watch_after_protect( const void *base, size_t size, const char *why )
 /* ml1205: dump a thread's block-entry ring (FEX writes it when MADEIRA_BLOCK_RING is set and
  * publishes the pointer at TEB+0x1710). Oldest first, newest last, 16 x86 bytes per entry so a
  * one-instruction fragment decodes from the line. Checked reads throughout. */
-static void ios_block_ring_dump( uintptr_t teb, unsigned max_entries, const char *why )
+void ios_block_ring_dump( uintptr_t teb, unsigned max_entries, const char *why )   /* not static: bo3-ring-sample calls it from server_ios.c */
 {
     enum { RING_N = 4096 };
     uint64_t ring = 0, idx = 0, *ents = NULL;

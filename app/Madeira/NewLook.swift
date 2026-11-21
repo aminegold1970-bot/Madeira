@@ -2209,3 +2209,62 @@ struct NewLookStepTile: View {
         }
     }
 }
+
+// MARK: - Back, on an iPhone on its side
+
+/// On an iPhone on its side the bar's Back button starts after the camera's safe area (62 points
+/// on an iPhone 17 Pro Max), and a tap a few points to its left does nothing: Cameron's log of
+/// Nov 20 2026 (0.2.60) has ten taps at x 45 to 58 that missed Back (nine of them on the bar),
+/// and one at x 70 that went back. This is a clear strip over that part of the bar, as wide as the
+/// safe area and as tall as the bar: a tap on it goes back a page, exactly as Back does (the
+/// page stack's own pop). On a tab's first page, upright, and on an iPad there is no strip or it
+/// does nothing. env.MADEIRA_BACK_STRIP = 0 takes it away.
+struct NewLookBackStrip: View {
+    static let enabled = MadeiraConfig.flag("MADEIRA_BACK_STRIP")
+    var body: some View {
+        if Self.enabled {
+            GeometryReader { geo in
+                let inset = geo.safeAreaInsets.leading
+                if inset >= 30 {
+                    ZStack(alignment: .topLeading) {
+                        Color.clear.allowsHitTesting(false)
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .frame(width: inset, height: geo.safeAreaInsets.top + 80)
+                            .onTapGesture { Self.back() }
+                            .accessibilityHidden(true)
+                    }
+                    .ignoresSafeArea(.container, edges: [.leading, .top])
+                }
+            }
+        }
+    }
+
+    /// When the strip last went back a page.
+    @MainActor private static var lastBack = Date.distantPast
+
+    /// Takes the top page off the page stack on screen, as its Back button does. Nothing when a
+    /// sheet is up or the stack is on its first page.
+    @MainActor static func back() {
+        let window = UIApplication.shared.phoneScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }
+        // One page per tap: he taps again within a fraction of a second (the log), and a second
+        // pop while the first is still moving would take another page off.
+        guard let root = window?.rootViewController, root.presentedViewController == nil,
+              let stack = pushed(in: root), stack.transitionCoordinator == nil,
+              Date().timeIntervalSince(lastBack) > 0.6 else { return }
+        lastBack = Date()
+        stack.popViewController(animated: true)
+        LogStore.shared.log("[new-look] back strip: back a page")
+    }
+
+    /// The page stack that is on screen with a page pushed on it (the other tabs' stacks are not in the window).
+    @MainActor private static func pushed(in controller: UIViewController) -> UINavigationController? {
+        if let stack = controller as? UINavigationController, stack.viewControllers.count > 1,
+           stack.viewIfLoaded?.window != nil { return stack }
+        for child in controller.children {
+            if let found = pushed(in: child) { return found }
+        }
+        return nil
+    }
+}
