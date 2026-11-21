@@ -1515,6 +1515,8 @@ struct ContentView: View {
             // now or, from a cold start, once the library is up.
             .onReceive(ShortcutRouter.shared.$pendingExe) { _ in launchPendingShortcut() }
             .onChange(of: library.enabled) { _, _ in launchPendingShortcut() }
+            // (auto-test) The Test Run pill over a test game and the countdown before the next one (AutoTest.swift).
+            .modifier(AutoTestOverlay())
     }
 
     /// The developer interface. Orientation comes from the view's own shape, not

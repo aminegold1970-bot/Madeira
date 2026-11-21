@@ -2479,6 +2479,16 @@ struct LibraryArtwork: View {
     }
 }
 
+private struct LibraryStoreTitleShownKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    /// Whether a store section draws its own title (LibrarySectionHeader). NewLookStorePage
+    /// turns it off: its page already has the store's name as its title.
+    var libraryStoreTitleShown: Bool {
+        get { self[LibraryStoreTitleShownKey.self] }
+        set { self[LibraryStoreTitleShownKey.self] = newValue }
+    }
+}
+
 private struct LibraryCardPressedKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     /// Whether the library card this view is in is being pressed (LibraryCardButtonStyle).
@@ -2599,8 +2609,15 @@ struct LibrarySectionHeader<Trailing: View>: View {
     var count: Int?
     var collapsed: Binding<Bool>? = nil
     @ViewBuilder var trailing: Trailing
+    /// False on a store's own page, where the store's name is already the page's title
+    /// (NewLookStorePage): only what sits beside the title is kept.
+    @Environment(\.libraryStoreTitleShown) private var titleShown
     var body: some View {
-        if let collapsed {
+        // A section that folds keeps its title: it is the only way to open it again.
+        if !titleShown && collapsed == nil {
+            // One row, so Steam's spinner and Workshop stay side by side.
+            HStack(spacing: 12) { trailing }.frame(maxWidth: .infinity, alignment: .trailing)
+        } else if let collapsed {
             HStack(alignment: .firstTextBaseline) {
                 Button {
                     // At once (Cameron, Nov 7: "Yes, instant").
@@ -3774,6 +3791,7 @@ struct LibraryGameConfigEditor: View {
         Form {
             Section {
                 TextEditor(text: $text)
+                    .padNoHintsRoom()
                     .font(.caption.monospaced()).frame(minHeight: 260)
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
             } footer: {
@@ -4137,6 +4155,7 @@ struct LaunchFlagChips: View {
                 }
             }
         }
+        .padNoHintsRoom()
     }
 }
 
@@ -6776,14 +6795,30 @@ struct NewLookTabRoot: ViewModifier {
 /// Every tab's stack: the controller's button hints above the tab bar while the highlight shows.
 struct NewLookTabChrome: ViewModifier {
     let tab: NewLookTab
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) { NewLookPadHints(tab: tab) }
+    /// The hints' height while they show, 0 while they are hidden (NewLookPadFix.hintsFit).
+    @State private var hints: CGFloat = 0
+    @ViewBuilder func body(content: Content) -> some View {
+        if NewLookPadFix.hintsFit {
+            // In 0.2.70 the hints were a safe-area inset, but the pages did not move for it: on his
+            // phone the hints covered Play and Game Page and the rows under them. Here they float over
+            // the page, and every list in the tab gets that much room at its end; the Library's
+            // stage reads it to lift its buttons (FluxHomePage).
+            let room = hints > 0 ? hints + 8 : 0
+            content
+                .contentMargins(.bottom, room, for: .scrollContent)
+                .environment(\.newLookHintsInset, room)
+                .overlay(alignment: .bottom) { NewLookPadHints(tab: tab, height: $hints) }
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) { NewLookPadHints(tab: tab) }
+        }
     }
 }
 
 /// The controller's buttons for the open screen, while the highlight shows.
 struct NewLookPadHints: View {
     let tab: NewLookTab
+    /// Told the hints' height, and 0 when they hide (NewLookTabChrome).
+    var height: Binding<CGFloat>? = nil
     @ObservedObject private var pad = PadHighlight.shared
     /// The console look's Library (FluxLook.swift): A on a rail cover plays, Menu opens its page.
     @AppStorage(FluxLook.key) private var consoleLook = true
@@ -6798,6 +6833,10 @@ struct NewLookPadHints: View {
                                             : [("A", L("Select")), ("Y", L("Search")), ("LB RB", L("Tabs"))])
                          : [("A", L("Select")), ("B", L("Back"))])
                 .padding(.bottom, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
+                    if let height, height.wrappedValue != new { height.wrappedValue = new }
+                }
+                .onDisappear { height?.wrappedValue = 0 }
         }
     }
 }

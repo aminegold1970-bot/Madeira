@@ -283,8 +283,35 @@ struct NewLookHints: View {
     let items: [(String, String)]
     @State private var symbols: [String: String] = [:]
     var body: some View {
+        Group {
+            if NewLookPadFix.hintsFit {
+                // Every word whole (Cameron, Nov 21 2026, 0.2.70: "T...", "Ta", "..."): one row when it
+                // fits the width the bar is given, else two rows.
+                ViewThatFits(in: .horizontal) {
+                    row(items.indices)
+                    VStack(spacing: 4) {
+                        row(items.indices.prefix((items.count + 1) / 2))
+                        row(items.indices.dropFirst((items.count + 1) / 2))
+                    }
+                }
+            } else {
+                row(items.indices)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .newLookGlass()
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+        .onAppear { symbols = Self.symbols() }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidBecomeCurrent)) { _ in symbols = Self.symbols() }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in symbols = Self.symbols() }
+    }
+
+    /// Some of the hints, side by side.
+    private func row<Indices: RandomAccessCollection>(_ indices: Indices) -> some View where Indices.Element == Int {
         HStack(spacing: 6) {
-            ForEach(items.indices, id: \.self) { index in
+            ForEach(Array(indices), id: \.self) { index in
                 let (buttons, word) = items[index]
                 HStack(spacing: 4) {
                     ForEach(buttons.split(separator: " ").map(String.init), id: \.self) { button in
@@ -298,18 +325,11 @@ struct NewLookHints: View {
                         }
                     }
                     Text(word).font(.caption.weight(.semibold)).lineLimit(1).padding(.leading, 2)
+                        .fixedSize(horizontal: NewLookPadFix.hintsFit, vertical: false)
                 }
                 .padding(.horizontal, 4)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .newLookGlass()
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-        .onAppear { symbols = Self.symbols() }
-        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidBecomeCurrent)) { _ in symbols = Self.symbols() }
-        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in symbols = Self.symbols() }
     }
 
     /// Our button names to the controller in hand's own symbols ("xmark.circle" on a DualSense's
@@ -1106,6 +1126,13 @@ struct NewLookStorePage: View {
     @ObservedObject private var icons = NewLookStoreIcons.shared
     /// Change Icon's choices are up (this page's own, so the same store open in another tab asks nothing).
     @State private var changeIcon = false
+    /// The store's name shows once (Cameron, Nov 21 2026, 0.2.70: "GOG" was the page's title and
+    /// again as the section's title under Signed in, upright and on its side). On: the section
+    /// (Steam, Epic Games, GOG, itch.io, EA app) leaves out its own title and count and keeps
+    /// only what sits beside them (the refresh spinner, Steam's Workshop). Read once, the first
+    /// time a store page draws.
+    /// env.MADEIRA_STORE_TITLE_ONCE = 0 draws the section's title again, as in 0.2.70.
+    static let titleOnce = MadeiraConfig.flag("MADEIRA_STORE_TITLE_ONCE")
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 12) {
@@ -1126,6 +1153,8 @@ struct NewLookStorePage: View {
                 }
             }
             content
+                // The store's name is already this page's title: its section does not repeat it.
+                .environment(\.libraryStoreTitleShown, !Self.titleOnce)
         }
         .modifier(FluxPageLayer(name: "store", embedded: embedded, back: { dismiss() }))
         .task { shown() }
@@ -1817,6 +1846,7 @@ struct NewLookSearchSteamNotice: View {
                     Text(L("Try Again"))
                 }
             }
+            .padRowFill()
             .disabled(steam.refreshing)
             .padItem("search-steam-retry", cornerRadius: 12, inset: -6) { retry() }
         }
@@ -1862,7 +1892,7 @@ private struct NewLookTypeRow: View {
         if pad.shown {
             if #available(iOS 18.0, *) {
                 Section {
-                    Button { field.wrappedValue = true } label: { Label(L("Type a Name"), systemImage: "keyboard") }
+                    Button { field.wrappedValue = true } label: { Label(L("Type a Name"), systemImage: "keyboard").padRowFill() }
                         .padItem("search-field", cornerRadius: 12, inset: -6) { field.wrappedValue = true }
                 }
             }
@@ -1911,6 +1941,7 @@ struct NewLookSettingsList: View {
                             Spacer()
                             if starter.starting { ProgressView() }
                         }
+                        .padRowFill()
                     }
                     .disabled(starter.starting)
                     .padItem("status", cornerRadius: 12, inset: -6) { starter.start(enableJIT) }
@@ -1974,6 +2005,50 @@ struct NewLookSettingsChrome: ViewModifier {
 }
 
 // MARK: - Shared row parts
+
+/// The controller's highlight and hints, made to match (Cameron, Nov 21 2026, 0.2.70: "blue
+/// highlights in most these don't match, text in controller thing is cutoff", and the hints
+/// covered Play and Game Page on the Library tab on its side).
+enum NewLookPadFix {
+    /// A list row's button (Enable JIT, Type a Name, Try Again) is as tall and wide as a row with
+    /// an icon, so its outline is the same as Settings' and Search's other rows; a rail cover's
+    /// outline grows with the cover. env.MADEIRA_PAD_RING_MATCH = 0: as in 0.2.70. Read once.
+    static let ringMatch = MadeiraConfig.flag("MADEIRA_PAD_RING_MATCH")
+    /// The hints never cut a word (two rows when one does not fit), and pages keep clear of them:
+    /// lists can scroll their last row above them, and the Library's Play and Game Page sit above
+    /// them. env.MADEIRA_PAD_HINTS_FIT = 0: as in 0.2.70. Read once.
+    static let hintsFit = MadeiraConfig.flag("MADEIRA_PAD_HINTS_FIT")
+}
+
+/// A list row's button label filling its row (NewLookPadFix.ringMatch): the width, and the
+/// height of NewLookBadge, the icon Settings' rows have.
+private struct PadRowFill: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 30
+    @ViewBuilder func body(content: Content) -> some View {
+        if NewLookPadFix.ringMatch {
+            content.frame(maxWidth: .infinity, minHeight: side, alignment: .leading).contentShape(Rectangle())
+        } else {
+            content
+        }
+    }
+}
+extension View {
+    func padRowFill() -> some View { modifier(PadRowFill()) }
+    /// A scroll view that is not a page (a row of chips, a text box): it takes none of the room
+    /// NewLookTabChrome gives the tab's lists for the hints.
+    @ViewBuilder func padNoHintsRoom() -> some View {
+        if NewLookPadFix.hintsFit { contentMargins(.bottom, 0, for: .scrollContent) } else { self }
+    }
+}
+
+private struct NewLookHintsInsetKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+extension EnvironmentValues {
+    /// How much of the page's bottom the controller's hints cover now (0 when they are hidden).
+    var newLookHintsInset: CGFloat {
+        get { self[NewLookHintsInsetKey.self] }
+        set { self[NewLookHintsInsetKey.self] = newValue }
+    }
+}
 
 /// A colored rounded-square icon, as in Apple's Settings. It grows with the text size
 /// (Apple rulebook 3.13).

@@ -79,6 +79,8 @@ struct FluxHomePage: View {
     /// None yet: the game played last (the rail's first).
     @State private var pickedID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The controller's hints over the page's bottom (NewLookTabChrome): Play and Game Page sit above them.
+    @Environment(\.newLookHintsInset) private var hintsInset
 
     private var picked: LibraryReadyGame? { games.first { $0.id == pickedID } ?? games.first }
 
@@ -92,7 +94,7 @@ struct FluxHomePage: View {
                     HStack(alignment: .bottom, spacing: wide ? 28 : 16) {
                         rail(wide: wide)
                         info(game, wide: wide)
-                            .padding(.bottom, wide ? 40 : 16)
+                            .padding(.bottom, (wide ? 40 : 16) + hintsInset)
                         Spacer(minLength: 0)
                     }
                     .padding(.leading, side).padding(.trailing, side)
@@ -182,6 +184,9 @@ struct FluxHomePage: View {
                         }
                         .padItem(game.padID, cornerRadius: 12, grid: "library",
                                  play: { play(game.entry) }, menu: { open(game.entry) }) { play(game.entry) }
+                        // The picked cover grows with its outline, so the gap between them stays
+                        // (in 0.2.70 the cover grew into the gap and the outline looked thick).
+                        .modifier(FluxRailGrow(on: on))
                     }
                 }
                 // Room for the highlight's outline (4 pt outside a cover) and the picked cover's growth.
@@ -230,6 +235,21 @@ struct FluxHomePage: View {
 }
 
 /// A cover in the rail. The one on the stage is a little larger; the rest sit back.
+/// (NewLookPadFix.ringMatch) The picked rail cover grows together with its controller outline,
+/// so the gap between them stays. Off: nothing (the cover grows on its own, as in 0.2.70).
+private struct FluxRailGrow: ViewModifier {
+    let on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewBuilder func body(content: Content) -> some View {
+        if NewLookPadFix.ringMatch {
+            content.scaleEffect(on ? 1.06 : 1)
+                .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.75), value: on)
+        } else {
+            content
+        }
+    }
+}
+
 struct FluxRailCover: View {
     let game: LibraryReadyGame
     let on: Bool
@@ -241,7 +261,9 @@ struct FluxRailCover: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(on ? 0.5 : 0.12), lineWidth: on ? 1.5 : 0.5))
             .shadow(color: .black.opacity(on ? 0.35 : 0.2), radius: on ? 10 : 5, y: 4)
             .opacity(on ? 1 : 0.88)
-            .scaleEffect(pressed ? 0.95 : (on ? 1.06 : 1))
+            // (ring-match) The picked one's 1.06 is FluxRailGrow's, outside the outline; a press still
+            // shrinks it to 0.95 overall.
+            .scaleEffect(NewLookPadFix.ringMatch ? (pressed ? (on ? 0.9 : 0.95) : 1) : (pressed ? 0.95 : (on ? 1.06 : 1)))
             .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.75), value: on)
             .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7), value: pressed)
             .contentShape(Rectangle())

@@ -220,6 +220,10 @@ struct SettingsPageView: View {
                 NavigationLink { Form { LogsSection() }.navigationTitle("Logs") } label: {
                     Label("Logs", systemImage: "doc.text.magnifyingglass")      // LogsView.swift
                 }
+                // (auto-test) Hidden unless env.MADEIRA_AUTO_TEST = 1 (AutoTest.swift).
+                if AutoTest.enabled {
+                    NavigationLink { AutoTestSettingsView() } label: { Label("Test Run", systemImage: "checklist") }
+                }
             } header: { Text("Diagnostics") } footer: {
                 Text("Save copy for Discord makes one text file (up to 5 MB) with the last game's log and your settings, with personal details taken out. Post it in the Madeira Discord.")
             }

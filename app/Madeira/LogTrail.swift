@@ -387,6 +387,13 @@ enum LogTrail {
     /// (log-fixes) Whether `title` is still running (its Wine not finished): Get Help's upload
     /// waits for the end of the run before it sends the logs.
     static func isRunning(_ title: String) -> Bool { lock.lock(); defer { lock.unlock() }; return session.title == title }
+    /// (auto-test) This app run's game: when its window showed, whether JIT came on, whether its session began.
+    /// Read from this run's session only (never from log text). env.MADEIRA_AUTO_TEST off: not called.
+    static func autoTestSnapshot() -> (shownAt: Double?, jitOn: Bool, began: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        let shown = session.steps.first { $0.0.hasPrefix("game shown") || $0.0 == "Steam screen ended (game-window)" }
+        return (shown?.1, session.steps.contains { $0.0 == "JIT on" }, session.began)
+    }
     private static var warnings = 0
 
     static func clock(_ date: Date) -> String {
@@ -568,6 +575,11 @@ enum LogTrail {
         // (auto-tune) Read this run's log: judge a fix being tried, or get an offer ready after a crash.
         AutoTune.ended(title: title, windowsPath: windowsPath, started: Date().addingTimeInterval(-total), seconds: total,
                        windowShown: shown != nil, ending: stoppedByItself ? .crashed : .played)
+        // (auto-test) A Test Run game ended: judge it and go on (AutoTest.swift; off unless env.MADEIRA_AUTO_TEST = 1).
+        if AutoTest.enabled {
+            let endWhy = why, endCode = code, byTester = reason
+            DispatchQueue.main.async { MainActor.assumeIsolated { AutoTestRunner.shared.gameEnded(why: endWhy, code: endCode, reason: byTester) } }
+        }
         LogRuns.ended(why + ", " + code + (dock.map { ", Madeira Dock result \($0)" } ?? "") + (crash.map { ", Wine: \($0)" } ?? ""), seconds: total,
                       quit: reason.map { $0.hasPrefix("the start failed") ? "start failed" : (shown == nil ? "user, no window" : "user") }
                           ?? (stoppedByItself ? "crash" : "normal"))
