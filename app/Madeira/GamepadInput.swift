@@ -279,6 +279,30 @@ final class GamepadInput: @unchecked Sendable {
         (MadeiraConfig.get("env.\(name)") ?? ProcessInfo.processInfo.environment[name]) != "0"
     }
 
+    /// nintendo-position (Nov 21): XInput by position for Nintendo pads (Switch Pro,
+    /// Joy-Con). env.MADEIRA_PAD_NINTENDO_POSITION = 0 keeps Apple's label mapping.
+    static let nintendoPositionOn: Bool = flag("MADEIRA_PAD_NINTENDO_POSITION")
+    /// Answer per productCategory string, kept on `queue` (sample() is the only caller).
+    private static var nintendoByCategory = [String: Bool]()
+    static func nintendoPosition(_ controller: GCController?) -> Bool {
+        guard nintendoPositionOn, let category = controller?.productCategory else { return false }
+        if let known = nintendoByCategory[category] { return known }
+        // Switch Pro (and third-party pads in Switch mode) and the Joy-Con pair only:
+        // a single Joy-Con is held sideways and is left on Apple's mapping until tested.
+        let c = category.lowercased()
+        let nintendo = c.contains("switch pro") || c.contains("joy-con (l/r)")
+        nintendoByCategory[category] = nintendo
+        if nintendo {
+            LogStore.shared.log("[xinput] nintendo-position pad=\(category): A/B and X/Y sent by position (env.MADEIRA_PAD_NINTENDO_POSITION = 0 keeps labels)")
+        }
+        return nintendo
+    }
+    /// XInput A 0x1000 <-> B 0x2000, X 0x4000 <-> Y 0x8000.
+    static func swapFaceButtons(_ b: UInt16) -> UInt16 {
+        let rest = b & ~UInt16(0xF000)
+        return rest | ((b & 0x1000) << 1) | ((b & 0x2000) >> 1) | ((b & 0x4000) << 1) | ((b & 0x8000) >> 1)
+    }
+
     /// The same sources, for behaviour that is off by default: only "1" enables.
     static func optIn(_ name: String) -> Bool {
         (MadeiraConfig.get("env.\(name)") ?? ProcessInfo.processInfo.environment[name]) == "1"
@@ -671,6 +695,11 @@ final class GamepadInput: @unchecked Sendable {
                     (pad.buttonB, 0x2000), (pad.buttonX, 0x4000), (pad.buttonY, 0x8000)
                 ]
                 for (button, mask) in buttons where button?.isPressed == true { state.buttons |= mask }
+                // nintendo-position: Apple names a Nintendo pad's face buttons by their
+                // label (buttonA = the right "A"), Windows games expect XInput A at the
+                // bottom. Swap A/B and X/Y for the game; Madeira's menus keep labels.
+                let labelButtons = state.buttons
+                if Self.nintendoPosition(pad.controller) { state.buttons = Self.swapFaceButtons(state.buttons) }
                 state.left_trigger = Self.trigger(pad.leftTrigger.value)
                 state.right_trigger = Self.trigger(pad.rightTrigger.value)
                 state.lx = Self.axis(pad.leftThumbstick.xAxis.value)
@@ -693,7 +722,7 @@ final class GamepadInput: @unchecked Sendable {
                 // sees a connected pad at rest.
                 if i == 0 {
                     let library = LibraryController.shared
-                    library.sample(buttons: state.buttons, lx: state.lx, ly: state.ly, lt: state.left_trigger, rt: state.right_trigger,
+                    library.sample(buttons: labelButtons, lx: state.lx, ly: state.ly, lt: state.left_trigger, rt: state.right_trigger,
                                    name: pad.controller?.vendorName)
                     if library.ownsInput {
                         state = winios_gamepad()
