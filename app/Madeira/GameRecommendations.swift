@@ -2946,7 +2946,7 @@ extension GameRecommendations {
     /// (code 45); .NET's GC reserves 256 GB of address space by default, which fails on iOS (Sentry GET-HELP-LOGS-56),
     /// so a 16 GB region range; W^X off for .NET's JIT.
     static let slayTheSpire2 = GameRecommendation(
-        id: "slay-the-spire-2", title: "Slay the Spire 2", version: 1,
+        id: "slay-the-spire-2", title: "Slay the Spire 2", version: 2,
         config: """
         # Madeira's recommended settings for Slay the Spire 2.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -2956,6 +2956,7 @@ extension GameRecommendations {
         env.DOTNET_GCRegionRange = 400000000
         env.DOTNET_EnableWriteXorExecute = 0
         env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_X64_RWX_PLAIN = 1
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2

@@ -19785,20 +19785,36 @@ static void ios_wow_note_image( const void *base, const UNICODE_STRING *nt_name 
  * it on, =1 turns it on for every 64-bit process. Log tag [x64-rwx]. */
 static unsigned ios_x64_unity_mono;
 
+/* madeira [x64-rwx-reread]: the Madeira app exports each game's env lines before its session starts, but this
+ * unix image lives as long as the app, so reading MADEIRA_X64_RWX_PLAIN once (the old code) kept the FIRST
+ * game's value for every later game of the same app launch: a game that wants it never got it after another
+ * game, and one that set it left it on for the next game. Now the value is read again on every call and the
+ * log line is printed when it changes. env MADEIRA_X64_RWX_PLAIN_REREAD=0 restores the read-once behaviour. */
 static int ios_x64_rwx_plain_mode(void)
 {
-    static int cached = -2;
-    if (cached == -2)
+    static int cached = -2, reread = -1;
+    const char *s;
+    int v;
+
+    if (reread < 0)
     {
-        const char *s = getenv( "MADEIRA_X64_RWX_PLAIN" );
-        cached = !s || !*s ? -1 : (*s == '0') ? 0 : 1;
-        dprintf( 2, "[x64-rwx] MADEIRA_X64_RWX_PLAIN=%s -> 64-bit guest RWX memory is %s\n",
-                 s ? s : "(unset)",
-                 cached == 1 ? "plain read/write in every 64-bit process" :
-                 cached == 0 ? "pool-aliased (stores emulated)" :
-                               "plain read/write once Unity's mono-2.0-bdwgc.dll is mapped" );
+        const char *r = getenv( "MADEIRA_X64_RWX_PLAIN_REREAD" );
+        reread = !(r && r[0] == '0' && !r[1]);
     }
-    return cached;
+    if (cached != -2 && !reread) return cached;
+    s = getenv( "MADEIRA_X64_RWX_PLAIN" );
+    v = !s || !*s ? -1 : (*s == '0') ? 0 : 1;
+    if (v != cached)
+    {
+        cached = v;
+        dprintf( 2, "[x64-rwx] MADEIRA_X64_RWX_PLAIN=%s -> 64-bit guest RWX memory is %s%s\n",
+                 s ? s : "(unset)",
+                 v == 1 ? "plain read/write in every 64-bit process" :
+                 v == 0 ? "pool-aliased (stores emulated)" :
+                          "plain read/write once Unity's mono-2.0-bdwgc.dll is mapped",
+                 reread ? " (read again per call, MADEIRA_X64_RWX_PLAIN_REREAD=0 reads once)" : "" );
+    }
+    return v;
 }
 
 static int ios_x64_rwx_plain_active(void)
@@ -31129,6 +31145,7 @@ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, UL
     NTSTATUS status;
     sigset_t sigset;
     SIZE_T size;
+    SIZE_T asked_size;   /* [stack-floor-retry]: what the program asked for, before the 8 MB floor */
 
     {
         /* Owner-aware (X3): default stack sizes come from the calling
@@ -31141,6 +31158,7 @@ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, UL
 
     size = max( reserve_size, commit_size );
     if (size < 1024 * 1024) size = 1024 * 1024;  /* Xlib needs a large stack */
+    asked_size = size;
 #ifdef WINE_IOS
     /* iOS-Madeira ml422 (#70): first CreateBrowser (ml421) died on a genuine
      * STACK_OVERFLOW — 256+ frames of libcef recursion ran a webhelper thread
@@ -31193,6 +31211,38 @@ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, UL
 
     status = map_view( &view, NULL, size, 0, VPROT_READ | VPROT_WRITE | VPROT_COMMITTED,
                        limit_low, limit_high, 0 );
+#ifdef WINE_IOS
+    /* [stack-floor-retry] (Tetris Effect, Mina the Hollower, Nov 16: 78-82 threads x 8 MB filled the
+     * 1.1 GB the emulator arena leaves on a phone; "[mmap-place] NO GAP FITS size=0x810000" then
+     * "[thr-create] FAILED at stack c0000017" and the game's DLLs fail with out of memory).
+     * The 8 MB floor (ml424) is only for Chromium. When the map has no room for the floored
+     * stack, give the thread what the program asked for (at least 2 MB, the same minimum
+     * MADEIRA_SMALL_STACK_EXES uses) instead of failing it. Runs only after a failure, so it
+     * cannot change a start that works. env.MADEIRA_STACK_FLOOR_RETRY = 0 turns it off. */
+    if (status == STATUS_NO_MEMORY && guard_page && asked_size < size)
+    {
+        const char *off = getenv( "MADEIRA_STACK_FLOOR_RETRY" );
+
+        if (!(off && off[0] == '0'))
+        {
+            SIZE_T small = ROUND_SIZE( 0, max( asked_size, IOS_SMALL_STACK_FLOOR ), granularity_mask );
+
+            if (small < size)
+            {
+                static int retried;
+                NTSTATUS first = status;
+
+                status = map_view( &view, NULL, small, 0, VPROT_READ | VPROT_WRITE | VPROT_COMMITTED,
+                                   limit_low, limit_high, 0 );
+                if (retried < 12 && ++retried <= 12)
+                    dprintf( 2, "[stack-floor-retry] #%d the 0x%lx stack found no room (status=0x%x); "
+                                "0x%lx %s\n", retried, (unsigned long)size, (unsigned int)first,
+                             (unsigned long)small, status ? "failed too" : "worked" );
+                if (!status) size = small;
+            }
+        }
+    }
+#endif
     if (status != STATUS_SUCCESS) goto done;
 
 #ifdef VALGRIND_STACK_REGISTER
