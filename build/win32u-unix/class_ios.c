@@ -1299,6 +1299,28 @@ ATOM get_builtin_class_atom( enum ntuser_client_procs proc )
  * Register a builtin control class.
  * This allows having both ANSI and Unicode winprocs for the same class.
  */
+/* iOS-Madeira (builtin-class-per-process): builtin_classes[] lives in the unix
+ * image every pseudo-process shares, so after the first process registered a
+ * class its cached atom made register_builtin return early for every later
+ * process, which then had no #32770/BUTTON/STATIC/... class on the server and
+ * failed CreateWindow with ERROR_INVALID_HANDLE (grab_class).  Fallout: New
+ * Vegas's launcher: "create_window_handle error 6 creating window" for its
+ * #32770 dialog (0.2.70, Nov 21 2026).  While register_builtin_classes()
+ * registers for a new pseudo-process this flag skips the cached-atom check.
+ * Off: env MADEIRA_BUILTIN_CLASS_PER_PROCESS=0. */
+static __thread int ios_builtin_force;
+
+static int ios_builtin_per_process_enabled(void)
+{
+    static int enabled = -1;
+    if (enabled < 0)
+    {
+        const char *e = getenv( "MADEIRA_BUILTIN_CLASS_PER_PROCESS" );
+        enabled = !(e && e[0] == '0');   /* 0: a builtin class registers once per iOS process (the regression) */
+    }
+    return enabled;
+}
+
 static void register_builtin( enum ntuser_client_procs proc )
 {
     struct builtin_class_descr *descr = builtin_classes + proc;
@@ -1314,7 +1336,7 @@ static void register_builtin( enum ntuser_client_procs proc )
         .lpfnWndProc = MAKE_WNDPROC( proc ),
     };
 
-    if (descr->atom) return; /* already registered */
+    if (descr->atom && !ios_builtin_force) return; /* already registered (in this pseudo-process) */
     if (descr->cursor)
         class.hCursor = LoadImageW( 0, (const WCHAR *)descr->cursor, IMAGE_CURSOR,
                                     0, 0, LR_SHARED | LR_DEFAULTSIZE );
@@ -1322,7 +1344,12 @@ static void register_builtin( enum ntuser_client_procs proc )
     asciiz_to_unicode( nameW, descr->name );
     RtlInitUnicodeString( &name, nameW );
 
-    if ((descr->atom = NtUserRegisterClassExWOW( &class, &name, &version, NULL, MAKE_FNID(proc), 0, NULL ))) return;
+    {
+        /* The user atom table is global, so the atom is the same in every
+         * pseudo-process; a refused duplicate (session process) keeps it. */
+        ATOM atom = NtUserRegisterClassExWOW( &class, &name, &version, NULL, MAKE_FNID(proc), 0, NULL );
+        if (atom) { descr->atom = atom; return; }
+    }
     if (class.hCursor) NtUserDestroyCursor( class.hCursor, 0 );
 }
 
@@ -1335,6 +1362,9 @@ static void register_builtins(void)
     /* 64-bit Windows use sizeof(UINT64) for all processes, while 32-bit Windows use 6 for extra
      * bytes size. Civilization II depends on the size being 6, so we use that even in wow64. */
     if (sizeof(void *) == 4 || NtCurrentTeb()->WowTebOffset) edit_class->extra = 6;
+    /* iOS-Madeira (builtin-class-per-process): the table is shared, so a 64-bit
+     * pseudo-process after a 32-bit one gets the 64-bit size back. */
+    else if (ios_builtin_force) edit_class->extra = sizeof(UINT64);
 
     for (i = 0; i < ARRAY_SIZE(builtin_classes); i++) if (builtin_classes[i].name) register_builtin( i );
     KeUserModeCallback( NtUserInitBuiltinClasses, NULL, 0, &ret_ptr, &ret_len );
@@ -1386,8 +1416,10 @@ void register_builtin_classes(void)
      * desktop class is left to init_user and ios_child_desktop_fixup.  In the
      * session process this is a duplicate the server refuses, which
      * register_builtin tolerates. */
+    ios_builtin_force = ios_builtin_per_process_enabled();
     register_builtin( NTUSER_WNDPROC_MESSAGE );
     register_builtins();
+    ios_builtin_force = 0;
     if (done_count < ARRAYSIZE(done))
     {
         done[done_count].pid = pid;
@@ -1395,7 +1427,7 @@ void register_builtin_classes(void)
         done_count++;
     }
     else dprintf(2, "[builtin-classes] registry FULL — pid=%04x will re-register per call\n", (int)pid);
-    dprintf(2, "[builtin-classes] registered builtin classes (with Message) for pid=%04x peb=%p\n", (int)pid, peb);
+    dprintf(2, "[builtin-classes] registered builtin classes (with Message) for pid=%04x peb=%p per-process=%d\n", (int)pid, peb, ios_builtin_per_process_enabled());
     pthread_mutex_unlock( &builtin_lock );
 }
 
