@@ -574,6 +574,9 @@ struct BatchMoveProgress: View {
                         ProgressView(value: min(1, (Double(max(0, batch.position - 1)) + mover.progress) / Double(max(1, batch.total))))
                         if !batch.currentName.isEmpty {
                             Text("\(batch.currentName) · \(Int(mover.progress * 100))%").font(.footnote).foregroundStyle(.secondary)
+                            if GameMover.speedShown, mover.moving != nil, let detail = mover.detailText {
+                                Text(detail).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                            }
                         }
                     }
                     .padding(.vertical, 4)

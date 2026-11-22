@@ -135,8 +135,10 @@ final class ExternalDrives: ObservableObject {
         var next = folders
         for i in folders.indices {
             let folder = folders[i]
+            LogStore.shared.log("[external] \(folder.name): checking")         // external-mount-wait: before validateRoot of an already-open drive
             if let root = mounted[folder.id], (try? Self.validateRoot(root, identity: folder.libraryID)) != nil { continue }
             mounted.removeValue(forKey: folder.id)?.stopAccessingSecurityScopedResource()
+            LogStore.shared.log("[external] \(folder.name): opening")          // external-mount-wait: shows where a stuck open stops
             do {
                 var stale = false
                 let url = try URL(resolvingBookmarkData: folder.bookmark, bookmarkDataIsStale: &stale)
@@ -146,6 +148,7 @@ final class ExternalDrives: ObservableObject {
                     try link(folder, to: url, owned: true)
                     if stale { next[i].bookmark = try url.bookmarkData() }
                     mounted[folder.id] = url
+                    LogStore.shared.log("[external] \(folder.name): opened")
                 } catch { url.stopAccessingSecurityScopedResource(); throw error }
             } catch {
                 LogStore.shared.log("[external] \(folder.name) unavailable: \(error.localizedDescription)")
@@ -153,6 +156,7 @@ final class ExternalDrives: ObservableObject {
             }
         }
         do { try save(next) } catch { LogStore.shared.log("[external] bookmark refresh could not be saved") }
+        LogStore.shared.log("[external] links done; listing Steam libraries")
         publishOpened()
         refreshSteam()
         SteamOwnedLibrary.shared.externalStorageReconnected()
@@ -691,6 +695,48 @@ struct ExternalDrivesSection: View {
     /// The entry being moved, and how far along (0...1).
     @Published private(set) var moving: UUID?
     @Published private(set) var progress = 0.0
+    /// What the move is doing, and bytes copied of the total with the copy speed (move-speed).
+    enum Stage: Sendable { case copying, checking, removing }
+    @Published private(set) var stage = Stage.copying
+    @Published private(set) var copiedBytes: Int64 = 0
+    @Published private(set) var totalBytes: Int64 = 0
+    @Published private(set) var bytesPerSecond: Double = 0
+    /// (time, bytes copied) from the last few seconds, for the speed.
+    private var speedSamples: [(Date, Int64)] = []
+    /// Counts moves, so a late report from the last game never lands on the next one's screen.
+    private var generation = 0
+    /// `env.MADEIRA_MOVE_SPEED = 0` hides the size and speed line on the move screens.
+    static var speedShown: Bool { MadeiraConfig.flag("MADEIRA_MOVE_SPEED") }
+    /// `env.MADEIRA_MOVE_CHECK_WALK = 0`: the copy check lists folders with FileManager's path enumerator, as 0.2.77.
+    nonisolated static var checkWalk: Bool { MadeiraConfig.flag("MADEIRA_MOVE_CHECK_WALK") }
+
+    /// "12.3 GB of 98.4 GB · 85 MB/s", "Checking the copy…" or "Removing the original…"; nil before the sizes are known.
+    var detailText: String? {
+        switch stage {
+        case .checking: return L("Checking the copy…")
+        case .removing: return L("Removing the original…")
+        case .copying:
+            guard totalBytes > 0 else { return nil }
+            let done = ByteCountFormatter.string(fromByteCount: copiedBytes, countStyle: .file)
+            let all = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+            var text = String(format: L("%@ of %@"), done, all)
+            if bytesPerSecond > 0 {
+                text += " · " + String(format: L("%@/s"), ByteCountFormatter.string(fromByteCount: Int64(bytesPerSecond), countStyle: .file))
+            }
+            return text
+        }
+    }
+
+    private func report(copied: Int64, total: Int64, move: Int) {
+        guard move == generation else { return }
+        copiedBytes = copied; totalBytes = total
+        let now = Date()
+        speedSamples.append((now, copied))
+        speedSamples.removeAll { now.timeIntervalSince($0.0) > 3 }
+        if let first = speedSamples.first, now.timeIntervalSince(first.0) >= 0.5 {
+            bytesPerSecond = Double(copied - first.1) / now.timeIntervalSince(first.0)
+        }
+    }
 
     struct Failure: LocalizedError { let errorDescription: String? }
 
@@ -756,14 +802,26 @@ struct ExternalDrivesSection: View {
         let copy = items.map { (from: $0.from.resolvingSymlinksInPath(), to: $0.to) }
 
         moving = entry.id; progress = 0
+        stage = .copying; copiedBytes = 0; totalBytes = 0; bytesPerSecond = 0; speedSamples = []
+        generation += 1
+        let thisMove = generation
         MoveBackground.shared.started(entry.title)
         defer { moving = nil; MoveBackground.shared.ended() }
         LogStore.shared.log("[move] \(entry.title): \(entry.relativePath) -> \(newPath)")
+        let started = Date()
         try await Task.detached(priority: .userInitiated) {
-            try Self.copyVerifyDelete(copy) { fraction in
+            try Self.copyVerifyDelete(copy, progress: { fraction in
                 Task { @MainActor in GameMover.shared.progress = fraction; MoveBackground.shared.progress(fraction) }
-            }
+            }, onBytes: { copied, total in
+                Task { @MainActor in GameMover.shared.report(copied: copied, total: total, move: thisMove) }
+            }, onStage: { next in
+                Task { @MainActor in if GameMover.shared.generation == thisMove { GameMover.shared.stage = next } }
+            })
         }.value
+        let seconds = Date().timeIntervalSince(started)
+        if Self.speedShown, totalBytes > 0, seconds > 0 {
+            LogStore.shared.log("[move-speed] \(entry.title): \(totalBytes) bytes in \(Int(seconds)) s (copy, check and delete), average \(Int(Double(totalBytes) / seconds / 1_000_000)) MB/s")
+        }
         entry.relativePath = newPath
         LibraryModel.shared.save(entry)
         if let appID = entry.steamAppID, let target {
@@ -792,7 +850,9 @@ struct ExternalDrivesSection: View {
         try output.synchronize()
     }
 
-    nonisolated private static func copyVerifyDelete(_ items: [(from: URL, to: URL)], progress: @escaping (Double) -> Void) throws {
+    nonisolated private static func copyVerifyDelete(_ items: [(from: URL, to: URL)], progress: @escaping (Double) -> Void,
+                                                     onBytes: @escaping (Int64, Int64) -> Void = { _, _ in },
+                                                     onStage: @escaping (Stage) -> Void = { _ in }) throws {
         let fm = FileManager.default
         func files(_ url: URL) -> [(URL, Int64)] {
             var isDir: ObjCBool = false
@@ -841,12 +901,16 @@ struct ExternalDrivesSection: View {
                     try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try copyFile(file, to: dest) { bytes in
                         done += bytes
-                        if Date().timeIntervalSince(lastReport) > 0.2 { lastReport = Date(); progress(total > 0 ? Double(done) / Double(total) : 1) }
+                        if Date().timeIntervalSince(lastReport) > 0.2 {
+                            lastReport = Date(); progress(total > 0 ? Double(done) / Double(total) : 1); onBytes(done, total)
+                        }
                     }
                     let copied = Int64((try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1)
                     guard copied == size else { throw Failure(errorDescription: "The copy of \(file.lastPathComponent) does not match.") }
                 }
             }
+            onBytes(done, total)
+            onStage(.checking)
             // Check the whole copy before anything is deleted. Both sides are listed by
             // path relative to their own folder (no shared path prefix to mismatch, such
             // as /private/var vs /var through the drive's link) and by Unicode-normalized
@@ -857,6 +921,26 @@ struct ExternalDrivesSection: View {
                     guard fm.fileExists(atPath: root.path, isDirectory: &isDir) else { return out }
                     func size(_ path: String) -> Int64 { ((try? fm.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? -1 }
                     if !isDir.boolValue { out[""] = size(root.path); return out }
+                    // The path enumerator gives names relative to the folder's real path, cut by the length of the
+                    // path it was given: when those differ (the copy's path on the drive, 8 characters off in the
+                    // 0.2.77 log: "ack Ops/BlackOps.exe" for "BlackOps.exe"), every file looks missing and extra.
+                    // This walk builds each name itself from the folder names, so no path is ever cut.
+                    if checkWalk {
+                        func walk(_ dir: String, _ prefix: String) {
+                            guard let names = try? fm.contentsOfDirectory(atPath: dir) else {
+                                LogStore.shared.log("[move] check: could not list \(prefix.isEmpty ? "the top folder" : prefix)")
+                                return
+                            }
+                            for name in names {
+                                let full = dir + "/" + name, relative = prefix.isEmpty ? name : prefix + "/" + name
+                                let type = (try? fm.attributesOfItem(atPath: full))?[.type] as? FileAttributeType
+                                if type == .typeDirectory { walk(full, relative) }
+                                else if type == .typeRegular { out[relative.precomposedStringWithCanonicalMapping] = size(full) }
+                            }
+                        }
+                        walk(root.path, "")
+                        return out
+                    }
                     guard let walker = fm.enumerator(atPath: root.path) else { return out }
                     while let relative = walker.nextObject() as? String {
                         let full = root.appendingPathComponent(relative).path
@@ -885,6 +969,7 @@ struct ExternalDrivesSection: View {
         }
         progress(1)
         LogStore.shared.log("[move] copied and checked files=\(sources.reduce(0) { $0 + $1.count }) bytes=\(total)")
+        onStage(.removing)
         // The copy is already checked, so the move stands; a source that cannot be
         // removed (read-only or busy files) is logged rather than left unexplained,
         // because it keeps using the old drive's space.
@@ -912,6 +997,9 @@ struct GameMoveSection: View {
             LabeledContent("Installed on", value: here)
             if mover.moving == entry.id {
                 ProgressView(value: mover.progress) { Text("Moving") } currentValueLabel: { Text("\(Int(mover.progress * 100))%") }
+                if GameMover.speedShown, let detail = mover.detailText {
+                    Text(detail).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                }
             } else if targets.count > 1 {
                 Menu("Move to") {
                     ForEach(targets.filter { $0.name != here }, id: \.value) { target in

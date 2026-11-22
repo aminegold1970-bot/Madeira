@@ -1103,6 +1103,9 @@ enum GetHelpUpload {
         guard let key = GetHelp.key else { done(false); return }
         let deviceLine = ClaudeHelp.deviceLine()
         let device = deviceLine + "\nMadeira " + BuildStamp.text
+        // (player-id-sentry) The short Player ID from Settings, so Sentry counts this player; nil when
+        // env.MADEIRA_PLAYER_ID = 0. The server makes it the event's user (worker/src/sentry.ts).
+        let player = GetHelp.playerID
         DispatchQueue.global(qos: .utility).async {
             let report = GetHelp.report(game: gameText, title: title, device: deviceLine)
             let zip = make(title: title, windowsPath: windowsPath, report: report, gameText: gameText, device: device)
@@ -1112,6 +1115,7 @@ enum GetHelpUpload {
             request.setValue(UUID().uuidString.lowercased(), forHTTPHeaderField: "x-request-id")
             request.setValue(title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "", forHTTPHeaderField: "x-game")
             request.setValue(BuildStamp.text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "", forHTTPHeaderField: "x-app-version")
+            if let player { request.setValue(player, forHTTPHeaderField: "x-player-id") }
             request.setValue("application/zip", forHTTPHeaderField: "content-type")
             let finish: (Data?, URLResponse?, Error?) -> Void = { _, response, error in
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
