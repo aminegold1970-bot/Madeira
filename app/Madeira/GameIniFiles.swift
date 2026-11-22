@@ -696,6 +696,7 @@ struct GameIniFilesSection: View {
                 } label: {
                     Label("Unity game options", systemImage: "slider.horizontal.3")
                 }
+                .padLink("ini-unity") { UnityOptionsPage(gameFolder: gameFolder) }
             } footer: {
                 Text("Resolution, window mode, quality and the game's own options, which Unity games keep in the registry instead of a file.")
             }
@@ -710,6 +711,7 @@ struct GameIniFilesSection: View {
                         Text(GameIniFiles.label(file, gameFolder: gameFolder)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }
+                .padLink("ini-file-\(file)") { IniFileEditor(file: file, title: (file as NSString).lastPathComponent) }
             }
             .onDelete { offsets in
                 for i in offsets { GameIniFiles.remove(files[i], for: windowsPath) }
@@ -725,6 +727,12 @@ struct GameIniFilesSection: View {
             } label: {
                 Label("Add settings file", systemImage: "plus")
             }
+            .padLink("ini-add") {
+                IniFilePicker(gameFolder: gameFolder, added: Set(files.map { $0.lowercased() })) { file in
+                    GameIniFiles.add(file, for: windowsPath)
+                    files = GameIniFiles.files(windowsPath)
+                }
+            }
             NavigationLink {
                 IniFileImport(gameFolder: gameFolder) { file in
                     GameIniFiles.add(file, for: windowsPath)
@@ -733,6 +741,13 @@ struct GameIniFilesSection: View {
             } label: {
                 Label("Import settings file", systemImage: "square.and.arrow.down")
             }
+            .padLink("ini-import") {
+                IniFileImport(gameFolder: gameFolder) { file in
+                    GameIniFiles.add(file, for: windowsPath)
+                    files = GameIniFiles.files(windowsPath)
+                }
+            }
+
         } footer: {
             Text("A game's own settings files, like Fallout.ini, Engine.ini, autoexec.cfg or settings.xml. Changes are saved into the file; close the game first. Swipe left to take a file off this list (the file stays).")
         }

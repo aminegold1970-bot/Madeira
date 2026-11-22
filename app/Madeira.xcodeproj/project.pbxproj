@@ -135,6 +135,7 @@
 		B1000041 /* libmadeira_rppairing.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B2000041 /* libmadeira_rppairing.a */; };
 		B1000004 /* madeira-jit.js in Resources */ = {isa = PBXBuildFile; fileRef = B2000004 /* madeira-jit.js */; };
 		B100CA02 /* Give-to-Claude-with-log-and-cfg.txt in Resources */ = {isa = PBXBuildFile; fileRef = B200CA02 /* Give-to-Claude-with-log-and-cfg.txt */; };
+		B100CA12 /* run-status.json in Resources */ = {isa = PBXBuildFile; fileRef = B200CA12 /* run-status.json */; };
 		B1000051 /* Madeira JIT.shortcut in Resources */ = {isa = PBXBuildFile; fileRef = B2000051 /* Madeira JIT.shortcut */; };
 		B1000005 /* ExtensionFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B2000010 /* ExtensionFoundation.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
 		B1000010 /* MadeiraJITHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000020 /* MadeiraJITHelper.swift */; };
@@ -218,6 +219,7 @@
 		A1000D71 /* DirectXPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000D71 /* DirectXPill.swift */; };
 		A1000F1A /* FluxLook.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F1A /* FluxLook.swift */; };
 		A1000F1B /* FluxScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F1B /* FluxScreens.swift */; };
+		A1000F2B /* RunStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F2B /* RunStatus.swift */; };
 		A1000E81 /* GetHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E81 /* GetHelp.swift */; };
 		F1000001 /* AutoTuneCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000001 /* AutoTuneCore.swift */; };
 		F1000002 /* AutoTune.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000002 /* AutoTune.swift */; };
@@ -451,6 +453,7 @@
 		B2000042 /* MadeiraRPPairing.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MadeiraRPPairing.h; sourceTree = "<group>"; };
 		B2000004 /* madeira-jit.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "madeira-jit.js"; sourceTree = "<group>"; };
 		B200CA02 /* Give-to-Claude-with-log-and-cfg.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Give-to-Claude-with-log-and-cfg.txt"; sourceTree = "<group>"; };
+		B200CA12 /* run-status.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "run-status.json"; sourceTree = "<group>"; };
 		B2000051 /* Madeira JIT.shortcut */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Madeira JIT.shortcut"; sourceTree = "<group>"; };
 		B2000010 /* ExtensionFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ExtensionFoundation.framework; path = System/Library/Frameworks/ExtensionFoundation.framework; sourceTree = SDKROOT; };
 		B2000020 /* MadeiraJITHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadeiraJITHelper.swift; sourceTree = "<group>"; };
@@ -538,6 +541,7 @@
 		A2000D71 /* DirectXPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DirectXPill.swift"; sourceTree = "<group>"; };
 		A2000F1A /* FluxLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FluxLook.swift"; sourceTree = "<group>"; };
 		A2000F1B /* FluxScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FluxScreens.swift"; sourceTree = "<group>"; };
+		A2000F2B /* RunStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RunStatus.swift"; sourceTree = "<group>"; };
 		A2000E81 /* GetHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelp.swift"; sourceTree = "<group>"; };
 		F2000001 /* AutoTuneCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTuneCore.swift; sourceTree = "<group>"; };
 		F2000002 /* AutoTune.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTune.swift; sourceTree = "<group>"; };
@@ -806,6 +810,7 @@
 				A2000D71 /* DirectXPill.swift */,
 				A2000F1A /* FluxLook.swift */,
 				A2000F1B /* FluxScreens.swift */,
+				A2000F2B /* RunStatus.swift */,
 				A2000E81 /* GetHelp.swift */,
 				F2000001 /* AutoTuneCore.swift */,
 				F2000002 /* AutoTune.swift */,
@@ -847,6 +852,7 @@
 				B2000042 /* MadeiraRPPairing.h */,
 				B2000004 /* madeira-jit.js */,
 				B200CA02 /* Give-to-Claude-with-log-and-cfg.txt */,
+				B200CA12 /* run-status.json */,
 				B2000051 /* Madeira JIT.shortcut */,
 				A2000021 /* nls */,
 				A20009A1 /* fonts-ja */,
@@ -1090,6 +1096,7 @@
 				A1000910 /* Assets.xcassets in Resources */,
 				B1000004 /* madeira-jit.js in Resources */,
 				B100CA02 /* Give-to-Claude-with-log-and-cfg.txt in Resources */,
+				B100CA12 /* run-status.json in Resources */,
 				B1E1A002 /* game-config-folders.txt in Resources */,
 				B1F00A03 /* MadeiraIsland.png in Resources */,
 				B1000051 /* Madeira JIT.shortcut in Resources */,
@@ -1296,6 +1303,7 @@
 				A1000D71 /* DirectXPill.swift in Sources */,
 				A1000F1A /* FluxLook.swift in Sources */,
 				A1000F1B /* FluxScreens.swift in Sources */,
+				A1000F2B /* RunStatus.swift in Sources */,
 				A1000E81 /* GetHelp.swift in Sources */,
 				F1000001 /* AutoTuneCore.swift in Sources */,
 				F1000002 /* AutoTune.swift in Sources */,

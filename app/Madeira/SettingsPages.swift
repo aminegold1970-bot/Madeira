@@ -280,9 +280,17 @@ struct SettingsPageView: View {
                 Text("Large").tag(2)
             }
             .padItem("ap-cover-size", cornerRadius: 12) { coverWidth = NewLook.coverWidths[(NewLook.coverStep(coverWidth) + 1) % 3] }
+            // (run-badge-grid) Games per row, Run marks on covers, Run mark size (RunStatus.swift).
+            RunGridAppearanceRows()
             Toggle("Zoom haptics", isOn: $zoomHaptics).padToggle("ap-zoom-haptics", $zoomHaptics)
         } header: { Text("Library") } footer: {
-            Text("Pinch the Library's covers to change how many fit across. Zoom haptics click as the pinch crosses a size.")
+            if GridLibrary.enabled, FluxLook.allowed, consoleLook {
+                Text(PressToPlay.enabled
+                     ? "Pressing a game starts it. Hold it (or press Y) to edit. With Games per row on Automatic, Cover size picks how many fit across."
+                     : "With Games per row on Automatic, Cover size picks how many fit across.")
+            } else {
+                Text("Pinch the Library's covers to change how many fit across. Zoom haptics click as the pinch crosses a size.")
+            }
         }
         Section {
             Toggle("Use developer interface", isOn: Binding(get: { developerUI }, set: { on in

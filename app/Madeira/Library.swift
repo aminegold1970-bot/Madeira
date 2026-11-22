@@ -2861,9 +2861,13 @@ struct LibraryDetail: View {
     @State private var debugCopied = false
     /// (get-help) The Get Help sheet (GetHelpView.swift).
     @State private var getHelp = false
+    /// (run-badge-grid) "Why this rating" (RunStatus.swift).
+    @State private var runWhy = false
     @State private var leaving = false
     @State private var error: String?
     @State private var copiedLink = false
+    /// Advanced › This game's config opened by the controller (pad-pages).
+    @State private var padConfigOpen = false
     /// Share Setup and Apply Shared Setup (GameSetupShare.swift).
     @State private var shareSetup = false
     @State private var askSetupSource = false
@@ -3210,35 +3214,72 @@ struct LibraryDetail: View {
                 }
             case .ea: EAEntrySection(entry: $entry) { leaving = true; closePage() }
             case .binds:
-                ControllerBindsPage(binds: $entry.controllerBinds, mouseVertical: $entry.padMouseVertical)
-                    .toolbar {
-                        Button("Reset") { entry.controllerBinds = nil; entry.padMouseVertical = nil }
-                            .disabled(entry.controllerBinds == nil && entry.padMouseVertical == nil)
-                    }
+                // These pages are several Sections: a .toolbar on them is added once per Section and
+                // per row, so the bar showed 5 to 7 Resets (Cameron, 0.2.83; Apple forums thread 762965,
+                // "Duplicate bar buttons appear when .toolbar is applied to a Group View"). With
+                // PageToolbarOnce the Reset is on the Form below, once.
+                if PageToolbarOnce.on {
+                    ControllerBindsPage(binds: $entry.controllerBinds, mouseVertical: $entry.padMouseVertical)
+                } else {
+                    ControllerBindsPage(binds: $entry.controllerBinds, mouseVertical: $entry.padMouseVertical)
+                        .toolbar { resetButton(.binds) }
+                }
             case .assist:
-                PadAssistPage(settings: $entry.padAssist)
-                    .toolbar { Button("Reset") { entry.padAssist = nil }.disabled(entry.padAssist == nil) }
+                if PageToolbarOnce.on {
+                    PadAssistPage(settings: $entry.padAssist)
+                } else {
+                    PadAssistPage(settings: $entry.padAssist).toolbar { resetButton(.assist) }
+                }
             case .mouse:
-                MouseSettingsPage(speed: $entry.mouseSpeed, stickSpeed: $entry.stickMouseSpeed,
-                                  invertY: $entry.mouseInvertY, swapButtons: $entry.mouseSwapButtons)
-                    .toolbar {
-                        Button("Reset") {
-                            entry.mouseSpeed = nil; entry.stickMouseSpeed = nil
-                            entry.mouseInvertY = nil; entry.mouseSwapButtons = nil
-                        }.disabled(!entry.hasMouseSettings)
-                    }
+                if PageToolbarOnce.on {
+                    MouseSettingsPage(speed: $entry.mouseSpeed, stickSpeed: $entry.stickMouseSpeed,
+                                      invertY: $entry.mouseInvertY, swapButtons: $entry.mouseSwapButtons)
+                } else {
+                    MouseSettingsPage(speed: $entry.mouseSpeed, stickSpeed: $entry.stickMouseSpeed,
+                                      invertY: $entry.mouseInvertY, swapButtons: $entry.mouseSwapButtons)
+                        .toolbar { resetButton(.mouse) }
+                }
             }
+        }
+        .toolbar {
+            if PageToolbarOnce.on, page == .binds || page == .assist || page == .mouse { resetButton(page) }
         }
         // (new-look) The page follows the highlight, and is its own layer: the highlight starts on
         // its first row, B goes back to the game page and the highlight returns to that row.
         .padScrollFollow(reader)
         .padLayer("game-\(page)", back: { lookBack() }, page: true)
+        // Rows with a NavigationLink (Settings files, Workshop) open through here (pad-pages).
+        .modifier(PadPushHost())
+
+        // Advanced › This game's config, opened by the controller (pad-pages; a navigationDestination
+        // inside the Form's rows would be ignored).
+        .navigationDestination(isPresented: page == .advanced ? $padConfigOpen : .constant(false)) { configEditor }
         }
         .navigationTitle(LocalizedStringKey(page.title)).navigationBarTitleDisplayMode(.inline)
         .padNoSystemFocus()
     }
 
+    /// The Reset button of Controller binds, Gyro aim & turbo and Mouse: what it clears and when it
+    /// has nothing to clear.
+    @ViewBuilder private func resetButton(_ page: Page) -> some View {
+        switch page {
+        case .binds:
+            Button("Reset") { entry.controllerBinds = nil; entry.padMouseVertical = nil }
+                .disabled(entry.controllerBinds == nil && entry.padMouseVertical == nil)
+        case .assist:
+            Button("Reset") { entry.padAssist = nil }.disabled(entry.padAssist == nil)
+        case .mouse:
+            Button("Reset") {
+                entry.mouseSpeed = nil; entry.stickMouseSpeed = nil
+                entry.mouseInvertY = nil; entry.mouseSwapButtons = nil
+            }.disabled(!entry.hasMouseSettings)
+        default:
+            EmptyView()
+        }
+    }
+
     @ViewBuilder private var displayPage: some View {
+
         Section {
             // The Windows screen the game renders for (and the Desktop's size).
             // ml1172: this device's choices (ResolutionChoices), grouped.
@@ -3305,25 +3346,30 @@ struct LibraryDetail: View {
                 if entry.controllerMode == "keys" {
                     Text("The pad acts as keyboard and mouse. Change keys in Controller binds.").font(.caption).foregroundStyle(.secondary)
                     pageRow(.binds, icon: false)
-                        .padItem("gc-binds", cornerRadius: 12, inset: -6) { open(.binds) }
+                        .padItem("gc-binds", cornerRadius: 12, inset: -6, opens: true) { open(.binds) }
                 }
             }
             if GamepadInput.enabled {
                 pageRow(.assist, icon: false)
-                    .padItem("gc-assist", cornerRadius: 12, inset: -6) { open(.assist) }
+                    .padItem("gc-assist", cornerRadius: 12, inset: -6, opens: true) { open(.assist) }
             }
             pageRow(.mouse, icon: false)
-                .padItem("gc-mouse", cornerRadius: 12, inset: -6) { open(.mouse) }
+                .padItem("gc-mouse", cornerRadius: 12, inset: -6, opens: true) { open(.mouse) }
             LabeledContent("Control opacity") {
                 Slider(value: Binding(get: { entry.controlOpacity ?? 0.7 }, set: { entry.controlOpacity = $0 }), in: 0.15...1)
             }
-            .padItem("gc-opacity", cornerRadius: 12, inset: -6) {
+            .padItem("gc-opacity", cornerRadius: 12, inset: -6, adjust: { by in
+                // Left and right: 5% a press, held repeats (pad-pages; only read with PadDpadRows on).
+                entry.controlOpacity = min(1, max(0.15, (((entry.controlOpacity ?? 0.7) + Double(by) * 0.05) * 20).rounded() / 20))
+            }) {
                 entry.controlOpacity = padNext([0.25, 0.4, 0.55, 0.7, 0.85, 1.0], after: ((entry.controlOpacity ?? 0.7) * 20).rounded() / 20)
             }
             LabeledContent("Control size") {
                 Slider(value: Binding(get: { entry.controlSize ?? 1 }, set: { entry.controlSize = $0 }), in: 0.5...2)
             }
-            .padItem("gc-size", cornerRadius: 12, inset: -6) {
+            .padItem("gc-size", cornerRadius: 12, inset: -6, adjust: { by in
+                entry.controlSize = min(2, max(0.5, (((entry.controlSize ?? 1) + Double(by) * 0.05) * 20).rounded() / 20))
+            }) {
                 entry.controlSize = padNext([0.75, 1.0, 1.25, 1.5, 2.0], after: ((entry.controlSize ?? 1) * 4).rounded() / 4)
             }
             Text("Edit buttons from the in-game menu.").font(.caption).foregroundStyle(.secondary)
@@ -3526,6 +3572,10 @@ struct LibraryDetail: View {
                     Label(copiedLink ? L("Link copied") : L("Copy Home Screen shortcut link"),
                           systemImage: copiedLink ? "checkmark" : "link")
                 }
+                .padRow("gb-home-link") {
+                    UIPasteboard.general.string = ShortcutRouter.link(for: entry.windowsPath)
+                    copiedLink = true
+                }
             } header: { Text("Home Screen") } footer: {
                 Text("Shortcuts › Open URLs › paste › Add to Home Screen.")
             }
@@ -3573,7 +3623,18 @@ struct LibraryDetail: View {
                        writeConfig: { GameProfile(windowsPath: windowsPath).text = $0 })
     }
 
+    /// Advanced › This game's config: the editor, for the row's link and for the controller.
+    private var configEditor: some View {
+        LibraryGameConfigEditor(text: Binding(get: { bcd.configText }, set: { text in
+            bcd.configText = text
+            GameProfile(windowsPath: entry.windowsPath).text = text
+        }))
+        .onDisappear { reloadBCD() }
+        .padSettingsSubpage()
+    }
+
     @ViewBuilder private var advancedPage: some View {
+
         Section {
             Toggle("Live logs", isOn: $entry.liveLogs)
                 .padItem("ga-live", cornerRadius: 12, inset: -6) { entry.liveLogs.toggle() }
@@ -3582,14 +3643,12 @@ struct LibraryDetail: View {
             // the game exports as MADEIRA_CFG_GAME. Lines an entry saved in upstream's
             // `config` field are moved into it when the page opens (migrateEntryOptions).
             NavigationLink {
-                LibraryGameConfigEditor(text: Binding(get: { bcd.configText }, set: { text in
-                    bcd.configText = text
-                    GameProfile(windowsPath: entry.windowsPath).text = text
-                }))
-                .onDisappear { reloadBCD() }
+                configEditor
             } label: {
                 LabeledContent("This game's config", value: Self.configSummary(bcd.configText))
             }
+            // A and D-pad right open it (pad-pages): pushed through padConfigOpen (Form root).
+            .padRow("ga-config", opens: true) { padConfigOpen = true }
         } header: { Text("Advanced") } footer: {
             Text("Per-game madeira.cfg lines; they override the global file.")
         }
@@ -3652,6 +3711,12 @@ struct LibraryDetail: View {
                         Label("Copy Compat Report", systemImage: "doc.on.clipboard")
                     }
                 }
+                .padRow("ga-compat-report") {
+                    UIPasteboard.general.string = CompatReport.text(for: entry)
+                    LogStore.shared.log("[compat-report] copied for \(entry.title)")
+                    compatCopied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { compatCopied = false }
+                }
             } footer: {
                 Text("Copies this device, iOS version, Madeira version and the game's store in the format the Madeira Discord's game-compatibility posts use. Fill in Results before posting.")
             }
@@ -3669,6 +3734,10 @@ struct LibraryDetail: View {
                     Button("Paste from Clipboard") { readSetup { try GameSetup(text: UIPasteboard.general.string ?? "") } }
                 }
             Button("Copy Settings", systemImage: "doc.on.doc") {
+                let configText = entry.config ?? ""
+                UIPasteboard.general.string = configText.isEmpty ? "# Default configuration" : configText
+            }
+            .padRow("ga-copy-settings") {
                 let configText = entry.config ?? ""
                 UIPasteboard.general.string = configText.isEmpty ? "# Default configuration" : configText
             }
@@ -3710,6 +3779,19 @@ struct LibraryDetail: View {
             }
         // The controller: the page is a layer of its tab; B goes back, X is Play (PadHighlight.swift).
         .padLayer("game", start: lookReturn ?? "gp-play", back: { lookBack() }, play: { start() }, page: true)
+        // (run-badge-grid) Y on the page: "Why this rating".
+        .padLayerAlt(RunBadge.enabled && entry.desktop != true ? { runWhy = true } : nil)
+        .sheet(isPresented: $runWhy) { RunStatusWhySheet(entry: entry) }
+        // (run-badge-grid) A Library cover's context menu asked for "Why this rating" or Get Help:
+        // shown once the page has finished sliding in (a sheet asked for mid-push can be dropped),
+        // and the request is cleared only then.
+        .task(id: entry.id) {
+            guard RunBadge.autoWhy == entry.id || RunBadge.autoHelp == entry.id else { return }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            if RunBadge.autoWhy == entry.id { RunBadge.autoWhy = nil; if RunBadge.enabled { runWhy = true } }
+            if RunBadge.autoHelp == entry.id { RunBadge.autoHelp = nil; if GetHelp.enabled { getHelp = true } }
+        }
         .sheet(isPresented: $shareSetup) { GameSetupShareSheet(entry: entry) }
         // (get-help) Apply writes the game's config: the page reads it again when the sheet goes.
         .getHelpSheet($getHelp, entry: entry) { reloadBCD() }
@@ -3851,28 +3933,34 @@ struct MouseSettingsPage: View {
 
     var body: some View {
         Section {
-            speedRow("Mouse speed", $speed)
-            Toggle("Invert Y", isOn: Binding(get: { invertY ?? false }, set: { invertY = $0 ? true : nil }))
-            Toggle("Swap left and right buttons", isOn: Binding(get: { swapButtons ?? false }, set: { swapButtons = $0 ? true : nil }))
+            speedRow("Mouse speed", $speed, id: "mouse-speed")
+            let invert = Binding(get: { invertY ?? false }, set: { invertY = $0 ? true : nil })
+            Toggle("Invert Y", isOn: invert).padToggle("mouse-invert-y", invert)
+            let swap = Binding(get: { swapButtons ?? false }, set: { swapButtons = $0 ? true : nil })
+            Toggle("Swap left and right buttons", isOn: swap).padToggle("mouse-swap", swap)
         } footer: {
             Text("Mouse speed scales touch pad, look zone and pointer motion. Invert Y flips look zones, a stick that moves the mouse, and pointer motion. Swapped buttons apply to a real mouse and to touch clicks. Changes apply the next time the game starts.")
         }
         Section {
-            speedRow("Stick speed", $stickSpeed)
+            speedRow("Stick speed", $stickSpeed, id: "mouse-stick-speed")
         } header: { Text("Stick as mouse") } footer: {
             Text("A controller stick that moves the mouse (keyboard and mouse mode, or Right stick controls mouse).")
         }
     }
 
-    private func speedRow(_ title: String, _ value: Binding<Double?>) -> some View {
-        LabeledContent(title) {
+    private func speedRow(_ title: String, _ value: Binding<Double?>, id: String) -> some View {
+        let slider = Binding(get: { value.wrappedValue ?? 1 }, set: { value.wrappedValue = abs($0 - 1) < 0.01 ? nil : $0 })
+        return LabeledContent(title) {
             HStack {
-                Slider(value: Binding(get: { value.wrappedValue ?? 1 }, set: { value.wrappedValue = abs($0 - 1) < 0.01 ? nil : $0 }), in: 0.25...3, step: 0.05)
+                Slider(value: slider, in: 0.25...3, step: 0.05)
                 Text("\(Int(((value.wrappedValue ?? 1) * 100).rounded()))%")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
             }
         }
+        // Left and right: 5% a press, as the slider's own step (pad-pages).
+        .padRange(id, slider, in: 0.25...3, step: 0.05)
     }
+
 }
 
 /// Keyboard-and-mouse mode: one row per controller input with a menu of what it
@@ -3903,12 +3991,14 @@ struct ControllerBindsPage: View {
         }
         if effective("RS").stickKeys == nil {
             Section("Right stick as mouse") {
+                let vertical = Binding(get: { mouseVertical ?? 1 }, set: { mouseVertical = abs($0 - 1) < 0.01 ? nil : $0 })
                 LabeledContent("Vertical speed") {
                     HStack {
-                        Slider(value: Binding(get: { mouseVertical ?? 1 }, set: { mouseVertical = abs($0 - 1) < 0.01 ? nil : $0 }), in: 0.25...1.5, step: 0.05)
+                        Slider(value: vertical, in: 0.25...1.5, step: 0.05)
                         Text("\(Int(((mouseVertical ?? 1) * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
                     }
                 }
+                .padRange("bind-vertical-speed", vertical, in: 0.25...1.5, step: 0.05)
                 Text("Relative to horizontal. Games scale the camera's pitch and yaw differently from a mouse; lower this if the view climbs faster than it turns.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -3916,6 +4006,7 @@ struct ControllerBindsPage: View {
         Section {
             Button("Reset all to defaults", role: .destructive) { reset() }
                 .disabled(!changed)
+                .padRow("bind-reset", when: changed) { reset() }
             Text("Defaults: left stick WASD, right stick mouse, RT and LT click, D-pad arrows, A Space, B Ctrl, X E, Y R, LB Q, RB F, L3 Shift, R3 C, Start Esc, Select Tab. A touch control's own controller binding (control editor) applies when a row is at its default.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -3931,10 +4022,25 @@ struct ControllerBindsPage: View {
         return binds?[name] ?? (name == "LS" ? fromLayout.leftStick : name == "RS" ? fromLayout.rightStick : fromLayout.buttons[name] ?? .none)
     }
 
+    /// What A and left/right step through on a row (pad-pages): the controller cannot open the
+    /// row's menu, so it gets the common choices; the rest stay in the menu, by touch.
+    private static func padChoices(_ name: String) -> [ControlAction] {
+        if name == "LS" || name == "RS" { return [.none, .joystickWASD, .joystickArrows] }
+        let keys: [Int32] = [0x20, 0x0D, 0x1B, 0x09, 0x10, 0x11, 0x12, 0x45, 0x52, 0x51, 0x46, 0x43, 0x56, 0x47, 0x5A, 0x58,
+                             0x31, 0x32, 0x33, 0x34, 0x26, 0x28, 0x25, 0x27]
+        return [.mouseLeft, .mouseRight, .mouseMiddle, .scrollUp, .scrollDown] + keys.map { ControlAction.key($0) } + [.keyboardToggle, .none]
+    }
+
     private func row(_ name: String) -> some View {
         let effective = effective(name)
         let changed = binds?[name] != nil
+        let choice = Binding<ControlAction>(get: { effective }, set: { action in
+            var table = binds ?? [:]
+            table[name] = action
+            binds = table
+        })
         return LabeledContent(PadBindings.displayName(name)) {
+
             Menu {
                 if name == "LS" || name == "RS" {
                     pick(name, name == "RS" ? "Mouse" : "Nothing", .none)
@@ -3984,6 +4090,7 @@ struct ControllerBindsPage: View {
                 }
             }
         }
+        .padPicker("bind-\(name)", choice, Self.padChoices(name))
     }
 
     private func pick(_ name: String, _ title: String, _ action: ControlAction) -> some View {
@@ -6859,13 +6966,20 @@ struct NewLookPadHints: View {
     var body: some View {
         if pad.shown {
             let library: [(String, String)] = FluxLook.allowed && consoleLook
-                ? [("A", L("Play")), ("Menu", L("Game Page")), ("Y", L("Search")), ("LB RB", L("Tabs"))]
+                ? (PressToPlay.enabled
+                   // (run-badge-grid) the grid: A plays, Y edits, X changes the store filter.
+                   // (B does nothing on the Library's first page, so the mockup's "B Back" is LB RB here.)
+                   ? [("A", L("Play")), ("Y", L("Edit")), ("X", L("Filter")), ("LB RB", L("Tabs"))]
+                   : [("A", L("Play")), ("Menu", L("Game Page")), ("Y", L("Search")), ("LB RB", L("Tabs"))])
                 : [("A", L("Select")), ("X", L("Play")), ("Y", L("Search")), ("LB RB", L("Tabs"))]
             NewLookHints(items: pad.layerName == PadLayer.root
                          ? (tab == .library ? library
                             : tab == .search ? [("A", L("Select")), ("B", L("Back")), ("LB RB", L("Tabs"))]
                                             : [("A", L("Select")), ("Y", L("Search")), ("LB RB", L("Tabs"))])
-                         : [("A", L("Select")), ("B", L("Back"))])
+                         // (run-badge-grid) a game's page: Y is "Why this rating".
+                         : pad.layerName == "game" && RunBadge.enabled && pad.top.alt != nil
+                           ? [("A", L("Select")), ("Y", L("Why this rating")), ("B", L("Back"))]
+                           : [("A", L("Select")), ("B", L("Back"))])
                 .padding(.bottom, 8)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
                     if let height, height.wrappedValue != new { height.wrappedValue = new }
@@ -6996,6 +7110,7 @@ extension LibraryDetail {
                         .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
                     VStack(alignment: .leading, spacing: 12) {
                         Text(entry.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                        if RunBadge.enabled, entry.desktop != true { RunStatusPill(entry: entry) { runWhy = true } }
                         if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                         LibraryBadges(entry: entry)
                         playButton.frame(maxWidth: 360)
@@ -7007,6 +7122,8 @@ extension LibraryDetail {
                         .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
                 }
                 Text(entry.title).font(cover ? Font.largeTitle.bold() : Font.title.bold()).accessibilityAddTraits(.isHeader)
+                // (run-badge-grid) "Does it run?" under the name; a tap or Y opens "Why this rating".
+                if RunBadge.enabled, entry.desktop != true { RunStatusPill(entry: entry) { runWhy = true } }
                 if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                 LibraryBadges(entry: entry)
                 playButton

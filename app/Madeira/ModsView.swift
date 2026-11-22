@@ -74,7 +74,9 @@ struct ModsPage: View {
         .onChange(of: busy.steps[game.id]) { _, step in if step == nil { reload() } }
         Section {
             Button { picker = .file } label: { Label("Choose a File", systemImage: "doc.zipper") }
+                .padRow("mods-choose-a-file", when: hasFolder && working == nil && bepinexStep == nil) { picker = .file }
             Button { picker = .folder } label: { Label("Choose a Folder", systemImage: "folder") }
+                .padRow("mods-choose-a-folder", when: hasFolder && working == nil && bepinexStep == nil) { picker = .folder }
         } header: {
             Text("Add a Mod")
         } footer: {
@@ -155,10 +157,12 @@ struct ModsPage: View {
                 Button { removing = loader } label: { Text("Remove").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered).tint(.gray)
                     .disabled(working != nil)
+                    .padRow("mods-bepinex-remove", when: hasFolder && working == nil) { removing = loader }
             } else {
                 Button { addBepInEx() } label: { Text("Add BepInEx").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).tint(.blue)
                     .disabled(working != nil)
+                    .padRow("mods-bepinex-add", when: hasFolder && working == nil) { addBepInEx() }
             }
         }
         .padding(.vertical, 4)
@@ -211,6 +215,10 @@ struct ModsPage: View {
                 .accessibilityLabel(Text("Remove"))
         }
         .disabled(working != nil || bepinexStep != nil)
+        // The whole row is the item (pad-pages): A turns the mod on or off; Remove stays touch-only.
+        .padToggle("mods-on-\(mod.id)", Binding(get: { mod.enabled }, set: { on in
+            change(mod) { store in if on { try store.enable(mod.id) } else { try store.disable(mod.id) } }
+        }), when: working == nil && bepinexStep == nil)
     }
 
     /// "Data" or the game's folder, by name.

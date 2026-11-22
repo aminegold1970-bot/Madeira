@@ -35,11 +35,16 @@ import GameController
     @Published private(set) var shown = false
     /// The highlighted item's id.
     @Published private(set) var focus: String?
+    /// The last left/right and when (pad-pages): a held direction's repeats do not open or leave pages.
+    private var lastSide: (String, Date) = ("", .distantPast)
     /// The top layer's name, for the hints under the screen.
     @Published private(set) var layerName = PadLayer.root
 
     /// A press on an item: the item runs its own current action (PadItem's onReceive).
-    enum Kind { case press, play, menu }
+    /// (run-badge-grid) `alt`: Y on an item that has its own Y (a Library grid cover: its page).
+    /// decrease / increase (pad-pages): D-pad left / right on an item that changes its value (a slider, a
+    /// switch, a choice), when PadDpadRows is on.
+    enum Kind { case press, play, menu, alt, decrease, increase }
     let action = PassthroughSubject<(String, Kind), Never>()
 
     struct Item {
@@ -49,8 +54,14 @@ import GameController
         var menu: Bool
         /// The grid the item belongs to, for moving through covers that are not drawn yet.
         var grid: String?
+        /// (run-badge-grid) Y does the item's own thing, not Search.
+        var alt = false
         /// The view that registered it: a hidden tab's item with the same id never takes it away.
         var owner: ObjectIdentifier? = nil
+        /// Left and right change its value instead of moving the highlight (PadDpadRows).
+        var adjust = false
+        /// A row that opens a page: right with nothing to its right opens it (PadDpadRows).
+        var opens = false
     }
     private var items: [String: Item] = [:]
 
@@ -74,6 +85,9 @@ import GameController
         /// A page pushed inside a tab (a store's page, a Settings page, a game's page): LB/RB and
         /// Y still change tabs over it, as a tap on the tab bar does. A popup or sheet is not one.
         var page = false
+        /// (run-badge-grid) Y on this layer when the highlighted item has no Y of its own
+        /// (a game page: "Why this rating"). nil: Y is Search, as before.
+        var alt: (() -> Void)? = nil
     }
     private var layers: [Layer] = [Layer(name: PadLayer.root, back: nil, play: nil, start: nil, returnTo: nil)]
     var top: Layer { layers[layers.count - 1] }
@@ -123,7 +137,7 @@ import GameController
     func removeGrid(_ id: String) { grids[id] = nil }
 
     func push(_ name: String, start: String?, back: (() -> Void)?, play: (() -> Void)?, accept: (() -> Void)? = nil,
-              token: UUID? = nil, page: Bool = false) {
+              token: UUID? = nil, page: Bool = false, alt: (() -> Void)? = nil) {
         if let i = layers.firstIndex(where: { token != nil ? $0.token == token : $0.name == name }), i > 0 {
             layers.removeSubrange(i...)
         }
@@ -133,7 +147,7 @@ import GameController
         let returnTo = entering != nil ? nil : focus.flatMap { id in
             items[id]?.layer == top.name || grids.values.contains(where: { $0.ids.contains(id) }) ? id : nil
         }
-        layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: returnTo, accept: accept, token: token, page: page))
+        layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: returnTo, accept: accept, token: token, page: page, alt: alt))
         entering = nil
         layerName = name
         if shown { move(to: start.flatMap { items[$0] != nil ? $0 : nil } ?? first(in: name), scroll: false) }
@@ -378,8 +392,36 @@ import GameController
             LogStore.shared.log("[pad-highlight] re-homed from a gone item")
             return
         }
+        // (run-badge-grid) Y (sent as "add") on an item or a layer with a Y of its own; else Search below.
+        if command == "add" {
+            if let focus, let item = items[focus], item.layer == top.name, item.alt {
+                show(); action.send((focus, .alt)); return
+            }
+            if let alt = top.alt { show(); alt(); return }
+        }
         switch command {
         case "up", "down", "left", "right":
+            if PadDpadRows.on, command == "left" || command == "right" {
+                // A held direction repeats every 0.1 s: opening or leaving a page takes a fresh press,
+                // so a held left does not close page after page, nor a held right change the new page.
+                let repeated = lastSide.0 == command && Date().timeIntervalSince(lastSide.1) < 0.4
+                lastSide = (command, Date())
+                // Left toward the console look's rail still goes there, not into the row's value.
+                if command == "left", let id = next(command), id.hasPrefix("fx-") { move(to: id); return }
+                // A slider, switch or choice row: left and right change it, as on a console's settings.
+                if let focus, let item = items[focus], item.layer == top.name, item.adjust {
+                    action.send((focus, command == "left" ? .decrease : .increase)); return
+                }
+                if let id = next(command) { move(to: id); return }
+                // Nothing that way: right opens the highlighted row's page, left goes back a page.
+                if repeated { return }
+                if command == "right", let focus, let item = items[focus], item.layer == top.name, item.opens {
+                    action.send((focus, .press))
+                } else if command == "left", top.page, let back = top.back {
+                    back()
+                }
+                return
+            }
             if let id = next(command) { move(to: id) }
         case "pageUp", "pageDown":
             if let id = jump(down: command == "pageDown") { move(to: id) }
@@ -428,7 +470,13 @@ enum PadLayer {
 }
 
 private struct PadLayerKey: EnvironmentKey { static let defaultValue = PadLayer.root }
+private struct PadLayerAltKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
 extension EnvironmentValues {
+    /// (run-badge-grid) Y on the next layer in (PadLayerModifier reads it, and clears it inside).
+    var padLayerAlt: (() -> Void)? {
+        get { self[PadLayerAltKey.self] }
+        set { self[PadLayerAltKey.self] = newValue }
+    }
     /// The layer the views inside belong to (PadHighlight).
     var padLayer: String {
         get { self[PadLayerKey.self] }
@@ -472,6 +520,8 @@ struct PadItem: ViewModifier {
     var grid: String? = nil
     var play: (() -> Void)? = nil
     var menu: (() -> Void)? = nil
+    /// (run-badge-grid) What Y does on this item; nil: Y is the layer's (Search).
+    var alt: (() -> Void)? = nil
     /// The item is a capsule or a circle (buttons, pills, chips): the outline is a capsule around it.
     var capsule = false
     /// Where the outline sits: negative is a gap outside the item (the usual 4 pt), 0 is on its own
@@ -479,6 +529,10 @@ struct PadItem: ViewModifier {
     /// card, so it follows the card's curve instead of poking out). Its corners are always
     /// `cornerRadius - inset`, which keeps it concentric with the item.
     var inset: CGFloat = -4
+    /// D-pad left (-1) and right (+1) change the item's value (PadDpadRows).
+    var adjust: ((Int) -> Void)? = nil
+    /// The item opens a page: D-pad right opens it (PadDpadRows).
+    var opens = false
     let press: () -> Void
     @Environment(\.padLayer) private var layer
     /// Its last place: a page that comes back (a pushed page closed) is not measured again
@@ -509,14 +563,14 @@ struct PadItem: ViewModifier {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 last.frame = frame
                 guard last.visible else { return }
-                PadHighlight.shared.register(id, .init(frame: frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid,
-                                                        owner: ObjectIdentifier(last)))
+                PadHighlight.shared.register(id, .init(frame: frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid, alt: alt != nil,
+                                                        owner: ObjectIdentifier(last), adjust: adjust != nil, opens: opens))
             }
             .onAppear {
                 last.visible = true
                 if last.frame != .zero {
-                    PadHighlight.shared.register(id, .init(frame: last.frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid,
-                                                            owner: ObjectIdentifier(last)))
+                    PadHighlight.shared.register(id, .init(frame: last.frame, layer: layer, play: play != nil, menu: menu != nil, grid: grid, alt: alt != nil,
+                                                            owner: ObjectIdentifier(last), adjust: adjust != nil, opens: opens))
                 }
             }
             .onDisappear {
@@ -532,6 +586,9 @@ struct PadItem: ViewModifier {
                 case .press: press()
                 case .play: play?()
                 case .menu: menu?()
+                case .alt: alt?()
+                case .decrease: adjust?(-1)
+                case .increase: adjust?(1)
                 }
             }
     }
@@ -545,12 +602,16 @@ struct PadLayerModifier: ViewModifier {
     var play: (() -> Void)? = nil
     var accept: (() -> Void)? = nil
     var page = false
+    /// (run-badge-grid) Y on the layer (PadHighlight.Layer.alt), set from outside with
+    /// .padLayerAlt; the layers inside this one (its sheets and popups) do not get it.
+    @Environment(\.padLayerAlt) private var alt
     /// This view's own layer (two pages with one layer name can be up in different tabs).
     @State private var token = UUID()
     func body(content: Content) -> some View {
         content
             .environment(\.padLayer, name)
-            .onAppear { PadHighlight.shared.push(name, start: start, back: back, play: play, accept: accept, token: token, page: page) }
+            .environment(\.padLayerAlt, nil)
+            .onAppear { PadHighlight.shared.push(name, start: start, back: back, play: play, accept: accept, token: token, page: page, alt: alt) }
             .onDisappear { PadHighlight.shared.pop(name, token: token) }
     }
 }
@@ -574,11 +635,15 @@ struct PadScrollFollow: ViewModifier {
 extension View {
     /// A controller-reachable item (PadHighlight): `id` is unique on the screen.
     /// `when`: false leaves the view out of the highlight (a pill that only shows a state).
+    /// `adjust`: D-pad left (-1) / right (+1) change the item's value; `opens`: D-pad right opens
+    /// its page (PadDpadRows).
     @ViewBuilder func padItem(_ id: String, cornerRadius: CGFloat = 16, grid: String? = nil,
-                              play: (() -> Void)? = nil, menu: (() -> Void)? = nil, when: Bool = true, capsule: Bool = false,
-                              inset: CGFloat = -4, press: @escaping () -> Void) -> some View {
+                              play: (() -> Void)? = nil, menu: (() -> Void)? = nil, alt: (() -> Void)? = nil, when: Bool = true, capsule: Bool = false,
+                              inset: CGFloat = -4, adjust: ((Int) -> Void)? = nil, opens: Bool = false,
+                              press: @escaping () -> Void) -> some View {
         if PadHighlight.enabled && when {
-            modifier(PadItem(id: id, cornerRadius: cornerRadius, grid: grid, play: play, menu: menu, capsule: capsule, inset: inset, press: press))
+            modifier(PadItem(id: id, cornerRadius: cornerRadius, grid: grid, play: play, menu: menu, alt: alt, capsule: capsule, inset: inset,
+                             adjust: adjust, opens: opens, press: press))
         } else { self }
     }
     /// A layer over the screens below (PadHighlight): `start` is its safe first item, `back` B.
@@ -587,6 +652,8 @@ extension View {
                                accept: (() -> Void)? = nil, page: Bool = false) -> some View {
         if PadHighlight.enabled { modifier(PadLayerModifier(name: name, start: start, back: back, play: play, accept: accept, page: page)) } else { self }
     }
+    /// (run-badge-grid) What Y does on the layer just inside this (put it right after .padLayer).
+    func padLayerAlt(_ alt: (() -> Void)?) -> some View { environment(\.padLayerAlt, alt) }
     /// Scrolls to the highlighted item (inside a ScrollViewReader).
     @ViewBuilder func padScrollFollow(_ reader: ScrollViewProxy, toTop: Set<String> = []) -> some View {
         if PadHighlight.enabled { modifier(PadScrollFollow(reader: reader, toTop: toTop)) } else { self }
@@ -735,26 +802,72 @@ enum PadSettingsRows {
     static let on = MadeiraConfig.flag("MADEIRA_PAD_SETTINGS_ROWS")
 }
 
+/// pad-pages (Cameron, Nov 22 2026, 0.2.83: "the D-pad doesn't work for [the sliders]" and "the
+/// D-pad doesn't work to move in and out of settings"): on a slider, switch or choice row left and
+/// right change it; with nothing to the right, right opens a row's page; with nothing to the left,
+/// left goes back a page. env.MADEIRA_PAD_DPAD_ROWS = 0: left and right only move, as in 0.2.83. Read once.
+enum PadDpadRows {
+    static let on = MadeiraConfig.flag("MADEIRA_PAD_DPAD_ROWS")
+}
+
+/// Controller binds, Gyro aim & turbo and Mouse put their Reset on the page once (Library.swift
+/// page(_:)): on the page's Sections it came out 5 to 7 times (Cameron, Nov 22 2026, 0.2.83).
+/// env.MADEIRA_PAGE_TOOLBAR_ONCE = 0: as in 0.2.83. Read once.
+enum PageToolbarOnce {
+    static let on = MadeiraConfig.flag("MADEIRA_PAGE_TOOLBAR_ONCE")
+}
+
+/// The value `by` steps from `current` in `values`, held at the first and last (a value not in
+/// `values` goes to the first).
+func padStep<T: Equatable>(_ values: [T], from current: T, by: Int) -> T {
+    guard let first = values.first else { return current }
+    guard let index = values.firstIndex(of: current) else { return first }
+    return values[min(values.count - 1, max(0, index + by))]
+}
+
 extension View {
     /// A Settings row the controller reaches (PadSettingsRows): A runs `press`.
-    @ViewBuilder func padRow(_ id: String, when: Bool = true, press: @escaping () -> Void) -> some View {
+    @ViewBuilder func padRow(_ id: String, when: Bool = true, adjust: ((Int) -> Void)? = nil, opens: Bool = false,
+                             press: @escaping () -> Void) -> some View {
         // padRowFill: a button row's outline is the whole row, as on Settings' list (NewLookPadFix.ringMatch).
-        if PadSettingsRows.on { padRowFill().padItem(id, cornerRadius: 12, when: when, inset: -6, press: press) } else { self }
+        if PadSettingsRows.on {
+            padRowFill().padItem(id, cornerRadius: 12, when: when, inset: -6, adjust: adjust, opens: opens, press: press)
+        } else { self }
     }
-    /// A switch row: A flips it.
+    /// A switch row: A flips it; left turns it off, right on (PadDpadRows).
     func padToggle(_ id: String, _ isOn: Binding<Bool>, when: Bool = true) -> some View {
-        padRow(id, when: when) { isOn.wrappedValue.toggle() }
+        padRow(id, when: when, adjust: { let v = $0 > 0; if isOn.wrappedValue != v { isOn.wrappedValue = v } }) { isOn.wrappedValue.toggle() }
     }
-    /// A picker row: A steps to the next of `values` (after the last, the first).
+    /// A picker row: A steps to the next of `values` (after the last, the first); left and right
+    /// step back and on, stopping at the ends (PadDpadRows).
     func padPicker<T: Equatable>(_ id: String, _ selection: Binding<T>, _ values: [T], when: Bool = true) -> some View {
-        padRow(id, when: when && !values.isEmpty) { selection.wrappedValue = padNext(values, after: selection.wrappedValue) }
+        padRow(id, when: when && !values.isEmpty, adjust: { let v = padStep(values, from: selection.wrappedValue, by: $0); if v != selection.wrappedValue { selection.wrappedValue = v } }) {
+            selection.wrappedValue = padNext(values, after: selection.wrappedValue)
+        }
     }
     /// A slider row: A steps to the next of `values` (after the last, the first; a value between
-    /// two steps goes to the next step above it).
+    /// two steps goes to the next step above it); left and right step down and up, stopping at the ends.
     func padSlider(_ id: String, _ value: Binding<Double>, _ values: [Double], when: Bool = true) -> some View {
-        padRow(id, when: when && !values.isEmpty) {
+        padRow(id, when: when && !values.isEmpty, adjust: { by in
+            let now = value.wrappedValue
+            let v = by > 0 ? (values.first(where: { $0 > now + 0.0001 }) ?? values[values.count - 1])
+                           : (values.last(where: { $0 < now - 0.0001 }) ?? values[0])
+            if abs(v - now) > 0.0001 { value.wrappedValue = v }  // at an end: no write
+        }) {
             let now = value.wrappedValue
             value.wrappedValue = values.first(where: { $0 > now + 0.0001 }) ?? values[0]
+        }
+    }
+    /// A slider over `range` (pad-pages): left and right move it by `step`, held repeats; A steps up
+    /// by `step` and wraps to the bottom after the top.
+    func padRange(_ id: String, _ value: Binding<Double>, in range: ClosedRange<Double>, step: Double, when: Bool = true) -> some View {
+        padRow(id, when: when, adjust: { by in
+            let now = value.wrappedValue
+            let v = min(range.upperBound, max(range.lowerBound, now + Double(by) * step))
+            if abs(v - now) > 0.0001 { value.wrappedValue = v }  // at an end: no write
+        }) {
+            let up = value.wrappedValue + step
+            value.wrappedValue = up > range.upperBound + 0.0001 ? range.lowerBound : min(range.upperBound, up)
         }
     }
     /// A page pushed from a Settings page (Advanced › Logs, a log): B goes back a page, and the
@@ -772,5 +885,69 @@ struct PadSettingsForm: ViewModifier {
         if PadSettingsRows.on {
             ScrollViewReader { reader in content.padScrollFollow(reader) }.padNoSystemFocus()
         } else { content }
+    }
+}
+
+// MARK: - Links inside a page's rows (pad-pages)
+
+/// A page pushed by the controller from a row (padLink): the destination, shown by the page's
+/// PadPushHost. Equal by id, so each push is a new page.
+struct PadPushPage: Identifiable, Hashable {
+    let id = UUID()
+    let view: AnyView
+    static func == (a: PadPushPage, b: PadPushPage) -> Bool { a.id == b.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// How a row inside a page asks the page to push a destination.
+final class PadPushBox: @unchecked Sendable {
+    let push: (AnyView) -> Void
+    init(_ push: @escaping (AnyView) -> Void) { self.push = push }
+}
+
+private struct PadPushKey: EnvironmentKey { static var defaultValue: PadPushBox? { nil } }
+extension EnvironmentValues {
+    /// The nearest page that can push a row's destination (PadPushHost), nil outside one.
+    var padPush: PadPushBox? {
+        get { self[PadPushKey.self] }
+        set { self[PadPushKey.self] = newValue }
+    }
+}
+
+/// On a page's Form (not inside its rows, where SwiftUI ignores a navigationDestination): pushes
+/// what a padLink row inside asks for. A NavigationLink cannot be pressed from code, so a row with
+/// one gets padLink and the controller's A or D-pad right opens the same page through here.
+struct PadPushHost: ViewModifier {
+    @State private var page: PadPushPage?
+    @State private var box: PadPushBox?  // made once, so padLink rows are not redrawn each render
+    @ViewBuilder func body(content: Content) -> some View {
+        if PadSettingsRows.on {
+            content
+                .environment(\.padPush, box)
+                .onAppear { if box == nil { let page = $page; box = PadPushBox { page.wrappedValue = PadPushPage(view: $0) } } }
+                .navigationDestination(item: $page) { $0.view }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// A NavigationLink row the controller can open (A, or D-pad right): pushes `destination`
+    /// through the page's PadPushHost, with B back.
+    func padLink<Destination: View>(_ id: String, when: Bool = true, @ViewBuilder _ destination: @escaping () -> Destination) -> some View {
+        modifier(PadLinkRow(id: id, when: when, destination: destination))
+    }
+}
+
+private struct PadLinkRow<Destination: View>: ViewModifier {
+    let id: String
+    let when: Bool
+    let destination: () -> Destination
+    @Environment(\.padPush) private var push
+    func body(content: Content) -> some View {
+        content.padRow(id, when: when && push != nil, opens: true) {
+            push?.push(AnyView(destination().padSettingsSubpage()))
+        }
     }
 }

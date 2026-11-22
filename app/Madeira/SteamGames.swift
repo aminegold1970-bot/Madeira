@@ -1089,12 +1089,13 @@ struct SteamGameLanguagePicker: View {
         let supported = Set((game?.languages ?? []) + (game?.depotLanguages ?? []))
         let current = SteamLanguage.gameChoice(UInt32(appID))
         let options = SteamLanguage.all.filter { supported.isEmpty || supported.contains($0.code) || $0.code == current }
-        Picker("Game language", selection: Binding(get: { current ?? "" },
-                                                   set: { choices.choose(appID, $0.isEmpty ? nil : $0) })) {
+        let language = Binding(get: { current ?? "" }, set: { choices.choose(appID, $0.isEmpty ? nil : $0) })
+        Picker("Game language", selection: language) {
             Text("Default (\(SteamLanguage.name(SteamLanguage.download)))").tag("")
             ForEach(options, id: \.code) { Text($0.name).tag($0.code) }
         }
         .pickerStyle(.navigationLink)
+        .padPicker("st-game-language", language, [""] + options.map { $0.code })
     }
 }
 
@@ -1142,11 +1143,13 @@ struct SteamBranchPicker: View {
         let hasPrivate = branches.contains(where: \.passwordRequired) || !unlocked.isEmpty
         Group {
             if branches.count > 1 || current != SteamAppInfo.publicBranch {
-                Picker("Version", selection: Binding(get: { current }, set: { choices.choose(appID, $0) })) {
+                let version = Binding(get: { current }, set: { choices.choose(appID, $0) })
+                Picker("Version", selection: version) {
                     ForEach(options, id: \.name) { Text(Self.label($0)).tag($0.name) }
                     if !options.contains(where: { $0.name == current }) { Text(current).tag(current) }
                 }
                 .pickerStyle(.navigationLink)
+                .padPicker("st-version", version, options.map { $0.name })
                 if let note = note(current, branches: branches) {
                     Text(note).font(.caption).foregroundStyle(current == SteamAppInfo.publicBranch ? Color.secondary : Color.orange)
                 }
@@ -1155,8 +1158,10 @@ struct SteamBranchPicker: View {
                         Button { code = ""; codeResult = nil; askingCode = true } label: {
                             Label("Enter beta code", systemImage: "key")
                         }.disabled(!steam.signedIn || checking)
+                        .padRow("st-beta-code", when: steam.signedIn && !checking) { code = ""; codeResult = nil; askingCode = true }
                     } else {
                         Button("Remove beta code", role: .destructive) { choices.forgetCode(appID) }
+                            .padRow("st-beta-code-remove") { choices.forgetCode(appID) }
                     }
                 }
                 if checking { LabeledContent("Checking the beta code") { ProgressView() } }
@@ -1244,13 +1249,16 @@ struct SteamDLCRows: View {
             if dlc.depots.isEmpty {
                 LabeledContent(dlc.name, value: "No download")
             } else {
-                Toggle(isOn: Binding(get: { !off.contains(dlc.id) }, set: { choices.set(dlc.id, on: $0, for: appID) })) {
+                let on = Binding(get: { !off.contains(dlc.id) }, set: { choices.set(dlc.id, on: $0, for: appID) })
+                Toggle(isOn: on) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(dlc.name)
                         let note = detail(dlc)
                         if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
+                .padToggle("st-dlc-\(dlc.id)", on)
+
             }
         }
     }
@@ -1574,6 +1582,7 @@ struct SteamCloudSection: View {
             case .failed(let message):
                 Text(message).font(.callout).foregroundStyle(.orange)
                 Button("Try Again") { Task { await steam.syncCloud(appID) } }
+                    .padRow("cloud-try-again") { Task { await steam.syncCloud(appID) } }
             case .ready:
                 ready(state)
             }
@@ -1581,6 +1590,7 @@ struct SteamCloudSection: View {
             Text("Not synced yet.").foregroundStyle(.secondary)
                 .task { await steam.syncCloud(appID) }
             Button("Sync now") { Task { await steam.syncCloud(appID) } }
+                .padRow("cloud-sync-now") { Task { await steam.syncCloud(appID) } }
         }
     }
 
@@ -1609,12 +1619,14 @@ struct SteamCloudSection: View {
             Text("Nothing is changed until you choose which to keep.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Keep the Steam Cloud saves…") { confirmCloud = true }
+                .padRow("cloud-keep-the-steam-cloud-sav") { confirmCloud = true }
                 .confirmationDialog("Use the Steam Cloud version of \(Self.saves(conflicts.count)) on this device? This device's copies are saved first, in Files › Madeira › Steam Cloud Backups.",
                                     isPresented: $confirmCloud, titleVisibility: .visible) {
                     Button("Use the Steam Cloud saves", role: .destructive) { Task { await steam.resolveCloud(appID, useCloud: true) } }
                     Button("Cancel", role: .cancel) {}
                 }
             Button("Keep this device's saves…") { confirmDevice = true }
+                .padRow("cloud-keep-this-device-s-saves") { confirmDevice = true }
                 .confirmationDialog("Keep this device's version of \(Self.saves(conflicts.count))? Saves that differ replace Steam Cloud's for every device; the cloud's copies are saved first, in Files › Madeira › Steam Cloud Backups. Saves missing on this device stay missing, and Steam Cloud keeps them.",
                                     isPresented: $confirmDevice, titleVisibility: .visible) {
                     Button("Keep this device's saves", role: .destructive) { Task { await steam.resolveCloud(appID, useCloud: false) } }
@@ -1642,6 +1654,7 @@ struct SteamCloudSection: View {
             Text("Uploaded \(Self.saves(last)).").font(.caption).foregroundStyle(.secondary)
         }
         Button("Sync now") { Task { await steam.syncCloud(appID) } }
+            .padRow("cloud-sync-now-2") { Task { await steam.syncCloud(appID) } }
     }
 }
 
@@ -1710,6 +1723,9 @@ struct SteamEntrySection: View {
     /// The DLC Steam's install record lists for this game (app ID, bytes), and their names.
     @State private var installedDLC: [InstalledDLC]?
     @State private var dlcNames: [Int: String] = [:]
+    /// Owned DLC and Installed DLC opened or closed, so the controller's A can open them (pad-pages).
+    @State private var ownedDLCOpen = false
+    @State private var installedDLCOpen = false
 
     var body: some View {
         let appID = entry.steamAppID ?? 0
@@ -1720,10 +1736,12 @@ struct SteamEntrySection: View {
         let downloads = SteamOwnedLibrary.enabled && managed
         let direct = entry.startsSteamGameDirectly
         Section {
-            Picker("Start with", selection: Binding(get: { direct ? SteamDirectStart.mode : "dock" }, set: { choose($0) })) {
+            let startWith = Binding(get: { direct ? SteamDirectStart.mode : "dock" }, set: { choose($0) })
+            Picker("Start with", selection: startWith) {
                 Text("Madeira Dock").tag("dock")
                 Text("The game").tag(SteamDirectStart.mode)
             }
+            .padPicker("st-start-with", startWith, ["dock", SteamDirectStart.mode])
             if direct {
                 // The game's own program, from Steam's launch configuration or chosen here.
                 if resolving && entry.steamProgram == nil {
@@ -1732,10 +1750,12 @@ struct SteamEntrySection: View {
                     Text("No Windows program found.")
                         .font(.caption).foregroundStyle(.orange)
                 } else {
-                    Picker("Program", selection: Binding(get: { entry.steamProgram ?? "" }, set: { pick($0) })) {
+                    let program = Binding(get: { entry.steamProgram ?? "" }, set: { pick($0) })
+                    Picker("Program", selection: program) {
                         if entry.steamProgram == nil { Text("Choose…").tag("") }
                         ForEach(pickerPrograms, id: \.self) { Text($0).tag($0) }
                     }.pickerStyle(.navigationLink)
+                    .padPicker("st-program", program, pickerPrograms)
                     if entry.steamProgramSource == "steam" {
                         if (entry.steamProgramArguments ?? "").isEmpty {
                             Text("From Steam's launch settings.").font(.caption).foregroundStyle(.secondary)
@@ -1750,10 +1770,12 @@ struct SteamEntrySection: View {
                         .font(.caption).foregroundStyle(.orange)
                 }
                 // A program in place of the one Steam's launch entry names (DockStartProgram).
-                Picker("Steam starts", selection: Binding(get: { dockProgram ?? "" }, set: { pickDockProgram($0) })) {
+                let steamStarts = Binding(get: { dockProgram ?? "" }, set: { pickDockProgram($0) })
+                Picker("Steam starts", selection: steamStarts) {
                     Text("Steam's choice").tag("")
                     ForEach(dockPrograms, id: \.self) { Text($0).tag($0) }
                 }.pickerStyle(.navigationLink)
+                .padPicker("st-steam-starts", steamStarts, [""] + dockPrograms)
                 if dockProgram != nil {
                     Text("Madeira puts a copy of this program in place of the one Steam starts (the launcher is kept, and goes back with Steam's choice). Steam still starts the game and checks ownership.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -1762,25 +1784,29 @@ struct SteamEntrySection: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle("Smaller JIT pool (512 MB) for this launch", isOn: $dock.compactPool)
+                    .padToggle("st-compact-pool", $dock.compactPool)
                 // The game's One-time installs choice (Madeira Dock, DockInstallers).
                 if DockInstallers.choiceEnabled, dock.installPrograms[appID] != nil {
-                    Picker("One-time installs", selection: Binding(get: { dock.installRunNext[appID] ?? true },
-                                                                   set: { dock.setRunsInstallers(appID, $0) })) {
+                    let runInstalls = Binding(get: { dock.installRunNext[appID] ?? true },
+                                              set: { dock.setRunsInstallers(appID, $0) })
+                    Picker("One-time installs", selection: runInstalls) {
                         Text("Run at next start").tag(true)
                         Text("Skip").tag(false)
                     }.pickerStyle(.menu)
+                    .padPicker("st-one-time", runInstalls, [true, false])
                     DockInstallRequestRows(dock: dock, appID: appID, name: entry.title)
                 }
             }
             if let download {
                 SteamDownloadStatus(download: download)
                 switch download.state {
-                case .active, .queued: Button("Pause update") { steam.pause(appID) }
-                case .paused, .failed: Button("Resume update") { steam.install(appID) }
+                case .active, .queued: Button("Pause update") { steam.pause(appID) }.padRow("st-pause") { steam.pause(appID) }
+                case .paused, .failed: Button("Resume update") { steam.install(appID) }.padRow("st-resume") { steam.install(appID) }
                 }
             } else if downloads, steam.updateAvailable(appID: appID, installedBuild: games.builds[appID], installedBranch: games.branches[appID]) {
                 Button { steam.install(appID) } label: { Label("Update available — download", systemImage: "arrow.down.circle") }
                     .disabled(!steam.signedIn)
+                    .padRow("st-update", when: steam.signedIn) { steam.install(appID) }
             }
             if managed, let recorded = games.languages[appID] {
                 if downloads { SteamGameLanguagePicker(appID: appID) }
@@ -1790,6 +1816,7 @@ struct SteamEntrySection: View {
                     Button { steam.repair(appID) } label: {
                         Label("Download in \(SteamLanguage.name(wanted))", systemImage: "character.bubble")
                     }.disabled(!steam.signedIn)
+                    .padRow("st-language-download", when: steam.signedIn) { steam.repair(appID) }
                     Text("Adds the game's \(SteamLanguage.name(wanted)) content and tells Steam to start it in that language. Files of the current language are kept.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -1803,6 +1830,7 @@ struct SteamEntrySection: View {
                         Label(chosen == SteamAppInfo.publicBranch ? "Download the public build" : "Download \(chosen)",
                               systemImage: "arrow.triangle.branch")
                     }.disabled(!steam.signedIn)
+                    .padRow("st-branch-download", when: steam.signedIn) { steam.install(appID) }
                     Text("Files that match are kept; only what differs is downloaded. Steam then starts the game on this version.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -1810,10 +1838,13 @@ struct SteamEntrySection: View {
             if downloads, SteamOwnedLibrary.dlcEnabled, let owned = steam.game(appID)?.dlc, !owned.isEmpty {
                 let installedDepots = games.depots[appID] ?? []
                 let installedDLC = games.installedDLC[appID] ?? [:]
-                DisclosureGroup("Owned DLC (\(owned.count))") {
+                DisclosureGroup(isExpanded: $ownedDLCOpen) {
                     SteamDLCRows(appID: appID, installedDepots: installedDepots, installedDLC: installedDLC)
                     Text("A DLC turned off is left out of the next update or repair; its files stay until you uninstall the game.")
                         .font(.caption).foregroundStyle(.secondary)
+                } label: {
+                    // The label is the row the highlight rings (the open group's rows are their own items).
+                    Text("Owned DLC (\(owned.count))").padToggle("st-owned-dlc", $ownedDLCOpen)
                 }
                 if download == nil, let missing = steam.game(appID)?.dlcToDownload(installedDepots: installedDepots, installedDLC: Set(installedDLC.keys)),
                    !missing.isEmpty {
@@ -1821,6 +1852,7 @@ struct SteamEntrySection: View {
                         Label(missing.count == 1 ? "Download DLC: \(missing[0].name)" : "Download \(missing.count) DLC",
                               systemImage: "puzzlepiece.extension")
                     }.disabled(!steam.signedIn)
+                    .padRow("st-dlc-download", when: steam.signedIn) { steam.repair(appID) }
                     Text("Adds the DLC's files to the game. The game's own files are checked and kept, so this takes a little longer than the DLC alone.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -1828,20 +1860,22 @@ struct SteamEntrySection: View {
             if downloads, download == nil {
                 Button { steam.repair(appID) } label: { Label("Repair installed files", systemImage: "arrow.triangle.2.circlepath") }
                     .disabled(!steam.signedIn)
+                    .padRow("st-repair", when: steam.signedIn) { steam.repair(appID) }
             }
             LabeledContent("App ID", value: String(appID))
             if let dlc = installedDLC {
                 if dlc.isEmpty {
                     LabeledContent("Installed DLC", value: "None")
                 } else {
-                    DisclosureGroup {
+                    DisclosureGroup(isExpanded: $installedDLCOpen) {
                         ForEach(dlc) { item in
                             LabeledContent(dlcNames[item.id] ?? "DLC \(item.id)",
                                            value: item.bytes > 0 ? formatBytes(item.bytes) : "")
                         }
                     } label: {
-                        LabeledContent("Installed DLC", value: String(dlc.count))
+                        LabeledContent("Installed DLC", value: String(dlc.count)).padToggle("st-installed-dlc", $installedDLCOpen)
                     }
+
                 }
             }
             if let freeSpace { LabeledContent("Free space where the game is installed", value: formatBytes(freeSpace)) }
@@ -1853,7 +1887,9 @@ struct SteamEntrySection: View {
             }
             if managed, download == nil {
                 Button("Uninstall", role: .destructive) { confirmUninstall = true }
+                    .padRow("st-uninstall") { confirmUninstall = true }
             }
+
         } header: {
             Text("Steam")
         } footer: {

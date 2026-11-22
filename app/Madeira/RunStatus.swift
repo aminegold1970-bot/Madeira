@@ -1,0 +1,698 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Madeira Converter Exception: see LICENSE-EXCEPTION.md
+
+import SwiftUI
+import UIKit
+import Combine
+
+// "Does it run?": a status label per game and per device (iPhone / iPad), and the console
+// look's Library as a grid of covers (Cameron's go, Nov 21 2026; mockups run-badge-grid).
+//
+//   env.MADEIRA_RUN_BADGE = 0       no status label, no corner marks, no "Why this rating"
+//   env.MADEIRA_GRID_LIBRARY = 0    the Library is the rail and stage again (FluxLook.swift),
+//                                   and the tab is called "Stores" again
+//   env.MADEIRA_PRESS_TO_PLAY = 0   a tap on a cover picks it (a second tap opens its page),
+//                                   Y is Search, X plays: the rail's buttons
+//
+// The ratings come from run-status.json, bundled with the app and written on the PC by
+// scripts/make-run-status.py from our own records. Only proven results are in it; a game
+// with none is "Not tested yet". Each tier has its own symbol and word, never colour alone
+// (Apple rulebook 4.2). Apple's "badge" is the red count bubble, so the code calls this a
+// status label.
+
+// MARK: - Switches and settings
+
+enum RunBadge {
+    static let enabled = MadeiraConfig.flag("MADEIRA_RUN_BADGE")
+    /// Settings › Appearance › Run marks on covers.
+    static let marksKey = "madeiraRunMarks"
+    /// Settings › Appearance › Run mark size: 0 small, 1 medium, 2 large.
+    static let markSizeKey = "madeiraRunMarkSize"
+    /// The game page should open "Why this rating" once it is up (a cover's context menu).
+    static var autoWhy: UUID?
+    /// The game page should open Get Help once it is up (a cover's context menu).
+    static var autoHelp: UUID?
+}
+
+enum GridLibrary {
+    static let enabled = MadeiraConfig.flag("MADEIRA_GRID_LIBRARY")
+    /// Settings › Appearance › Games per row: 0 = automatic (the device's default), else 3-6.
+    static let perRowKey = "madeiraGridPerRow"
+    /// The store filter over the grid, kept between visits.
+    static let filterKey = "madeiraGridFilter"
+
+    /// Covers across: the setting, else iPhone sideways 4, upright 3; iPad sideways 6,
+    /// upright 4; one more for Small covers and one fewer for Large (Appearance › Cover size).
+    static func columns(perRow: Int, coverStep: Int, pad: Bool, sideways: Bool) -> Int {
+        if (3...6).contains(perRow) { return perRow }
+        let base = pad ? (sideways ? 6 : 4) : (sideways ? 4 : 3)
+        return min(6, max(3, base + (coverStep == 0 ? 1 : coverStep == 2 ? -1 : 0)))
+    }
+}
+
+enum PressToPlay {
+    /// Only with the grid: the rail keeps its own buttons.
+    static var enabled: Bool { GridLibrary.enabled && MadeiraConfig.flag("MADEIRA_PRESS_TO_PLAY") }
+}
+
+// MARK: - Tiers
+
+enum RunTier: String, Codable, CaseIterable {
+    case runsWell, runsWithFixes, runsWithProblems, startsOnly, doesntRun, notTested
+
+    var word: String {
+        switch self {
+        case .runsWell: return L("Runs well")
+        case .runsWithFixes: return L("Runs with fixes")
+        case .runsWithProblems: return L("Runs with problems")
+        case .startsOnly: return L("Starts only")
+        case .doesntRun: return L("Doesn't run")
+        case .notTested: return L("Not tested yet")
+        }
+    }
+    var meaning: String {
+        switch self {
+        case .runsWell: return L("Worked when tested.")
+        case .runsWithFixes: return L("Worked when tested, with known fix lines (see below for which Madeira adds for you).")
+        case .runsWithProblems: return L("Got in game when tested, but crashed, had slow parts or missing sound or video.")
+        case .startsOnly: return L("Opened when tested, but stopped before you could really play.")
+        case .doesntRun: return L("Did not open when tested.")
+        case .notTested: return L("No proven result yet. Madeira never guesses a rating.")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .runsWell: return "checkmark.circle.fill"
+        case .runsWithFixes: return "wrench.and.screwdriver.fill"
+        case .runsWithProblems: return "exclamationmark.triangle.fill"
+        case .startsOnly: return "pause.circle.fill"
+        case .doesntRun: return "xmark.octagon.fill"
+        case .notTested: return "questionmark.circle.dashed"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .runsWell: return .green
+        case .runsWithFixes: return .cyan
+        case .runsWithProblems: return .yellow
+        case .startsOnly: return .orange
+        case .doesntRun: return .red
+        case .notTested: return .gray
+        }
+    }
+    static let retestSymbol = "arrow.triangle.2.circlepath"
+}
+
+// MARK: - Data (run-status.json)
+
+struct RunStatusFile: Decodable {
+    struct Result: Decodable {
+        /// "iPhone", "iPad" or "unknown" (the record did not say).
+        let device: String
+        let tier: RunTier
+        /// The build it was tested on ("0.2.78", "Wave 5", "build 67").
+        let build: String
+        let summary: String
+        /// Where the proof is (a record and line), for the PC side; not shown.
+        var source: String? = nil
+    }
+    struct Game: Decodable {
+        /// "steam:<app id>", "exe:<file name, lower case>", "title:<title, lower case>".
+        let keys: [String]
+        let title: String
+        let results: [Result]
+        var lastGood: String? = nil
+        var firstGood: String? = nil
+        var retest: Bool? = nil
+        var retestReason: String? = nil
+        /// Sentry crash counts in words, when the generator had them.
+        var sentry: String? = nil
+        /// Get Help reports from all players in words, when the generator had them.
+        var reports: String? = nil
+    }
+    let version: Int
+    let generated: String
+    let newestBuild: String
+    let games: [Game]
+}
+
+/// The rating Madeira shows for one game on this device.
+struct RunStatus {
+    let tier: RunTier
+    /// The result it comes from (nil: Not tested yet).
+    let result: RunStatusFile.Result?
+    let game: RunStatusFile.Game?
+    /// The result is from the other kind of device (none for this one).
+    let otherDevice: Bool
+    var retest: Bool { tier != .notTested && game?.retest == true }
+
+    static let notTested = RunStatus(tier: .notTested, result: nil, game: nil, otherDevice: false)
+}
+
+enum RunStatusStore {
+    /// Read once, at first use. A missing or broken file: every game is Not tested yet.
+    static let file: RunStatusFile? = {
+        guard let url = Bundle.main.url(forResource: "run-status", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else {
+            LogStore.shared.log("[run-badge] run-status.json missing: every game is Not tested yet")
+            return nil
+        }
+        do {
+            let file = try JSONDecoder().decode(RunStatusFile.self, from: data)
+            LogStore.shared.log("[run-badge] \(file.games.count) games rated (data \(file.generated), newest build \(file.newestBuild))")
+            return file
+        } catch {
+            LogStore.shared.log("[run-badge] run-status.json unreadable: \(error)")
+            return nil
+        }
+    }()
+
+    private static let index: [String: RunStatusFile.Game] = {
+        var map: [String: RunStatusFile.Game] = [:]
+        for game in file?.games ?? [] { for key in game.keys { map[key.lowercased()] = game } }
+        return map
+    }()
+
+    static var thisDevice: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+
+    /// The game's keys, most exact first: its Steam app id, its program's file name, its title.
+    static func keys(_ entry: LibraryEntry) -> [String] {
+        var keys: [String] = []
+        // Only the Steam app the game is installed from: steamID is also set when "Find on Steam"
+        // picked cover art for a game from another store.
+        if let id = entry.steamAppID { keys.append("steam:\(id)") }
+        let exe = (entry.relativePath as NSString).lastPathComponent.lowercased()
+        if exe.hasSuffix(".exe") { keys.append("exe:" + exe) }
+        // Titles only for games from outside Steam: a Steam copy is rated by its app id alone
+        // (a title record is another store's copy, such as Satisfactory from Epic).
+        if entry.steamAppID == nil {
+            keys.append("title:" + entry.title.lowercased().trimmingCharacters(in: .whitespaces))
+        }
+        return keys
+    }
+
+    static func status(_ entry: LibraryEntry) -> RunStatus {
+        guard RunBadge.enabled, entry.desktop != true,
+              let game = keys(entry).lazy.compactMap({ index[$0] }).first else { return .notTested }
+        // This device's newest result; else a result whose device was not recorded; else the other device's.
+        if let mine = game.results.last(where: { $0.device == thisDevice }) {
+            return RunStatus(tier: mine.tier, result: mine, game: game, otherDevice: false)
+        }
+        if let any = game.results.last(where: { $0.device == "unknown" }) {
+            return RunStatus(tier: any.tier, result: any, game: game, otherDevice: false)
+        }
+        if let other = game.results.last {
+            return RunStatus(tier: other.tier, result: other, game: game, otherDevice: true)
+        }
+        return .notTested
+    }
+}
+
+// MARK: - Pill (game page) and mark (covers)
+
+/// Under the game's name: the tier's symbol and word, and Retest when a newer build changed
+/// something the game uses. A tap (or Y anywhere on the page) opens "Why this rating".
+struct RunStatusPill: View {
+    let entry: LibraryEntry
+    /// Its id for the controller's highlight (the Library's header and the game page each have one).
+    var padID = "gp-run-status"
+    let why: () -> Void
+    var body: some View {
+        let status = RunStatusStore.status(entry)
+        Button(action: why) {
+            HStack(spacing: 6) {
+                Image(systemName: status.tier.symbol).foregroundStyle(status.tier.color)
+                Text(status.tier.word).fontWeight(.semibold)
+                if let result = status.result, result.device != "unknown" {
+                    Text("· " + L(result.device)).foregroundStyle(.secondary)
+                }
+                if status.retest {
+                    Image(systemName: RunTier.retestSymbol).foregroundStyle(.yellow)
+                        .accessibilityLabel(L("Retest suggested"))
+                }
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+            // A 44 pt tap area around the small pill (Apple rulebook 9.1).
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(status.tier.word + (status.retest ? ", " + L("Retest suggested") : ""))
+        .accessibilityHint(L("Shows why this game has this rating"))
+        .padItem(padID, capsule: true, press: why)
+    }
+}
+
+/// A cover's corner mark: the tier's symbol on a dark disc. It follows Dynamic Type and
+/// Appearance › Run mark size; it is not a tap target (the cover is).
+struct RunStatusMark: View {
+    let status: RunStatus
+    @AppStorage(RunBadge.markSizeKey) private var sizeStep = 0
+    @ScaledMetric(relativeTo: .caption) private var base: CGFloat = 15
+    var body: some View {
+        let size = base * [1, 1.3, 1.7][min(2, max(0, sizeStep))]
+        ZStack {
+            Circle().fill(.black.opacity(0.55))
+            Image(systemName: status.tier.symbol)
+                .resizable().scaledToFit()
+                .foregroundStyle(status.tier.color)
+                .padding(size * 0.12)
+        }
+        .frame(width: size, height: size)
+        .overlay(alignment: .bottomTrailing) {
+            if status.retest {
+                Image(systemName: RunTier.retestSymbol).font(.system(size: size * 0.45, weight: .bold))
+                    .foregroundStyle(.yellow)
+                    .background(Circle().fill(.black.opacity(0.7)).padding(-1))
+                    .offset(x: size * 0.2, y: size * 0.2)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Why this rating
+
+/// The sources behind a game's rating, each with what data exists for it (none is said in
+/// words, never left out). B closes it (padSheet).
+struct RunStatusWhySheet: View {
+    let entry: LibraryEntry
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        let status = RunStatusStore.status(entry)
+        NavigationStack {
+            List {
+                Section {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: status.tier.symbol).font(.title).foregroundStyle(status.tier.color)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(status.tier.word).font(.title3.bold())
+                            Text(subtitle(status)).font(.subheadline).foregroundStyle(.secondary)
+                            Text(status.tier.meaning).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    if status.retest {
+                        Label {
+                            Text(status.game?.retestReason ?? L("A newer build changed something this game uses. Retest suggested."))
+                        } icon: {
+                            Image(systemName: RunTier.retestSymbol).foregroundStyle(.yellow)
+                        }
+                        .font(.subheadline)
+                    }
+                }
+                Section {
+                    row(L("Device tests"), deviceTests(status), ok: status.result != nil)
+                    row(L("Regression timeline"), timeline(status), ok: status.game?.lastGood != nil)
+                    row(L("Build changes since"), changes(status), ok: status.game?.retest != nil)
+                    row(L("Get Help reports"), reports(status), ok: status.game?.reports != nil || GetHelp.reported[entry.windowsPath] != nil)
+                    row(L("Sentry crashes"), status.game?.sentry ?? L("No data in the app yet"), ok: status.game?.sentry != nil)
+                    row(L("Known fix lines"), fixLines, ok: true)
+                } header: { Text(L("Where this comes from")) } footer: {
+                    Text(L("The rating only uses proven results. No proof means Not tested yet."))
+                }
+            }
+            .navigationTitle(L("Why this rating"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L("Done")) { dismiss() }.padItem("why-done", capsule: true) { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .padSheet()
+        .onAppear { LogStore.shared.log("[run-badge] why sheet: \(entry.title) = \(status.tier.rawValue)") }
+    }
+
+    private func subtitle(_ status: RunStatus) -> String {
+        guard let result = status.result else { return L("No result for this game yet") }
+        let device = result.device == "unknown" ? L("device not recorded") : String(format: L("On %@"), L(result.device))
+        return device + " · " + String(format: L("tested on %@"), result.build)
+            + (status.otherDevice ? " · " + String(format: L("not tested on this %@ yet"), L(RunStatusStore.thisDevice)) : "")
+    }
+    private func deviceTests(_ status: RunStatus) -> String {
+        guard let result = status.result else { return L("None yet") }
+        return result.summary
+    }
+    private func timeline(_ status: RunStatus) -> String {
+        switch (status.game?.lastGood, status.game?.firstGood) {
+        case let (last?, first?): return String(format: L("Last good: %@ · first good: %@"), last, first)
+        case let (last?, nil): return String(format: L("Last good: %@"), last)
+        case let (nil, first?): return String(format: L("First good: %@"), first)
+        default: return L("No data yet")
+        }
+    }
+    private func changes(_ status: RunStatus) -> String {
+        guard let retest = status.game?.retest else { return L("No data yet") }
+        guard retest else { return String(format: L("Nothing it uses changed up to %@"), RunStatusStore.file?.newestBuild ?? "?") }
+        return status.game?.retestReason ?? L("A newer build changed something it uses")
+    }
+    private func reports(_ status: RunStatus) -> String {
+        var parts: [String] = []
+        if let all = status.game?.reports { parts.append(all) }
+        if GetHelp.enabled, let mine = GetHelp.reported[entry.windowsPath] {
+            parts.append(mine.asked ? L("You sent a report") : L("You sent a report; \"Does it work now?\" not asked yet"))
+        }
+        return parts.isEmpty ? L("No data in the app yet") : parts.joined(separator: " · ")
+    }
+    /// The lines Madeira's own recommendation adds for this game (GameRecommendations.swift).
+    private var fixLines: String {
+        guard let rec = GameRecommendations.recommendation(for: entry), rec.id != GameRecommendations.standard.id else {
+            return L("None for this game")
+        }
+        let count = rec.config.split(separator: "\n").filter {
+            let line = $0.trimmingCharacters(in: .whitespaces)
+            return !line.isEmpty && !line.hasPrefix("#")
+        }.count
+        return String(format: L("%d lines added for you"), count)
+    }
+    private func row(_ title: String, _ value: String, ok: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title)
+            Spacer(minLength: 8)
+            Text(value).font(.footnote).foregroundStyle(ok ? .primary : .secondary).multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Library grid
+
+/// The console look's Library as a grid: the selected game's art behind, on a wide page a
+/// short header (its name, Play, Edit and status label), store filters, and covers that fill
+/// the width. Replaces the rail (FluxHomePage) while env.MADEIRA_GRID_LIBRARY is on.
+struct FluxGridPage: View {
+    let games: [LibraryReadyGame]
+    let enableJIT: () -> Void
+    let open: (LibraryEntry) -> Void
+    let play: (LibraryEntry) -> Void
+    var refresh: (() async -> Void)? = nil
+    var top = 0
+    @State private var pickedID: String?
+    @AppStorage(GridLibrary.filterKey) private var filterRaw = StoreFilter.all.rawValue
+    @AppStorage(GridLibrary.perRowKey) private var perRow = 0
+    @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
+    @AppStorage(RunBadge.marksKey) private var marks = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.newLookHintsInset) private var hintsInset
+
+    enum StoreFilter: String, CaseIterable {
+        case all, steam, epic, gog, other
+        var name: String {
+            switch self {
+            case .all: return L("All")
+            case .steam: return "Steam"
+            case .epic: return "Epic"
+            case .gog: return "GOG"
+            case .other: return L("Other")
+            }
+        }
+        func keeps(_ game: LibraryReadyGame) -> Bool {
+            switch self {
+            case .all: return true
+            case .steam: return game.id.hasPrefix("steam:")
+            case .epic: return game.id.hasPrefix("epic:")
+            case .gog: return game.id.hasPrefix("gog:")
+            case .other: return !(game.id.hasPrefix("steam:") || game.id.hasPrefix("epic:") || game.id.hasPrefix("gog:"))
+            }
+        }
+    }
+
+    private var filter: StoreFilter { StoreFilter(rawValue: filterRaw) ?? .all }
+    private var shown: [LibraryReadyGame] { games.filter(filter.keeps) }
+    private var picked: LibraryReadyGame? { shown.first { $0.id == pickedID } ?? shown.first }
+
+    var body: some View {
+        GeometryReader { geo in
+            let pad = UIDevice.current.userInterfaceIdiom == .pad
+            let sideways = geo.size.width > geo.size.height
+            let columns = GridLibrary.columns(perRow: perRow, coverStep: NewLook.coverStep(coverWidth), pad: pad, sideways: sideways)
+            let side: CGFloat = pad ? 28 : 16
+            ZStack(alignment: .topLeading) {
+                if let game = picked { backdrop(game) }
+                ScrollViewReader { reader in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            // The short art header: a wide page only (an iPhone shows the art behind alone).
+                            if pad, let game = picked { header(game).padding(.top, sideways ? 40 : 90).id("pad-top") }
+                            chips
+                            if shown.isEmpty {
+                                // A saved filter for a store with no installed games (finding 6).
+                                Text(filter == .other ? L("No games from other stores installed. Pick All to see every game.")
+                                     : String(format: L("No %@ games installed. Pick All to see every game."), filter.name))
+                                    .font(.subheadline).foregroundStyle(.secondary).padding(.top, 8)
+                            }
+                            grid(columns: columns)
+                        }
+                        .padding(.horizontal, side)
+                        .padding(.top, pad ? 0 : 8)
+                        .padding(.bottom, 16 + hintsInset)
+                    }
+                    .modifier(FluxGridRefresh(refresh: refresh))
+                    .padScrollFollow(reader)
+                    .onChange(of: top) { _, _ in
+                        pickedID = nil
+                        if let first = shown.first {
+                            withAnimation(reduceMotion ? nil : .default) { reader.scrollTo(first.padID, anchor: .top) }
+                        }
+                    }
+                }
+                NewLookStatusPill(enableJIT: enableJIT)
+                    .padding(.trailing, side).padding(.top, 8)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .onAppear { PadHighlight.shared.setGrid("library", ids: shown.map(\.padID), columns: columns) }
+            .onChange(of: shown.map(\.padID)) { _, ids in PadHighlight.shared.setGrid("library", ids: ids, columns: columns) }
+            .onChange(of: columns) { _, new in PadHighlight.shared.setGrid("library", ids: shown.map(\.padID), columns: new) }
+        }
+        .onDisappear { PadHighlight.shared.removeGrid("library") }
+        // Back on the Library: a hand-off to a game page that never opened is dropped, so it
+        // cannot pop up on a later visit.
+        .onAppear { RunBadge.autoWhy = nil; RunBadge.autoHelp = nil }
+        // The highlight on a cover selects it (its art goes behind the page).
+        .onReceive(PadHighlight.shared.$focus.combineLatest(PadHighlight.shared.$shown)
+            .map { focus, shown in shown ? focus : nil }.removeDuplicates()) { focus in
+            guard let focus, focus.hasPrefix("g-") else { return }
+            let id = String(focus.dropFirst(2))
+            if id != pickedID, games.contains(where: { $0.id == id }) { pick(id) }
+        }
+        .onChange(of: games.map(\.id)) { _, ids in
+            if let pickedID, !ids.contains(pickedID) { self.pickedID = nil }
+        }
+    }
+
+    private func pick(_ id: String) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { pickedID = id }
+    }
+
+    /// X: the next store filter.
+    private func nextFilter() { setFilter(padNext(StoreFilter.allCases, after: filter)) }
+
+    /// A filter picked (a chip, or X): the highlight goes to its first cover, so the next X or
+    /// A still has a cover (the highlighted one may be gone from the new filter); with no cover,
+    /// to the chip itself.
+    private func setFilter(_ new: StoreFilter) {
+        filterRaw = new.rawValue
+        LogStore.shared.log("[grid-library] filter \(new.rawValue)")
+        guard PadHighlight.enabled, PadHighlight.shared.shown else { return }
+        let first = games.first(where: new.keeps)
+        PadHighlight.shared.move(to: first?.padID ?? "gr-chip-" + new.rawValue, scroll: true)
+    }
+
+    /// The selected game's art over the whole page, darkening towards the covers so their
+    /// names and the header read on any art (Apple rulebook 9.68).
+    private func backdrop(_ game: LibraryReadyGame) -> some View {
+        let background = Color(uiColor: .systemBackground)
+        return ZStack {
+            background
+            LibraryArtwork(entry: game.entry, backdrop: true)
+                .blur(radius: FluxLook.hasHero(game.entry) ? 0 : 30)
+                .id(game.id)
+                .transition(.opacity)
+            LinearGradient(colors: [background.opacity(0.35), background.opacity(0.75), background.opacity(0.95)],
+                           startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [background.opacity(0.6), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.18))
+        }
+        .clipped()
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    private func header(_ game: LibraryReadyGame) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(game.entry.title).font(.largeTitle.weight(.heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                Text(game.note).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                if RunBadge.enabled {
+                    // Its "Why this rating" is on the game's page.
+                    RunStatusPill(entry: game.entry, padID: "gr-run-status") { RunBadge.autoWhy = game.entry.id; open(game.entry) }
+                }
+            }
+            HStack(spacing: 12) {
+                Button { play(game.entry) } label: {
+                    Label("Play", systemImage: "play.fill").fontWeight(.semibold).padding(.horizontal, 8)
+                }
+                .modifier(LookPlayStyle(overArt: true))
+                Button { open(game.entry) } label: { Text(L("Edit")).fontWeight(.semibold) }
+                    .modifier(FluxSecondButtonStyle())
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(StoreFilter.allCases, id: \.self) { store in
+                    let on = store == filter
+                    Button { setFilter(store) } label: {
+                        Text(store.name).font(.subheadline.weight(on ? .semibold : .regular))
+                            .padding(.horizontal, 14).frame(minHeight: 36)
+                            .background(on ? AnyShapeStyle(Color.primary.opacity(0.22)) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .padItem("gr-chip-" + store.rawValue, play: { nextFilter() }, capsule: true) { setFilter(store) }
+                }
+            }
+            .padding(.vertical, 4).padding(.horizontal, 6)
+        }
+        .accessibilityLabel(L("Store"))
+    }
+
+    private func grid(columns: Int) -> some View {
+        let spacing: CGFloat = columns >= 6 ? 12 : 16
+        let layout = Array(repeating: GridItem(.flexible(), spacing: spacing), count: columns)
+        let current = picked?.id
+        return LazyVGrid(columns: layout, spacing: spacing) {
+            ForEach(shown, id: \.padID) { game in
+                let on = game.id == current
+                Button {
+                    if PressToPlay.enabled { play(game.entry) }
+                    else if on { open(game.entry) }
+                    else {
+                        pick(game.id)
+                        if PadHighlight.enabled { PadHighlight.shared.move(to: game.padID, scroll: false) }
+                    }
+                } label: {
+                    FluxGridCover(game: game, on: on, marks: RunBadge.enabled && marks)
+                }
+                .buttonStyle(LibraryCardButtonStyle())
+                .contextMenu { menu(game) }
+                // A plays; Menu and (press to play) Y open the game's page; X (press to play) changes the filter.
+                .padItem(game.padID, cornerRadius: 12, grid: "library",
+                         play: PressToPlay.enabled ? { nextFilter() } : { play(game.entry) },
+                         menu: { open(game.entry) },
+                         alt: PressToPlay.enabled ? { open(game.entry) } : nil) { play(game.entry) }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder private func menu(_ game: LibraryReadyGame) -> some View {
+        Button { play(game.entry) } label: { Label("Play", systemImage: "play.fill") }
+        Button { open(game.entry) } label: {
+            Label(PressToPlay.enabled ? L("Edit game") : L("Game Page"), systemImage: PressToPlay.enabled ? "pencil" : "info.circle")
+        }
+        if PressToPlay.enabled {
+            if RunBadge.enabled {
+                let status = RunStatusStore.status(game.entry)
+                Button { RunBadge.autoWhy = game.entry.id; open(game.entry) } label: {
+                    Label(status.tier.word, systemImage: status.tier.symbol)
+                }
+            }
+            if GetHelp.enabled {
+                Button { RunBadge.autoHelp = game.entry.id; open(game.entry) } label: {
+                    Label(L("Get Help"), systemImage: "questionmark.circle")
+                }
+            }
+        }
+    }
+}
+
+/// A cover in the grid: its art, its name over the bottom, its run mark in the top corner,
+/// and an outline on the selected one.
+struct FluxGridCover: View {
+    let game: LibraryReadyGame
+    let on: Bool
+    let marks: Bool
+    @Environment(\.libraryCardPressed) private var pressed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        let status = marks ? RunStatusStore.status(game.entry) : .notTested
+        LibraryArtwork(entry: game.entry).aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay(alignment: .bottomLeading) {
+                Text(game.entry.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .lineLimit(2).minimumScaleFactor(0.8)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+            }
+            .overlay(alignment: .topTrailing) {
+                if marks { RunStatusMark(status: status).padding(6) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(on ? Color.primary.opacity(0.85) : Color.primary.opacity(0.12), lineWidth: on ? 2.5 : 0.5))
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+            .scaleEffect(pressed ? 0.95 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7), value: pressed)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(game.entry.title)
+            .accessibilityValue(marks ? game.note + ", " + status.tier.word : game.note)
+            .accessibilityHint(PressToPlay.enabled ? L("Starts the game. Touch and hold for more.")
+                               : (on ? L("Opens the game's page") : L("Shows this game")))
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+private struct FluxGridRefresh: ViewModifier {
+    let refresh: (() async -> Void)?
+    @ViewBuilder func body(content: Content) -> some View {
+        if let refresh { content.refreshable { await refresh() } } else { content }
+    }
+}
+
+// MARK: - Settings › Appearance
+
+/// Games per row, Run marks on covers and Run mark size (Cover size is the Library's own row).
+struct RunGridAppearanceRows: View {
+    @AppStorage(GridLibrary.perRowKey) private var perRow = 0
+    @AppStorage(RunBadge.marksKey) private var marks = true
+    @AppStorage(RunBadge.markSizeKey) private var markSize = 0
+    @AppStorage(FluxLook.key) private var consoleLook = true
+    var body: some View {
+        // Only where they do something: the console look's grid (finding 7).
+        if GridLibrary.enabled, FluxLook.allowed, consoleLook {
+            rows
+        }
+    }
+    @ViewBuilder private var rows: some View {
+        Picker(L("Games per row"), selection: $perRow) {
+            Text(L("Automatic")).tag(0)
+            ForEach(3...6, id: \.self) { Text("\($0)").tag($0) }
+        }
+        .padItem("ap-per-row", cornerRadius: 12) { perRow = padNext([0, 3, 4, 5, 6], after: perRow) }
+        if RunBadge.enabled {
+            Toggle(L("Run marks on covers"), isOn: $marks)
+                .padToggle("ap-run-marks", $marks)
+            if marks {
+                Picker(L("Run mark size"), selection: $markSize) {
+                    Text(L("Small")).tag(0)
+                    Text(L("Medium")).tag(1)
+                    Text(L("Large")).tag(2)
+                }
+                .padItem("ap-run-mark-size", cornerRadius: 12) { markSize = (markSize + 1) % 3 }
+            }
+        }
+    }
+}

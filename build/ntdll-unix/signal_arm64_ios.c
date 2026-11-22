@@ -532,6 +532,8 @@ static int ios_mach_align_fault_enabled = 1;
  * (which makes FEX invalidate the page it holds translations of and restore write) instead of
  * the alignment fault it really was. Cleared as soon as the delivery reads it. */
 static int ios_lse_fex_on = 1;
+/* [lse-fex] experiment, OFF by default: MADEIRA_LSE_FEX_SAME=1 also hands FEX a same-value swap on a page it holds translations of. */
+static int ios_lse_fex_same_on = 0;
 static __thread int ios_force_write_av;
 static uintptr_t ios_exc_usd = 0;
 volatile int64_t ios_exc_x18_fixes = 0;
@@ -5088,24 +5090,45 @@ static void *ios_mach_exception_thread( void *arg )
                              * Escapists 2: Mono's call patch changed bytes (old=0x3b new=0xef), FEX kept
                              * the old translation, and the same patch then ran millions of times.
                              * env.MADEIRA_LSE_FEX = 0 turns it off (read once at server start). */
-                            if (nv != cur && ios_lse_fex_on)
+                            if (ios_lse_fex_on)
                             {
                                 const uintptr_t head = (uintptr_t)addr, tail = (uintptr_t)addr + nbytes - 1;
                                 const int head_t = ios_alias_write_is_trapped( head );
+                                const int trapped = head_t || ios_alias_write_is_trapped( tail );
+                                const int same = (nv == cur);
                                 /* Cap: the same target forced more than 8 times in a row means FEX is not
                                  * unprotecting it (a page it does not own); then write as before instead of
                                  * risking the redelivery terminal. */
                                 static uintptr_t lse_fex_last;
                                 static unsigned lse_fex_repeat;
-                                if (lse_fex_last != addr) { lse_fex_last = addr; lse_fex_repeat = 0; }
-                                if ((head_t || ios_alias_write_is_trapped( tail )) && lse_fex_repeat++ < 8)
+                                /* [lse-fex-stats] one line at each power of two of the swaps seen: how many
+                                 * hit FEX-protected pages, split by changing / same-value. */
+                                static unsigned long st_total, st_chg_t, st_same_t, st_chg_u, st_same_u, st_forced;
+                                static unsigned retry_logs, force_logs;
+                                st_total++;
+                                if (trapped) { if (same) st_same_t++; else st_chg_t++; }
+                                else { if (same) st_same_u++; else st_chg_u++; }
+                                if (!(st_total & (st_total - 1)))
+                                    dprintf( STDERR_FILENO, "[lse-fex-stats] swaps=%lu changing-on-protected=%lu same-value-on-protected=%lu "
+                                             "changing-unprotected=%lu same-value-unprotected=%lu forced-to-FEX=%lu (same-value forwarding %s)\n",
+                                             st_total, st_chg_t, st_same_t, st_chg_u, st_same_u, st_forced,
+                                             ios_lse_fex_same_on ? "ON" : "off" );
+                                const int want = trapped && (!same || ios_lse_fex_same_on);
+                                /* The cap state moves only for swaps that would be forced, so traffic at other
+                                 * addresses cannot reset it; a page FEX has unprotected clears it. */
+                                if (!trapped && lse_fex_last == addr) lse_fex_repeat = 0;
+                                if (want && lse_fex_last == addr && lse_fex_repeat > 0 && retry_logs++ < 32)
+                                    dprintf( STDERR_FILENO, "[lse-fex] retry addr=0x%llx after %u forced: protected-now=%d same=%d\n",
+                                             (unsigned long long)addr, lse_fex_repeat, trapped, same );
+                                if (want && lse_fex_last != addr) { lse_fex_last = addr; lse_fex_repeat = 0; }
+                                if (want && lse_fex_repeat++ < 8)
                                 {
-                                    static unsigned lse_fex_logs;
-                                    if (lse_fex_logs++ < 16)
-                                        dprintf( STDERR_FILENO, "[lse-fex] #%u insn=0x%08x size=%u addr=0x%llx: page is "
+                                    st_forced++;
+                                    if (force_logs++ < 64)
+                                        dprintf( STDERR_FILENO, "[lse-fex] #%u insn=0x%08x size=%u addr=0x%llx same=%d: page is "
                                                  "write-protected by FEX, dispatching a write fault to FEX before the write "
                                                  "(MADEIRA_LSE_FEX=0 turns it off)\n",
-                                                 lse_fex_logs, insn, nbytes, (unsigned long long)addr );
+                                                 force_logs, insn, nbytes, (unsigned long long)addr, same );
                                     fault_addr = head_t ? head : tail;
                                     ios_force_write_av = 1;
                                     goto dispatch_guest_fault;
@@ -8800,6 +8823,8 @@ static void ios_setup_mach_exception_handler( thread_t pe_thread, uintptr_t teb,
             ios_mach_align_fault_enabled = !(e && e[0] == '0');
             e = getenv( "MADEIRA_LSE_FEX" );
             ios_lse_fex_on = !(e && e[0] == '0');
+            e = getenv( "MADEIRA_LSE_FEX_SAME" );
+            ios_lse_fex_same_on = (e && e[0] == '1');
             e = getenv( "MADEIRA_SWP_NOOP" );
             ios_swp_noop_on = !(e && e[0] == '0');
             if (!ios_mach_align_fault_enabled)

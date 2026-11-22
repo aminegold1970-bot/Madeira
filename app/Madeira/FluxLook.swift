@@ -50,7 +50,14 @@ struct FluxLibraryRoot<Classic: View>: View {
 
     var body: some View {
         if FluxLook.allowed, consoleLook, !ready.all.isEmpty {
-            FluxHomePage(games: ready.all, enableJIT: enableJIT, open: open, play: play, refresh: refresh, top: top)
+            Group {
+                // (run-badge-grid) The grid of covers; env.MADEIRA_GRID_LIBRARY = 0: the rail and stage.
+                if GridLibrary.enabled {
+                    FluxGridPage(games: ready.all, enableJIT: enableJIT, open: open, play: play, refresh: refresh, top: top)
+                } else {
+                    FluxHomePage(games: ready.all, enableJIT: enableJIT, open: open, play: play, refresh: refresh, top: top)
+                }
+            }
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(.hidden, for: .navigationBar)

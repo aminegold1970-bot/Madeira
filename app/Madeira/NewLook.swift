@@ -191,10 +191,12 @@ struct NewLookLinkRow<Leading: View>: View {
             }
             .contentShape(Rectangle())
         }
-        .padItem(id, cornerRadius: 12, inset: -6, press: action)
+        // A row that opens a page: D-pad right opens it too (pad-pages).
+        .padItem(id, cornerRadius: 12, inset: -6, opens: true, press: action)
     }
 }
 extension NewLookLinkRow where Leading == EmptyView {
+
     init(id: String, title: String, note: String = "", value: String? = nil, action: @escaping () -> Void) {
         self.init(id: id, title: title, note: note, value: value, action: action) { EmptyView() }
     }
@@ -252,7 +254,8 @@ enum NewLookTab: Int, CaseIterable {
     var title: String {
         switch self {
         case .library: return L("Library")
-        case .stores: return L("Stores")
+        // (run-badge-grid) The tab's label is "Store" with the grid Library; its page is the same.
+        case .stores: return GridLibrary.enabled ? L("Store") : L("Stores")
         case .downloads: return L("Downloads")
         case .settings: return L("Settings")
         case .search: return L("Search")

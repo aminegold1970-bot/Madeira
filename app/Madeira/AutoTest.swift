@@ -432,13 +432,18 @@ struct AutoTestSettingsView: View {
 
     private var games: [LibraryEntry] { library.entries.filter { $0.desktop != true } }
 
+    /// A game row's tap, and A on it (test-run-pad-rows).
+    private func toggle(_ id: UUID) { if picked.contains(id) { picked.remove(id) } else { picked.insert(id) } }
+    private func startRun() { runner.start(games.filter { picked.contains($0.id) }, minutes: minutes) }
+
+
     var body: some View {
         Form {
             if let r = runner.run, r.finished || !r.results.isEmpty { finishedCard(r); results(r) }
             if !runner.active {
                 Section("Games") {
                     ForEach(games) { g in
-                        Button { if picked.contains(g.id) { picked.remove(g.id) } else { picked.insert(g.id) } } label: {
+                        Button { toggle(g.id) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: picked.contains(g.id) ? "checkmark.circle.fill" : "circle")
                                     .font(.title3).foregroundStyle(picked.contains(g.id) ? Color.accentColor : Color.secondary)
@@ -446,21 +451,23 @@ struct AutoTestSettingsView: View {
                             }
                         }
                         .accessibilityAddTraits(picked.contains(g.id) ? .isSelected : [])
+                        .padRow("tr-game-\(g.id.uuidString)") { toggle(g.id) }
                     }
                 }
                 Section {
                     Picker("Time per game", selection: $minutes) {
                         ForEach(AutoTest.minuteChoices, id: \.self) { Text("\($0) min").tag($0) }
                     }
+                    .padPicker("tr-minutes", $minutes, AutoTest.minuteChoices)
                     Button { choosingFolder = true } label: {
                         LabeledContent("Save logs to", value: runner.folderName ?? "Madeira (Files)")
                     }
+                    .padRow("tr-folder") { choosingFolder = true }
                 } header: { Text("Options") }
                 Section {
-                    Button("Start Test Run (\(picked.count) game\(picked.count == 1 ? "" : "s"))") {
-                        runner.start(games.filter { picked.contains($0.id) }, minutes: minutes)
-                    }
+                    Button("Start Test Run (\(picked.count) game\(picked.count == 1 ? "" : "s"))") { startRun() }
                     .disabled(picked.isEmpty || LibraryModel.sessionsThisRun > 0)
+                    .padRow("tr-start", when: !(picked.isEmpty || LibraryModel.sessionsThisRun > 0)) { startRun() }
                 } footer: {
                     Text(LibraryModel.sessionsThisRun > 0
                          ? "A game already ran in this app run. Close Madeira and open it again to start a test run."
@@ -469,6 +476,7 @@ struct AutoTestSettingsView: View {
             } else {
                 Section {
                     Button("Stop Test Run", role: .destructive) { runner.stop() }
+                        .padRow("tr-stop") { runner.stop() }
                 } footer: { Text("The test run is in progress. The next game starts when Madeira opens.") }
             }
         }
@@ -497,6 +505,7 @@ struct AutoTestSettingsView: View {
             .padding(.vertical, 4)
             if r.finished {
                 Button("Run Again") { runner.runAgain() }.frame(maxWidth: .infinity)
+                    .padRow("tr-run-again") { runner.runAgain() }
             }
         } footer: {
             Text("\(r.minutes) min per game. Logs are in Test runs > \(r.id).\(r.finished && LibraryModel.sessionsThisRun > 0 ? " Run Again closes Madeira, and the first game starts when it opens." : "")")
@@ -519,7 +528,7 @@ struct AutoTestSettingsView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if r.finished { Button("Clear Results") { runner.forget() } }
+            if r.finished { Button("Clear Results") { runner.forget() }.padRow("tr-clear") { runner.forget() } }
         } header: { Text("Results") }
     }
 
