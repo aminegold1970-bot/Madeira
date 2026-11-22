@@ -918,6 +918,24 @@ enum StockApple {
     /// Settings and Downloads tabs as Apple's plain lists on a wide iPad too (no rail beside a stage).
     /// env.MADEIRA_STOCK_APPLE_2 = 0: as in 0.2.87. Needs stage 1 on. Read once.
     static let stage2 = on && MadeiraConfig.flag("MADEIRA_STOCK_APPLE_2")
+    /// Stage 3 (Nov 22 2026, Cameron's pick "Spidy's design (B)"): game art behind the Library and the
+    /// game page, one JIT and Memory+ button, smaller run marks, the Store tab as one list of every
+    /// store's games, and "Why this rating" as a pushed page. Only the look changes; every feature
+    /// stays reachable by touch and controller. env.MADEIRA_STOCK_APPLE_3 = 0: all of it off, as in
+    /// 0.2.88. Needs stage 1 on. Read once. Each part below has its own switch too.
+    static let stage3 = on && MadeiraConfig.flag("MADEIRA_STOCK_APPLE_3")
+    /// env.MADEIRA_ART_HEADER = 0: no game art behind the Library and the game page.
+    static let artHeader = stage3 && MadeiraConfig.flag("MADEIRA_ART_HEADER")
+    /// env.MADEIRA_JIT_BOLT = 0: the Library keeps its two JIT and Memory+ pills.
+    static let jitBolt = stage3 && MadeiraConfig.flag("MADEIRA_JIT_BOLT")
+    /// env.MADEIRA_STORE_LIST = 0: the Store tab is the list of store pages again.
+    static let storeList = stage3 && MadeiraConfig.flag("MADEIRA_STORE_LIST")
+    /// env.MADEIRA_WHY_PAGE = 0: "Why this rating" opens as a sheet from the game page again.
+    static let whyPage = stage3 && MadeiraConfig.flag("MADEIRA_WHY_PAGE")
+    /// Settings › Appearance › Game art behind pages (on when never set).
+    static let artKey = "madeiraArtBehindPages"
+    /// Settings › Appearance › Names on covers (on when never set; a new install starts with it off).
+    static let namesKey = "madeiraGridCoverNames"
     /// The ring's color: the label color (white in dark mode), the same on every screen; 0.2.84 used
     /// the accent color, which a tint above the item could change.
     static var ring: Color { on ? Color.primary : Color.accentColor }

@@ -291,13 +291,23 @@ struct RunStatusMark: View {
     @AppStorage(RunBadge.markSizeKey) private var sizeStep = 0
     @ScaledMetric(relativeTo: .caption) private var base: CGFloat = 15
     var body: some View {
-        let size = base * [1, 1.3, 1.7][min(2, max(0, sizeStep))]
+        // (stock-apple-stage3) Smaller marks, the symbol drawn at a fixed share of its disc and centered
+        // in it (a resized ".circle.fill" symbol filled the disc edge to edge, off its middle).
+        let steps: [CGFloat] = StockApple.stage3 ? [0.8, 1.05, 1.35] : [1, 1.3, 1.7]
+        let size = base * steps[min(2, max(0, sizeStep))]
         ZStack {
             Circle().fill(.black.opacity(0.55))
-            Image(systemName: status.tier.symbol)
-                .resizable().scaledToFit()
-                .foregroundStyle(status.tier.color)
-                .padding(size * 0.12)
+            if StockApple.stage3 {
+                Image(systemName: status.tier.symbol)
+                    .font(.system(size: size * 0.62, weight: .semibold))
+                    .foregroundStyle(status.tier.color)
+                    .frame(width: size, height: size, alignment: .center)
+            } else {
+                Image(systemName: status.tier.symbol)
+                    .resizable().scaledToFit()
+                    .foregroundStyle(status.tier.color)
+                    .padding(size * 0.12)
+            }
         }
         .frame(width: size, height: size)
         .overlay(alignment: .bottomTrailing) {
@@ -320,8 +330,46 @@ struct RunStatusWhySheet: View {
     let entry: LibraryEntry
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        let status = RunStatusStore.status(entry)
         NavigationStack {
+            RunStatusWhyList(entry: entry)
+            .navigationTitle(L("Why this rating"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L("Done")) { dismiss() }.padItem("why-done", capsule: true) { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .padSheet()
+    }
+}
+
+/// (stock-apple-stage3) "Why this rating" as a page pushed over the game's page: the sheet's
+/// list, Back (or B, or a swipe from the edge) returns to the rating row. The Steam store
+/// sheet's pill keeps the sheet. Off (env.MADEIRA_WHY_PAGE = 0): the sheet, as in 0.2.88.
+struct RunStatusWhyPage: View {
+    let entry: LibraryEntry
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        RunStatusWhyList(entry: entry, padTop: true)
+            .navigationTitle(L("Why this rating"))
+            .navigationBarTitleDisplayMode(.inline)
+            .padNoSystemFocus()
+            // Its own controller layer: B goes back to the game page, where the highlight returns
+            // to the rating row (the layer under it kept its place: PadLayerKeep).
+            .modifier(FluxPageLayer(name: "why-page", embedded: false, back: { dismiss() }))
+    }
+}
+
+/// The rating's sources: the sheet's and the page's content.
+struct RunStatusWhyList: View {
+    let entry: LibraryEntry
+    /// The page: the top row is a controller item, so the highlight has somewhere to be (the
+    /// sheet has its Done button).
+    var padTop = false
+    var body: some View {
+        let status = RunStatusStore.status(entry)
             List {
                 Section {
                     HStack(alignment: .top, spacing: 12) {
@@ -335,6 +383,7 @@ struct RunStatusWhySheet: View {
                         }
                     }
                     .accessibilityElement(children: .combine)
+                    .padItem("why-top", cornerRadius: 12, when: padTop, inset: -6) {}
                     if status.retest {
                         Label {
                             Text(RunStatusStore.retestReason(status))
@@ -355,16 +404,6 @@ struct RunStatusWhySheet: View {
                     Text(L("The rating only uses proven results. No proof means Not tested yet."))
                 }
             }
-            .navigationTitle(L("Why this rating"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L("Done")) { dismiss() }.padItem("why-done", capsule: true) { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .padSheet()
         .onAppear {
             let keys = RunStatusStore.keys(entry).joined(separator: ",")
             LogStore.shared.log("[run-badge] why sheet: \(entry.title) [\(keys)] = \(status.tier.rawValue) from \(status.game?.title ?? "no entry")")
@@ -445,6 +484,8 @@ struct FluxGridPage: View {
     @AppStorage(GridLibrary.perRowKey) private var perRow = 0
     @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
     @AppStorage(RunBadge.marksKey) private var marks = true
+    /// (stock-apple-stage3) Settings › Appearance › Game art behind pages.
+    @AppStorage(StockApple.artKey) private var artSetting = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.newLookHintsInset) private var hintsInset
 
@@ -493,9 +534,13 @@ struct FluxGridPage: View {
             let sideways = geo.size.width > geo.size.height
             let columns = GridLibrary.columns(perRow: perRow, coverStep: NewLook.coverStep(coverWidth), pad: pad, sideways: sideways)
             let side: CGFloat = pad ? 28 : 16
+            let art = StockApple.on && StockArt.shows(artSetting)
             ZStack(alignment: .topLeading) {
                 // (stock-apple) Apple's plain background: no game art behind the page.
                 if !StockApple.on, let game = picked { backdrop(game) }
+                // (stock-apple-stage3) The last played (iPhone) or picked (iPad) game's art behind the
+                // title, the filter and the header, fading to black.
+                if art { StockArtBackdrop(entry: (banner ?? picked)?.entry, height: pad ? 460 : 400) }
                 ScrollViewReader { reader in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 14) {
@@ -504,10 +549,14 @@ struct FluxGridPage: View {
                                 // (stock-apple) JIT and Memory+ take their own row, then Apple's large title and a
                                 // segmented control. In 0.2.84 the pills floated over the page at the chips' height
                                 // on iPhone (FluxGridPage's ZStack), so they covered the filters.
-                                NewLookStatusPill(enableJIT: enableJIT)
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
-                                    .id("pad-top")
+                                // (stock-apple-stage3) JIT and Memory+ are the bolt in the bar instead.
+                                if !StockApple.jitBolt {
+                                    NewLookStatusPill(enableJIT: enableJIT)
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                        .id("pad-top")
+                                }
                                 Text(L("Library")).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                                    .id(StockApple.jitBolt ? "pad-top" : "library-title")
                                 if StockApple.stage2, !games.isEmpty {
                                     // (stock-apple-stage2) The classic Library's count line.
                                     Text(games.count == 1 ? L("1 game · last played first")
@@ -516,7 +565,13 @@ struct FluxGridPage: View {
                                 }
                                 stockFilter
                                 if let game = banner {
-                                    NewLookBanner(game: game, wide: false, play: { play(game.entry) }, open: { open(game.entry) })
+                                    // A game with no Steam art keeps the card (its blurred cover and whole-card tap: review finding 11).
+                                    if art, FluxLook.hasHero(game.entry) {
+                                        // (stock-apple-stage3) The card becomes the art header's text and buttons.
+                                        StockArtHeader(game: game, play: { play(game.entry) }, open: { open(game.entry) })
+                                    } else {
+                                        NewLookBanner(game: game, wide: false, play: { play(game.entry) }, open: { open(game.entry) })
+                                    }
                                 }
                                 // A wide page keeps the picked game's short header (name, rating pill, Play,
                                 // Game Page) under the filter, on the plain background.
@@ -558,6 +613,14 @@ struct FluxGridPage: View {
             .onAppear { PadHighlight.shared.setGrid("library", ids: shown.map(\.padID), columns: columns) }
             .onChange(of: shown.map(\.padID)) { _, ids in PadHighlight.shared.setGrid("library", ids: ids, columns: columns) }
             .onChange(of: columns) { _, new in PadHighlight.shared.setGrid("library", ids: shown.map(\.padID), columns: new) }
+            // (stock-apple-stage3) Over the art the page is dark, so its text is white on black.
+            .modifier(StockArtScheme(on: art))
+        }
+        .toolbar {
+            // (stock-apple-stage3) JIT and Memory+ as one button in the bar (the "+" is on the other side).
+            if StockApple.jitBolt {
+                ToolbarItem(placement: .topBarLeading) { StockJITBolt(enableJIT: enableJIT) }
+            }
         }
         .onDisappear { PadHighlight.shared.removeGrid("library") }
         // Back on the Library: a hand-off to a game page that never opened is dropped, so it
@@ -736,15 +799,25 @@ struct FluxGridCover: View {
     let marks: Bool
     @Environment(\.libraryCardPressed) private var pressed
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// (stock-apple-stage3) Settings › Appearance › Names on covers; the name stays in VoiceOver's label.
+    @AppStorage(StockApple.namesKey) private var names = true
+    /// A picture of its own: a chosen cover, a Steam match, or a store cover the cache knows.
+    private var hasArt: Bool {
+        game.entry.coverFile != nil || (game.entry.steamID ?? game.entry.steamAppID) != nil
+            || LibraryCoverCache.Source.entry(game.entry) != nil
+    }
     var body: some View {
         let status = marks ? RunStatusStore.status(game.entry) : .notTested
         LibraryArtwork(entry: game.entry).aspectRatio(2.0 / 3.0, contentMode: .fit)
             .overlay(alignment: .bottomLeading) {
-                Text(game.entry.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    .lineLimit(2).minimumScaleFactor(0.8)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                // A cover with no picture (the glyph only) keeps its name, or covers look alike (review finding 10).
+                if names || !StockApple.stage3 || !hasArt {
+                    Text(game.entry.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if marks { RunStatusMark(status: status).padding(6) }
@@ -794,6 +867,7 @@ struct RunGridAppearanceRows: View {
     @AppStorage(RunBadge.marksKey) private var marks = true
     @AppStorage(RunBadge.markSizeKey) private var markSize = 0
     @AppStorage(FluxLook.key) private var consoleLook = true
+    @AppStorage(StockApple.namesKey) private var names = true
     var body: some View {
         // Only where they do something: the console look's grid (finding 7).
         if GridLibrary.enabled, FluxLook.allowed, consoleLook {
@@ -806,6 +880,11 @@ struct RunGridAppearanceRows: View {
             ForEach(3...6, id: \.self) { Text("\($0)").tag($0) }
         }
         .padItem("ap-per-row", cornerRadius: 12) { perRow = padNext([0, 3, 4, 5, 6], after: perRow) }
+        // (stock-apple-stage3) The game's name over the bottom of its cover.
+        if StockApple.stage3 {
+            Toggle(L("Names on covers"), isOn: $names)
+                .padToggle("ap-cover-names", $names)
+        }
         if RunBadge.enabled {
             Toggle(L("Run marks on covers"), isOn: $marks)
                 .padToggle("ap-run-marks", $marks)
@@ -818,5 +897,200 @@ struct RunGridAppearanceRows: View {
                 .padItem("ap-run-mark-size", cornerRadius: 12) { markSize = (markSize + 1) % 3 }
             }
         }
+    }
+}
+
+// MARK: - Stock Apple stage 3: start
+
+extension StockApple {
+    /// Once, as Madeira starts: the stage's log line, and a new install's own Library defaults
+    /// (iPhone: 4 covers a row; names off the covers). Never over a value the player set: only a
+    /// key that was never written, and only on an install that has never been set up (no setup
+    /// revision, no Library look settings, no Wine folder yet).
+    @MainActor static func stage3Start() {
+        let defaults = UserDefaults.standard
+        let seededKey = "madeiraStockApple3Seeded"
+        // Switched off later: a 4 a row this stage wrote (and the player never changed) is taken back,
+        // so the switch gives 0.2.88's Automatic (review finding 9). Names already show with it off.
+        if !stage3, defaults.bool(forKey: seededKey) {
+            if defaults.integer(forKey: GridLibrary.perRowKey) == 4 { defaults.removeObject(forKey: GridLibrary.perRowKey) }
+            defaults.removeObject(forKey: seededKey)
+        }
+        guard on else { return }
+        var seeded: [String] = []
+        if stage3 {
+            let fresh = defaults.object(forKey: OnboardingRules.revisionKey) == nil
+                && defaults.object(forKey: "madeiraOnboardingDone") == nil
+                && defaults.object(forKey: FluxLook.key) == nil
+                && defaults.object(forKey: NewLook.coverWidthKey) == nil
+                && !FileManager.default.fileExists(atPath: LibraryModel.documents.appendingPathComponent("wine").path)
+            if fresh {
+                if UIDevice.current.userInterfaceIdiom == .phone, defaults.object(forKey: GridLibrary.perRowKey) == nil {
+                    defaults.set(4, forKey: GridLibrary.perRowKey); defaults.set(true, forKey: seededKey); seeded.append("per-row=4")
+                }
+                // iPhone only, as the 4 a row (review finding 9: the brief's defaults are the iPhone's).
+                if UIDevice.current.userInterfaceIdiom == .phone, defaults.object(forKey: namesKey) == nil {
+                    defaults.set(false, forKey: namesKey); seeded.append("names=off")
+                }
+            }
+        }
+        func word(_ on: Bool) -> String { on ? "1" : "0" }
+        LogStore.shared.log("[stock-apple-3] " + (stage3 ? "on" : "off")
+                            + " art=\(word(artHeader)) bolt=\(word(jitBolt)) store-list=\(word(storeList)) why-page=\(word(whyPage))"
+                            + (seeded.isEmpty ? "" : " new-install " + seeded.joined(separator: ",")))
+    }
+}
+
+// MARK: - Stock Apple stage 3: game art behind the page
+
+/// (stock-apple-stage3) The game's own Steam art (the hero picture LibraryArtwork's backdrop and
+/// the starting screen use), full width at the top of the page, under a dark scrim that fades to
+/// black. The scrim is at least 82 % black everywhere, so white text keeps 4.5:1 or more
+/// even over white art ((1 + 0.05) / (0.18 + 0.05) = 4.6). No Steam art, Reduce Transparency or
+/// the setting off: plain black. Reduce Motion: no fade between games.
+struct StockArtBackdrop: View {
+    let entry: LibraryEntry?
+    var height: CGFloat = 380
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black
+            if !reduceTransparency, let entry, FluxLook.hasHero(entry) {
+                LibraryArtwork(entry: entry, backdrop: true)
+                    .frame(maxWidth: .infinity).frame(height: height)
+                    .clipped()
+                    .overlay {
+                        // 82 % from the very top: the large title starts right under the bar (review finding 3).
+                        LinearGradient(stops: [.init(color: .black.opacity(0.82), location: 0),
+                                               .init(color: .black.opacity(0.88), location: 0.7),
+                                               .init(color: .black, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    }
+                    .id(entry.id)
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// (stock-apple-stage3) A page with the art behind it is dark (white text on the black scrim),
+/// its bar too. Off: nothing added.
+struct StockArtScheme: ViewModifier {
+    let on: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if on {
+            content.environment(\.colorScheme, .dark).toolbarColorScheme(.dark, for: .navigationBar)
+        } else {
+            content
+        }
+    }
+}
+
+/// (stock-apple-stage3) The game page's list over the game's art: the list's own background goes,
+/// the art (or black) is behind it, and the page is dark. Off: the list as it was.
+struct StockGameArt: ViewModifier {
+    let on: Bool
+    let entry: LibraryEntry
+    var height: CGFloat = 420
+    @ViewBuilder func body(content: Content) -> some View {
+        if on {
+            content
+                .scrollContentBackground(.hidden)
+                .background { StockArtBackdrop(entry: entry, height: height) }
+                .modifier(StockArtScheme(on: true))
+        } else {
+            content
+        }
+    }
+}
+
+/// (stock-apple-stage3) The art header's switch: the stage, its own switch and the setting.
+enum StockArt {
+    @MainActor static func shows(_ setting: Bool) -> Bool { StockApple.artHeader && setting }
+}
+
+/// (stock-apple-stage3) The iPhone Library's last played game as the art header's own text and
+/// buttons (it replaces the card, NewLookBanner): its name, "Steam · Played today", its rating
+/// in words, Play (the page's prominent button) and Game Page. The art itself is the page's
+/// backdrop (StockArtBackdrop). Same controller items as the card it replaces.
+struct StockArtHeader: View {
+    let game: LibraryReadyGame
+    let play: () -> Void
+    let open: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(game.entry.title).font(.title.bold()).lineLimit(2).minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+                Text(game.note).font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+            }
+            .foregroundStyle(.white)
+            .accessibilityElement(children: .combine)
+            if RunBadge.enabled, game.entry.desktop != true {
+                // Its "Why this rating" is on the game's page.
+                RunStatusPill(entry: game.entry, padID: "banner-run-status") { RunBadge.autoWhy = game.entry.id; open() }
+            }
+            HStack(spacing: 12) {
+                Button(action: play) {
+                    Label("Play", systemImage: "play.fill").fontWeight(.semibold).padding(.horizontal, 8)
+                }
+                .modifier(LookPlayStyle(overArt: true))
+                .padItem("banner-play", capsule: true, press: play)
+                Button(action: open) { Text("Game Page").fontWeight(.semibold) }
+                    .modifier(FluxSecondButtonStyle())
+                    .padItem("banner-open", capsule: true, press: open)
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+}
+
+// MARK: - Stock Apple stage 3: JIT and Memory+
+
+/// (stock-apple-stage3) JIT and Memory+ as one button in the Library's bar: a bolt, green with
+/// JIT on and gray with it off (and said in words to VoiceOver, not by color alone). Its menu:
+/// Enable JIT (the pill's action) and Memory+, which only shows how things are: it comes from
+/// how this copy of Madeira was signed and cannot be switched here (NewLookStatusPill).
+/// The controller: A on it enables JIT (Apple's menus cannot be opened or pressed by the
+/// controller here: NewLookPopupLayer); with JIT on there is nothing for A to do.
+struct StockJITBolt: View {
+    let enableJIT: () -> Void
+    @ObservedObject private var jit = LibraryJITState.shared
+    @ObservedObject private var starter = NewLookJITStart.shared
+    @State private var memory: Bool?
+    var body: some View {
+        let on = jit.enabled
+        let starting = starter.starting && !on
+        Menu {
+            if on {
+                Label(L("JIT is on"), systemImage: "checkmark.circle.fill")
+            } else {
+                Button { starter.start(enableJIT) } label: {
+                    Label(starting ? L("Enabling JIT…") : L("Enable JIT"), systemImage: "bolt.fill")
+                }
+                .disabled(starting)
+            }
+            if let memory {
+                Label(L("Memory+") + ": " + (memory ? L("On") : L("Off")), systemImage: memory ? "checkmark.circle.fill" : "minus.circle")
+            }
+        } label: {
+            Group {
+                if starting { ProgressView() }
+                // On and off differ by shape too, not by color alone (review finding 2).
+                else { Image(systemName: on ? "bolt.fill" : "bolt.slash.fill").foregroundStyle(on ? Color.green : Color(white: 0.75)) }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(L("JIT and Memory+"))
+        .accessibilityValue((on ? L("JIT on") : L("JIT off")) + (memory.map { ", " + L("Memory+") + " " + ($0 ? L("On") : L("Off")) } ?? ""))
+        .padItem("status", capsule: true) { starter.start(enableJIT) }
+        .task { memory = EntitlementStatus.check().increasedMemory }
     }
 }

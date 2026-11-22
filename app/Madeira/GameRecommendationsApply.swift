@@ -112,6 +112,7 @@ extension GameRecommendations {
     @discardableResult
     static func reset(_ entry: inout LibraryEntry) -> GameRecommendation? {
         entry.config = nil
+        RecommendedMerge.forget(windowsPath: entry.windowsPath)   // (recommended-merge) the list itself is written now
         guard let rec = recommendation(for: entry) else { clear(entry.windowsPath, title: entry.title); return nil }
         put(rec, to: entry.windowsPath, .reset, title: entry.title)
         takeEntryFields(rec, &entry)
@@ -190,13 +191,22 @@ extension GameRecommendations {
             // player emptied has no additions and stays empty.
             guard base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  (ownLines ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                  (ownLines ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                // (recommended-merge) Its own config: the lines of the list it lacks are added once per list version.
+                RecommendedMerge.merge(rec, windowsPath: windowsPath, title: title, ownLines: ownLines, alreadyAtThisVersion: false)
+                return nil
+            }
             LogStore.shared.log("[recommended] \(title): only Get Help's or Madeira's own lines in the config; \(rec.id) v\(rec.version) goes in above them")
             return (rec: rec, kind: .firstSight)
         }
         if let mark {
             // Written before: a newer list replaces it while the file above the additions is exactly what was written.
-            guard mark != stamp(rec), mark.hasSuffix("#" + fileHash(base)) else { return nil }
+            guard mark != stamp(rec), mark.hasSuffix("#" + fileHash(base)) else {
+                // (recommended-merge) The player changed the file (or it is this list version already): missing lines only.
+                RecommendedMerge.merge(rec, windowsPath: windowsPath, title: title, ownLines: ownLines,
+                                       alreadyAtThisVersion: mark == stamp(rec))
+                return nil
+            }
             // The standard list gives way to the game's own list as on first sight, switches too.
             let fromStandard = (mark.hasPrefix(standard.id + "#") || mark.hasPrefix("engine-"))
                 && rec.id != standard.id && !rec.id.hasPrefix("engine-")
@@ -206,6 +216,7 @@ extension GameRecommendations {
             // First seen with a config of its own: it stays, now and later.
             setMark("", windowsPath)
             LogStore.shared.log("[recommended] \(title): keeps its own config; \(rec.id) v\(rec.version) is one Reset to Recommended away")
+            RecommendedMerge.merge(rec, windowsPath: windowsPath, title: title, ownLines: ownLines, alreadyAtThisVersion: false)   // (recommended-merge)
             return nil
         }
         return (rec: rec, kind: .firstSight)

@@ -1956,6 +1956,9 @@ struct NewLookSettingsList: View {
                 if let memory { LabeledContent(L("Memory+"), value: memory ? L("On") : L("Off")) }
                 LabeledContent(L("Free space"), value: free.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "–")
                 LabeledContent(L("Games ready"), value: String(games.all.count))
+            } header: {
+                // (stock-apple-stage3) The Library's bolt button has the same two: Enable JIT and Memory+.
+                if StockApple.jitBolt { Text(L("Performance")) }
             } footer: {
                 // Each technical word is said in plain ones (Apple rulebook 16.5).
                 Text(L("JIT lets games run fast. Madeira needs it to play.") + " "
@@ -2426,4 +2429,503 @@ final class NewLookBackWatch: UIGestureRecognizer {
     }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
     override func reset() { super.reset(); start = nil; hit = nil }
+}
+
+// MARK: - Stock Apple stage 3: the Store tab as one list
+
+/// (stock-apple-stage3) Every game of every signed-in store, in one list: the installed ones
+/// (the Library's own list, NewLookGames) and each store's other games (the same rules its own
+/// page uses: SteamGamesRules, EpicGamesRules, ...). Built on the main queue from what the
+/// stores already hold in memory (no file is read), once per change of what it is made of; a
+/// download's progress never rebuilds it (each downloading row watches its own store).
+@MainActor final class StockStoreList: ObservableObject {
+    static let shared = StockStoreList()
+    struct Row: Identifiable {
+        /// The store's prefix and its key, as the Library's ids ("steam:620", "epic:Fortnite").
+        let id: String
+        let store: NewLookStore
+        let key: String
+        let title: String
+        /// The store's own picture (Steam's comes from the app id).
+        var cover: URL? = nil
+        /// Installed and ready: its Library game (Open opens its page).
+        var ready: LibraryReadyGame? = nil
+        var bytes: Int64? = nil
+        var played: Date? = nil
+        var downloading = false
+        /// The store has an install record, but the game is not ready (not fully installed, or updating).
+        var partial = false
+        /// What Install opens: the store's own sheet (NewLookSearch.openSheet).
+        var storeGame: NewLookSearch.StoreGame { .init(store: store, key: key, title: title, cover: cover) }
+    }
+    @Published private(set) var rows: [Row] = []
+    /// A store needs you: signed out, or (Steam) its list could not be fetched (the Accounts
+    /// button's warning mark). Kept here, so the page never watches a store's progress.
+    @Published private(set) var warning = false
+    private var bag = Set<AnyCancellable>()
+    private var queued = false
+
+    private init() {
+        func keys<K: Hashable, V>(_ publisher: Published<[K: V]>.Publisher) -> AnyPublisher<Void, Never> {
+            publisher.map { Set($0.keys) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher()
+        }
+        let changes: [AnyPublisher<Void, Never>] = [
+            NewLookGames.shared.$all.map { _ in () }.eraseToAnyPublisher(),
+            SteamGamesModel.shared.$games.map { $0.map(\.id) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            SteamOwnedLibrary.shared.$owned.map(\.count).removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            SteamOwnedLibrary.shared.$signedIn.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            SteamOwnedLibrary.shared.$libraryUnreachable.map { $0 != nil }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            keys(SteamOwnedLibrary.shared.$downloads),
+            // Recently played follows Steam's own times (minutes alone change nothing here).
+            SteamOwnedLibrary.shared.$playtime.map { $0.mapValues(\.lastPlayed) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            EpicLibrary.shared.$owned.map(\.count).removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            EpicLibrary.shared.$signedIn.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            keys(EpicLibrary.shared.$downloads),
+            GOGLibrary.shared.$owned.map(\.count).removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            GOGLibrary.shared.$signedIn.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            keys(GOGLibrary.shared.$downloads),
+            ItchLibrary.shared.$owned.map(\.count).removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            ItchLibrary.shared.$signedIn.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            keys(ItchLibrary.shared.$downloads),
+            EALibrary.shared.$owned.map(\.count).removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            EALibrary.shared.$signedIn.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            keys(EALibrary.shared.$downloads),
+        ]
+        // Some of these are not main-actor classes: hop to the main queue first.
+        Publishers.MergeMany(changes)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in MainActor.assumeIsolated { self?.queue() } }
+            .store(in: &bag)
+        rebuild()
+    }
+
+    /// @Published sends before the value is stored: rebuilt on the main queue's next turn, once.
+    private func queue() {
+        guard !queued else { return }
+        queued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.queued = false
+            self.rebuild()
+        }
+    }
+
+    private func rebuild() {
+        var rows: [Row] = []
+        var seen = Set<String>()
+        for game in NewLookGames.shared.all {
+            let store = NewLookStore.allCases.first { $0 != .other && game.id.hasPrefix($0.prefix) } ?? .other
+            rows.append(Row(id: game.id, store: store, key: String(game.id.dropFirst(store.prefix.count)), title: game.entry.title,
+                            ready: game, bytes: game.entry.folderBytes, played: game.played))
+            seen.insert(game.id)
+        }
+        if NewLookStore.steam.enabled {
+            let account = SteamOwnedLibrary.shared
+            let owned = SteamOwnedLibrary.enabled && account.signedIn ? account.owned : []
+            for item in SteamGamesRules.items(installed: SteamGamesModel.shared.games, owned: owned, search: "") where !seen.contains("steam:\(item.id)") {
+                let last = account.playtime[item.id].flatMap { $0.lastPlayed > 0 ? Date(timeIntervalSince1970: TimeInterval($0.lastPlayed)) : nil }
+                rows.append(Row(id: "steam:\(item.id)", store: .steam, key: String(item.id), title: item.name,
+                                played: last, downloading: account.downloads[item.id] != nil, partial: item.installed != nil))
+            }
+        }
+        if EpicLibrary.enabled, EpicLibrary.shared.signedIn || !EpicLibrary.shared.downloads.isEmpty {
+            for item in EpicGamesRules.items(EpicLibrary.shared, search: "") where !seen.contains("epic:" + item.id) {
+                rows.append(Row(id: "epic:" + item.id, store: .epic, key: item.id, title: item.title, cover: item.cover,
+                                downloading: EpicLibrary.shared.downloads[item.id] != nil, partial: item.installed != nil))
+            }
+        }
+        if GOGLibrary.enabled, GOGLibrary.shared.signedIn || !GOGLibrary.shared.downloads.isEmpty {
+            for item in GOGGamesRules.items(GOGLibrary.shared, search: "") where !seen.contains("gog:" + item.id) {
+                rows.append(Row(id: "gog:" + item.id, store: .gog, key: item.id, title: item.title, cover: item.cover,
+                                downloading: GOGLibrary.shared.downloads[item.id] != nil, partial: item.installed != nil))
+            }
+        }
+        if ItchLibrary.enabled, ItchLibrary.shared.signedIn || !ItchLibrary.shared.downloads.isEmpty {
+            for item in ItchGamesRules.items(ItchLibrary.shared, search: "") where !seen.contains("itch:\(item.id)") {
+                rows.append(Row(id: "itch:\(item.id)", store: .itch, key: String(item.id), title: item.title, cover: item.cover,
+                                downloading: ItchLibrary.shared.downloads[item.id] != nil, partial: item.installed != nil))
+            }
+        }
+        if EALibrary.enabled, EALibrary.shared.signedIn || !EALibrary.shared.downloads.isEmpty {
+            for item in EAGamesRules.items(EALibrary.shared, search: "") where !seen.contains("ea:" + item.id) {
+                rows.append(Row(id: "ea:" + item.id, store: .ea, key: item.id, title: item.title, cover: item.cover,
+                                downloading: EALibrary.shared.downloads[item.id] != nil, partial: item.installed != nil))
+            }
+        }
+        self.rows = rows
+        // Only a store that needs you: signed out with games of it here, or Steam's list could not be
+        // fetched (a store you never use, signed out, is no warning: review finding 6).
+        let warn = NewLookStore.shown.contains { store in
+            store.signedIn == false && rows.contains { $0.store == store && ($0.ready != nil || $0.downloading || $0.partial) }
+        } || NewLookSearchSteamNotice.shows
+        if warn != warning { warning = warn }
+    }
+}
+
+/// (stock-apple-stage3) The Store tab's first page: Apple's large title "Store", the search
+/// field, a row of filters (All and each store, with its icon; Show installed), a sort menu, and
+/// one row per game with Install (the store's own sheet, as each store's page opens it: Install,
+/// DLC, language and the rest are all there) or Open (the game's page). Accounts, in the bar,
+/// pushes the stores' own pages (sign in and out, Workshop, Add a free Steam game, Add a game
+/// file, the Windows desktop), so every store feature is still a tap away.
+/// env.MADEIRA_STORE_LIST = 0 (or env.MADEIRA_STOCK_APPLE_3 = 0): the store pages as the tab, as in 0.2.88.
+struct StockStoreListPage: View {
+    var top = 0
+    let open: (LibraryEntry) -> Void
+    let install: (NewLookSearch.StoreGame) -> Void
+    let accounts: () -> Void
+    @ObservedObject private var list = StockStoreList.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var text = ""
+    @FocusState private var field: Bool
+    @AppStorage("madeiraStoreListFilter") private var filterRaw = "all"
+    @AppStorage("madeiraStoreListInstalled") private var showInstalled = false
+    @AppStorage("madeiraStoreListSort") private var sortRaw = Sort.az.rawValue
+    @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
+
+    enum Sort: String, CaseIterable {
+        case az, played, size
+        var name: String {
+            switch self {
+            case .az: return L("A–Z")
+            case .played: return L("Recently played")
+            case .size: return L("Size")
+            }
+        }
+    }
+    private var sort: Sort { Sort(rawValue: sortRaw) ?? .az }
+    /// The stores with games in the list, in the Stores page's order.
+    private var stores: [NewLookStore] {
+        let present = Set(list.rows.map(\.store))
+        return NewLookStore.shown.filter { present.contains($0) }
+    }
+    private var filter: NewLookStore? {
+        filterRaw == "all" ? nil : stores.first { $0.rawValue == filterRaw }
+    }
+
+    private var shown: [StockStoreList.Row] {
+        let query = text.trimmingCharacters(in: .whitespaces)
+        // Worked out once, not once per row (review finding 1).
+        let store = filter
+        let installed = showInstalled
+        let kept = list.rows.filter { row in
+            (installed || row.ready == nil)
+                && (store.map { row.store == $0 } ?? true)
+                && (query.isEmpty || row.title.localizedCaseInsensitiveContains(query))
+        }
+        let byName: (StockStoreList.Row, StockStoreList.Row) -> Bool = {
+            $0.title.localizedStandardCompare($1.title) == .orderedAscending
+        }
+        switch sort {
+        case .az: return kept.sorted(by: byName)
+        case .played:
+            return kept.sorted { a, b in a.played != b.played ? (a.played ?? .distantPast) > (b.played ?? .distantPast) : byName(a, b) }
+        case .size:
+            return kept.sorted { a, b in a.bytes != b.bytes ? (a.bytes ?? -1) > (b.bytes ?? -1) : byName(a, b) }
+        }
+    }
+
+    var body: some View {
+        let rows = shown
+        GeometryReader { geo in
+            let pad = UIDevice.current.userInterfaceIdiom == .pad
+            let side: CGFloat = geo.size.width >= 700 ? 28 : 16
+            // iPad: two columns of rows on a readable width.
+            let columns = pad && geo.size.width >= 700 ? 2 : 1
+            let cover: CGFloat = [40, 48, 60][min(2, max(0, NewLook.coverStep(coverWidth)))]
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Color.clear.frame(height: 0).id("store-list-top")
+                        // The controller cannot reach the search field in the bar: this row puts the keyboard up in it.
+                        NewLookTypeRow(field: $field)
+                        // Steam's list could not be fetched: said in place, with Try Again (as Search does).
+                        if NewLookSearchSteamNotice.shows { NewLookSearchSteamNotice() }
+                        pills
+                        // The order in words, so a controller's A on Sort shows what changed (review finding 5).
+                        if !rows.isEmpty {
+                            Text(String(format: L("%@ games · %@"), String(rows.count), sort.name))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if rows.isEmpty { empty }
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: columns),
+                                  alignment: .leading, spacing: 4) {
+                            ForEach(rows) { row in
+                                StockStoreRow(row: row, cover: cover, action: { press(row) })
+                                    .id("sl-" + row.id)
+                            }
+                        }
+                        .onAppear { PadHighlight.shared.setGrid("store-list", ids: rows.map { "sl-" + $0.id }, columns: columns) }
+                        .onChange(of: rows.map(\.id)) { _, ids in PadHighlight.shared.setGrid("store-list", ids: ids.map { "sl-" + $0 }, columns: columns) }
+                        .onChange(of: columns) { _, new in PadHighlight.shared.setGrid("store-list", ids: rows.map { "sl-" + $0.id }, columns: new) }
+                        .onDisappear { PadHighlight.shared.removeGrid("store-list") }
+                    }
+                    .padding(.horizontal, side)
+                    .padding(.top, 4)
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: 1000, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollDismissesKeyboard(.immediately)
+                // Pull down reads the stores' lists again, as on a store's page.
+                .refreshable { await SteamGamesSection.refresh() }
+                .padScrollFollow(reader)
+                .onChange(of: top) { _, _ in
+                    withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) {
+                        reader.scrollTo("store-list-top", anchor: .top)
+                    }
+                }
+            }
+        }
+        .newLookPageBackground()
+        .padNoSystemFocus()
+        .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: Text(String(format: L("Search %@ games"), String(list.rows.count))))
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        .modifier(NewLookSearchFocus(field: $field))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { sortMenu }
+            ToolbarItem(placement: .topBarTrailing) { accountsButton }
+        }
+        // The stores read their lists when the tab shows and when Madeira comes back.
+        .onAppear { NewLookLibraryPage.load() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { NewLookLibraryPage.load() } }
+    }
+
+    /// Install (a game not installed): the store's own sheet; Open (installed): its page.
+    private func press(_ row: StockStoreList.Row) {
+        if let ready = row.ready {
+            open(ready.entry)
+        } else if row.store != .other {
+            LogStore.shared.log("[stock-apple-3] store list: install sheet for \(row.id)")
+            install(row.storeGame)
+        }
+    }
+
+    private var empty: some View {
+        let query = text.trimmingCharacters(in: .whitespaces)
+        return Group {
+            if !query.isEmpty {
+                ContentUnavailableView.search(text: query)
+            } else if list.rows.isEmpty {
+                ContentUnavailableView {
+                    Label(L("No games yet"), systemImage: "bag")
+                } description: {
+                    Text(L("Sign in to a store in Accounts to see your games."))
+                }
+            } else {
+                Text(showInstalled ? L("No games here.") : L("Every game here is installed. Turn on Show installed to see them."))
+                    .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// All, each store (its icon and name), then Show installed. D-pad left and right walk them.
+    private var pills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                pill(id: "all", title: L("All"), on: filter == nil, icon: nil) { setFilter("all") }
+                ForEach(stores) { store in
+                    pill(id: store.rawValue, title: store == .other ? L("Other") : store.name, on: filter == store, icon: store) {
+                        setFilter(store.rawValue)
+                    }
+                }
+                Divider().frame(height: 24)
+                pill(id: "installed", title: L("Show installed"), on: showInstalled, icon: nil, toggle: true) {
+                    showInstalled.toggle()
+                    LogStore.shared.log("[stock-apple-3] store list: show installed \(showInstalled ? 1 : 0)")
+                }
+            }
+            .padding(.vertical, 4).padding(.horizontal, 2)
+        }
+    }
+
+    private func setFilter(_ raw: String) {
+        filterRaw = raw
+        LogStore.shared.log("[stock-apple-3] store list: filter \(raw)")
+    }
+
+    private func pill(id: String, title: String, on: Bool, icon: NewLookStore?, toggle: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon { NewLookStoreIcon(store: icon, size: 18) }
+                if toggle { Image(systemName: on ? "checkmark.circle.fill" : "circle").accessibilityHidden(true) }
+                Text(title).font(.subheadline.weight(on ? .semibold : .regular))
+            }
+            .padding(.horizontal, 14).frame(minHeight: 36)
+            .background(on ? AnyShapeStyle(Color.primary.opacity(0.18)) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityValue(toggle ? (on ? L("On") : L("Off")) : "")
+        .padItem("sl-filter-" + id, capsule: true, press: action)
+    }
+
+    /// A–Z (first), Recently played, Size. A on it steps to the next.
+    private var sortMenu: some View {
+        Menu {
+            Picker(L("Sort by"), selection: $sortRaw) {
+                ForEach(Sort.allCases, id: \.self) { Text($0.name).tag($0.rawValue) }
+            }
+        } label: {
+            Label(L("Sort by"), systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityValue(sort.name)
+        .padItem("sl-sort", capsule: true) { sortRaw = padNext(Sort.allCases, after: sort).rawValue }
+    }
+
+    /// The stores' own pages, with a warning mark while one is signed out or can't be reached.
+    private var accountsButton: some View {
+        let warn = list.warning
+        return Button(action: accounts) {
+            Label(L("Accounts"), systemImage: "person.crop.circle")
+                .overlay(alignment: .topTrailing) {
+                    if warn {
+                        Image(systemName: "exclamationmark.circle.fill").font(.caption2)
+                            .symbolRenderingMode(.palette).foregroundStyle(.white, .orange)
+                            .offset(x: 6, y: -4)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        .accessibilityValue(warn ? L("A store needs you to sign in or can't be reached") : "")
+        .padItem("sl-accounts", capsule: true, press: accounts)
+    }
+}
+
+/// One game of the Store list: its small cover, its name, its store's icon and size, its rating
+/// in words with its symbol, its download's progress, and Install or Open. The whole row is the
+/// button (Install or Open); Y does the same.
+struct StockStoreRow: View {
+    let row: StockStoreList.Row
+    let cover: CGFloat
+    let action: () -> Void
+    /// Open (installed), Downloading, Update (a copy that is not fully installed or updating), Install.
+    private var button: String {
+        if row.ready != nil { return L("Open") }
+        if row.downloading { return L("Downloading") }
+        return row.partial ? L("Update") : L("Install")
+    }
+    var body: some View {
+        let entry = ratingEntry
+        let status = RunBadge.enabled ? RunStatusStore.status(entry) : .notTested
+        let size = row.bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        Button(action: action) {
+            HStack(spacing: 12) {
+                art.frame(width: cover, height: cover * 1.5)
+                    .clipShape(RoundedRectangle(cornerRadius: NewLook.badgeRadius, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: NewLook.badgeRadius, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.title).font(.body.weight(.semibold)).foregroundStyle(Color.primary).lineLimit(2)
+                    HStack(spacing: 6) {
+                        NewLookStoreIcon(store: row.store, size: 16)
+                        Text(size.map { row.store.name + " · " + $0 } ?? row.store.name)
+                            .font(.subheadline).foregroundStyle(Color.secondary).lineLimit(1)
+                    }
+                    if RunBadge.enabled, row.store != .other || row.ready != nil {
+                        HStack(spacing: 4) {
+                            Image(systemName: status.tier.symbol).foregroundStyle(status.tier.color).accessibilityHidden(true)
+                            Text(status.tier.word).foregroundStyle(Color.secondary)
+                        }
+                        .font(.subheadline)
+                    }
+                    if row.downloading { StockStoreRowProgress(store: row.store, key: row.key) }
+                }
+                Spacer(minLength: 8)
+                // The App Store's own look: the word in the tint on a gray capsule (white on the tint
+                // came out under 4.5:1: review finding 14).
+                Text(button)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 14).frame(minHeight: 30)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.title)
+        .accessibilityValue([row.store.name, size, RunBadge.enabled ? status.tier.word : nil, row.downloading ? L("Downloading") : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint(row.ready != nil ? L("Opens the game's page") : L("Opens the store's install sheet"))
+        .accessibilityAddTraits(.isButton)
+        // A is the row's button. Y stays Search, as the hints say (review finding 4).
+        .padItem("sl-" + row.id, cornerRadius: 12, grid: "store-list", inset: -2, press: action)
+    }
+
+    /// The game for its rating: the installed copy, else a stand-in with the store's id (the
+    /// Steam store sheet's pill does the same).
+    private var ratingEntry: LibraryEntry {
+        if let ready = row.ready { return ready.entry }
+        var entry = LibraryEntry(title: row.title, relativePath: "", bits: 0)
+        if row.store == .steam { entry.steamAppID = Int(row.key) }
+        return entry
+    }
+
+    @ViewBuilder private var art: some View {
+        if let ready = row.ready { LibraryArtwork(entry: ready.entry) }
+        else { NewLookStoreGameArt(game: row.storeGame) }
+    }
+}
+
+/// A downloading row's progress: watches only its own store, so the list is not redrawn as
+/// bytes arrive.
+private struct StockStoreRowProgress: View {
+    let store: NewLookStore
+    let key: String
+    var body: some View {
+        switch store {
+        case .steam: SteamProgress(id: Int(key) ?? 0)
+        case .epic: EpicProgress(id: key)
+        case .gog: GOGProgress(id: key)
+        case .itch: ItchProgress(id: Int(key) ?? 0)
+        case .ea: EAProgress(id: key)
+        case .other: EmptyView()
+        }
+    }
+    private struct SteamProgress: View {
+        let id: Int
+        @ObservedObject private var library = SteamOwnedLibrary.shared
+        var body: some View { StockProgressBar(fraction: library.downloads[id]?.progress.fraction) }
+    }
+    private struct EpicProgress: View {
+        let id: String
+        @ObservedObject private var library = EpicLibrary.shared
+        var body: some View { StockProgressBar(fraction: library.downloads[id]?.progress.fraction) }
+    }
+    private struct GOGProgress: View {
+        let id: String
+        @ObservedObject private var library = GOGLibrary.shared
+        var body: some View { StockProgressBar(fraction: library.downloads[id]?.progress.fraction) }
+    }
+    private struct ItchProgress: View {
+        let id: Int
+        @ObservedObject private var library = ItchLibrary.shared
+        var body: some View { StockProgressBar(fraction: library.downloads[id]?.progress.fraction) }
+    }
+    private struct EAProgress: View {
+        let id: String
+        @ObservedObject private var library = EALibrary.shared
+        var body: some View { StockProgressBar(fraction: library.downloads[id]?.progress.fraction) }
+    }
+}
+
+private struct StockProgressBar: View {
+    let fraction: Double?
+    var body: some View {
+        if let fraction {
+            HStack(spacing: 8) {
+                ProgressView(value: fraction).frame(maxWidth: 160)
+                Text("\(Int(fraction * 100))%").font(.caption).monospacedDigit().foregroundStyle(Color.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
 }

@@ -136,7 +136,10 @@ ok('.accessibilityLabel(status.tier.word + ". " + L("Why this rating"))' in pill
 ok(".padItem(padID, when: pad, capsule: true, press: why)" in pill, "A on the highlighted pill opens the sheet")
 lib = read("app/Madeira/Library.swift")
 ok(".padLayerAlt(RunBadge.enabled && entry.desktop != true ? { runWhy = true } : nil)" in lib, "Y on the game page opens the sheet")
-ok(".sheet(isPresented: $runWhy) { RunStatusWhySheet(entry: entry) }" in lib, "the sheet is built from the page's own entry")
+# stock-apple-stage3: the same sheet with env.MADEIRA_WHY_PAGE = 0, else a pushed page, both from the page's entry.
+ok(".sheet(isPresented: StockApple.whyPage ? .constant(false) : $runWhy) { RunStatusWhySheet(entry: entry) }" in lib
+   and ".navigationDestination(isPresented: StockApple.whyPage ? $runWhy : .constant(false)) { RunStatusWhyPage(entry: entry) }" in lib,
+   "the sheet (or the stage-3 page) is built from the page's own entry")
 ok(lib.count("RunStatusPill(entry: entry) { runWhy = true }") == 2, "both game-page layouts have the pill")
 ok('RunStatusPill(entry: game.entry, padID: "gr-run-status") { RunBadge.autoWhy = game.entry.id; open(game.entry) }' in rs,
    "the iPad header pill opens that game's page and its sheet")

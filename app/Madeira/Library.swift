@@ -2766,6 +2766,7 @@ struct LibraryView: View {
         .modifier(GetHelpOffer(play: play))
         // (shared-configs) "Madeira used shared settings for <game>": Keep or Undo (SharedConfigs.swift).
         .modifier(SharedConfigsNotice())
+        .modifier(RecommendedMergeNotice())   // (recommended-merge)
         // A setup opened from Files, a chat or a madeira://setup link (GameSetupShare.swift).
         .modifier(GameSetupInboxPresenter())
         .fullScreenCover(isPresented: $onboarding.presented) { OnboardingView() }
@@ -2889,6 +2890,8 @@ struct LibraryDetail: View {
     @State private var getHelp = false
     /// (run-badge-grid) "Why this rating" (RunStatus.swift).
     @State private var runWhy = false
+    /// (stock-apple-stage3) Settings › Appearance › Game art behind pages (RunStatus.swift StockArtBackdrop).
+    @AppStorage(StockApple.artKey) private var artSetting = true
     @State private var leaving = false
     @State private var error: String?
     @State private var copiedLink = false
@@ -3807,7 +3810,9 @@ struct LibraryDetail: View {
         .padLayer("game", start: lookReturn ?? "gp-play", back: { lookBack() }, play: { start() }, page: true)
         // (run-badge-grid) Y on the page: "Why this rating".
         .padLayerAlt(RunBadge.enabled && entry.desktop != true ? { runWhy = true } : nil)
-        .sheet(isPresented: $runWhy) { RunStatusWhySheet(entry: entry) }
+        // (stock-apple-stage3) "Why this rating" is a page pushed over this one (env.MADEIRA_WHY_PAGE = 0: the sheet).
+        .sheet(isPresented: StockApple.whyPage ? .constant(false) : $runWhy) { RunStatusWhySheet(entry: entry) }
+        .navigationDestination(isPresented: StockApple.whyPage ? $runWhy : .constant(false)) { RunStatusWhyPage(entry: entry) }
         // (run-badge-grid) A Library cover's context menu asked for "Why this rating" or Get Help:
         // shown once the page has finished sliding in (a sheet asked for mid-push can be dropped),
         // and the request is cleared only then.
@@ -6792,6 +6797,14 @@ extension LibraryView {
                 }
             case .stores:
                 NavigationStack(path: $storesPath) {
+                    if StockApple.storeList {
+                        // (stock-apple-stage3) One list of every store's games; Accounts pushes the store pages.
+                        StockStoreListPage(top: lookTop[.stores, default: 0], open: { selected = $0 },
+                                           install: { game in lookPendingGame = game; storesPath.append(NewLookRoute.store(game.store)) },
+                                           accounts: { storesPath.append(NewLookRoute.accounts) })
+                            .modifier(NewLookTabRoot(title: item.title))
+                            .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
+                    } else {
                     // The console look's rail of stores beside the picked store's page, or the list
                     // (FluxScreens.swift); each sets the page's title.
                     FluxStoresRoot(title: item.title, top: lookTop[.stores, default: 0], open: { selected = $0 }, add: { browser = true },
@@ -6801,6 +6814,7 @@ extension LibraryView {
                                           desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
                     }
                         .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
+                    }
                 }
             case .downloads:
                 NavigationStack(path: $downloadsPath) {
@@ -6924,6 +6938,14 @@ extension LibraryView {
             .navigationBarTitleDisplayMode(.large)
         case .settings(let page):
             SettingsPageView(page: page, startDock: startDock)
+        case .accounts:
+            // (stock-apple-stage3) The Stores page as it was (every store, signed in or not, and the
+            // Windows desktop), pushed from the Store list's Accounts button.
+            NewLookStoresPage(open: { storesPath.append(NewLookRoute.store($0)) },
+                              desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
+                .navigationTitle(L("Accounts"))
+                .navigationBarTitleDisplayMode(.large)
+                .modifier(StockAccountsLayer())
         case .game(let id, let tab, let depth):
             if let entry = lookGames[id] ?? model.entries.first(where: { $0.id == id }) {
                 LibraryDetail(entry: entry, play: { play($0) }, stack: lookGameStack(tab: tab, depth: depth))
@@ -6946,8 +6968,18 @@ extension LibraryView {
 enum NewLookRoute: Hashable {
     case store(NewLookStore)
     case settings(SettingsPages.Page)
+    /// (stock-apple-stage3) The stores' own pages, under the Store list.
+    case accounts
     /// A game's page: the tab it is on and how many pages were under it when it opened.
     case game(UUID, tab: NewLookTab, depth: Int)
+}
+
+/// (stock-apple-stage3) Accounts is a pushed page: its own controller layer, B goes back to the list.
+struct StockAccountsLayer: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        content.modifier(FluxPageLayer(name: "accounts", embedded: false, back: { dismiss() }))
+    }
 }
 
 /// A tab's first page: Apple's large title, which shrinks into the bar as the page scrolls.
@@ -7078,6 +7110,8 @@ extension LibraryDetail {
                     }
                     .listStyle(.insetGrouped)
                     .modifier(FluxGameList(on: flux, entry: entry, revision: artRevision))
+                    // (stock-apple-stage3) The game's own art behind the header, fading to black.
+                    .modifier(StockGameArt(on: !flux && StockApple.on && StockArt.shows(artSetting), entry: entry, height: wide ? 480 : 420))
                     .padScrollFollow(reader, toTop: ["gp-play"])
                 }
             }

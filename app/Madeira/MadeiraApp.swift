@@ -24,6 +24,8 @@ struct MadeiraApp: App {
     init() {
         // (kill-list) switches the team turned off for this build, from the signed kept file; before anything reads a switch.
         KillList.apply()
+        // (stock-apple-stage3) Its log line, and a new install's Library defaults (never over a set value).
+        StockApple.stage3Start()
         // [main-stack-move] crash guard (JITAllocator.c): still alive a few seconds after opening, so the
         // next start may move the stack again. Logs what the move did when it was asked for.
         let msmNote = String(cString: madeira_stack_move_note())

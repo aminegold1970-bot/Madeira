@@ -220,6 +220,8 @@
 		A1000F1A /* FluxLook.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F1A /* FluxLook.swift */; };
 		A1000F1B /* FluxScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F1B /* FluxScreens.swift */; };
 		A1000F2B /* RunStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F2B /* RunStatus.swift */; };
+		A1000F90 /* RecommendedMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F90 /* RecommendedMerge.swift */; };
+		A1000F91 /* RecommendedMergeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F91 /* RecommendedMergeView.swift */; };
 		A1000E81 /* GetHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E81 /* GetHelp.swift */; };
 		F1000001 /* AutoTuneCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000001 /* AutoTuneCore.swift */; };
 		F1000002 /* AutoTune.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000002 /* AutoTune.swift */; };
@@ -542,6 +544,8 @@
 		A2000F1A /* FluxLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FluxLook.swift"; sourceTree = "<group>"; };
 		A2000F1B /* FluxScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FluxScreens.swift"; sourceTree = "<group>"; };
 		A2000F2B /* RunStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RunStatus.swift"; sourceTree = "<group>"; };
+		A2000F90 /* RecommendedMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecommendedMerge.swift"; sourceTree = "<group>"; };
+		A2000F91 /* RecommendedMergeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecommendedMergeView.swift"; sourceTree = "<group>"; };
 		A2000E81 /* GetHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelp.swift"; sourceTree = "<group>"; };
 		F2000001 /* AutoTuneCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTuneCore.swift; sourceTree = "<group>"; };
 		F2000002 /* AutoTune.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTune.swift; sourceTree = "<group>"; };
@@ -811,6 +815,8 @@
 				A2000F1A /* FluxLook.swift */,
 				A2000F1B /* FluxScreens.swift */,
 				A2000F2B /* RunStatus.swift */,
+				A2000F90 /* RecommendedMerge.swift */,
+				A2000F91 /* RecommendedMergeView.swift */,
 				A2000E81 /* GetHelp.swift */,
 				F2000001 /* AutoTuneCore.swift */,
 				F2000002 /* AutoTune.swift */,
@@ -1304,6 +1310,8 @@
 				A1000F1A /* FluxLook.swift in Sources */,
 				A1000F1B /* FluxScreens.swift in Sources */,
 				A1000F2B /* RunStatus.swift in Sources */,
+				A1000F90 /* RecommendedMerge.swift in Sources */,
+				A1000F91 /* RecommendedMergeView.swift in Sources */,
 				A1000E81 /* GetHelp.swift in Sources */,
 				F1000001 /* AutoTuneCore.swift in Sources */,
 				F1000002 /* AutoTune.swift in Sources */,

@@ -639,7 +639,7 @@ for name in ('GameRecommendations.swift', 'GameRecommendationsApply.swift'):
 # The rules: first sight only for a game with nothing of its own; switches only on first sight or a reset.
 due = block(apply_src, '    private static func due(', '\n    }\n')
 assert due.index('guard let rec = found else { return nil }') < due.index('let text = GameProfile(windowsPath: windowsPath).text')
-assert 'guard mark != stamp(rec), mark.hasSuffix("#" + fileHash(base)) else { return nil }' in due   # (recommended-after-get-help) compared without the additions
+assert 'guard mark != stamp(rec), mark.hasSuffix("#" + fileHash(base)) else {' in due   # recommended-merge: the else branch merges the missing lines, then returns nil   # (recommended-after-get-help) compared without the additions
 assert '!(base + (ownLines ?? "")).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty' in due and 'setMark("", windowsPath)' in due
 # The standard list for every other game and the Desktop, and later a game's own list over it as on first sight.
 fallback = block(apply_src, '    static func recommendation(windowsPath: String, steamAppID: Int?) -> GameRecommendation? {', '\n    }\n')
@@ -696,6 +696,10 @@ enum MadeiraConfig {
 }
 
 // (shared-configs) SharedConfigs.swift has its own check (check-shared-configs.py); here only what Apply asks.
+enum RecommendedMerge {   // recommended-merge: the real one (RecommendedMerge.swift) merges missing lines; its own check lives elsewhere
+    static func merge(_ rec: GameRecommendation, windowsPath: String, title: String, ownLines: String?, alreadyAtThisVersion: Bool) {}
+    static func forget(windowsPath: String) {}
+}
 enum SharedConfigs {
     static var table: [String: GameRecommendation] = [:]
     static func recommendation(title: String) -> GameRecommendation? { table[title] }

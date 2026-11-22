@@ -147,6 +147,7 @@ struct SettingsPageView: View {
     /// Appearance › Console look (FluxLook.swift).
     @AppStorage(FluxLook.key) private var consoleLook = true
     @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
+    @AppStorage(StockApple.artKey) private var artBehind = true
     @AppStorage(TouchControlStyle.key) private var controlStyle = "glass"
     @AppStorage(GameOrientation.key) private var landscapeOnStart = false
     @State private var developerUI = !FrontendChoice.preferNew
@@ -282,8 +283,12 @@ struct SettingsPageView: View {
             .padItem("ap-cover-size", cornerRadius: 12) { coverWidth = NewLook.coverWidths[(NewLook.coverStep(coverWidth) + 1) % 3] }
             // (run-badge-grid) Games per row, Run marks on covers, Run mark size (RunStatus.swift).
             RunGridAppearanceRows()
+            // (stock-apple-stage3) The game's Steam art behind the Library and its page (RunStatus.swift StockArtBackdrop).
+            if StockApple.artHeader {
+                Toggle(L("Game art behind pages"), isOn: $artBehind).padToggle("ap-art-behind", $artBehind)
+            }
             Toggle("Zoom haptics", isOn: $zoomHaptics).padToggle("ap-zoom-haptics", $zoomHaptics)
-        } header: { Text("Library") } footer: {
+        } header: { Text(StockApple.stage3 ? L("Library and Store") : L("Library")) } footer: {
             if GridLibrary.enabled, FluxLook.allowed, consoleLook {
                 Text(PressToPlay.enabled
                      ? "Pressing a game starts it. Hold it (or press Y) to edit. With Games per row on Automatic, Cover size picks how many fit across."

@@ -139,7 +139,9 @@ check("ownsInput: open || model.startingScreen)" in library, 'closing the Sessio
 steamgames = (app / 'SteamGames.swift').read_text(encoding='utf-8')
 # 0045 (Cameron, Nov 9: "Switch to Apple's own tab bar"): a page stack per tab.
 check('TabView(selection: lookSelection)' in library and library.count('NavigationStack(path: $') >= 5
-      and library.count('.navigationDestination(for: NewLookRoute.self) { lookRoute($0) }') == 5,
+      # stock-apple-stage3: the Stores tab's stack has two first pages (the Store list, or the
+      # store pages with env.MADEIRA_STORE_LIST = 0), each with the same destinations: 6.
+      and library.count('.navigationDestination(for: NewLookRoute.self) { lookRoute($0) }') == 6,
       "Apple's tab bar: every tab has its own page stack")
 check('Tab(value: NewLookTab.search, role: .search)' in library, "iOS 18: Search is the system's search tab")
 check('ContentNavigation(stack: !(library.enabled && library.current == nil))' in (app / 'ContentView.swift').read_text(encoding='utf-8'),
@@ -271,7 +273,8 @@ check('if let back = top.back { back() } else if layers.count == 1 { rootBack?()
 check('.scrollDismissesKeyboard(.immediately)' in look, 'Search: a drag puts the keyboard away')
 check('.searchable(text: $lookSearch, placement: .navigationBarDrawer(displayMode: .always)' in library and 'content.searchFocused(field)' in look and '"search-field"' in look,
       "Search: Apple's own field; the controller puts the keyboard up from a button")
-check('ContentUnavailableView.search(text: query)' in look and look.count('ContentUnavailableView {') == 2 and 'NewLookTypeButton' not in look,
+# stock-apple-stage3: the Store list has its own empty screen too ("No games yet"): 3.
+check('ContentUnavailableView.search(text: query)' in look and look.count('ContentUnavailableView {') == 3 and 'NewLookTypeButton' not in look,
       "Apple's empty screens: no results, nothing downloading, nothing installed")
 check('.navigationBarTitleDisplayMode(.large)' in library[library.index('struct NewLookTabRoot'):],
       "every tab: Apple's large title")
