@@ -692,6 +692,8 @@ OVERLAY = {
                 "note": "[globalroot] (Overwatch 2): on (default): paths that start with \\\\.\\GLOBALROOT\\??\\ open the file they name. Credit: BOR1NG (Avery Felts), MetalSharp-Wine patch 0085, LGPL-2.1. 0: as before."},
     "env.MADEIRA_TERM_DIFF": {"category": "Wine core (ntdll)", "title": "Black Ops III: compare the game's code with its file at exit", "kind": "bool", "default": "1",
                 "note": "[term-diff] (Black Ops III, log only): on (default): at the game's own exit the log compares the main program's code in memory with the file on disk, to show code the game changed itself. Needs MADEIRA_TERM_HOOKS. 0: off."},
+    "env.MADEIRA_QUIET_FALSE_ERRORS": {"category": "Logs and reports", "title": "Logs: quiet the two false error lines, clearer Shortcuts message", "kind": "bool", "default": "1",
+                "note": "[quiet-false-errors] on (default): the harmless lines \"allow-jit: false\" (a macOS-only entitlement) and \"[no-footprint] pool applied=false\" are logged as information, not errors, and the message when Shortcuts cannot open says what to do. 0: as before."},
     "env.MADEIRA_BSD_SOCKETS": {"category": "Wine core (ntdll)", "title": "Wine: sockets that behave like the host's", "kind": "bool", "default": "1",
                 "note": "[bsd-sockets] (Overwatch 2): on (default): socket calls (connect, send, shutdown and the wait for a connection) follow the host's own behaviour, which Overwatch 2's network code expects. Credit: BOR1NG (Avery Felts), MetalSharp-Wine patch 0155, LGPL-2.1. 0: as before."},
     "env.MADEIRA_EC_ISEC_BOUND": {"category": "Wine core (ntdll)", "title": "Wine: bound a program's section-table lookup", "kind": "bool", "default": "1",
