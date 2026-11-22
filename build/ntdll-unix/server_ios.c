@@ -6566,6 +6566,9 @@ void ios_hw_registry_publish(void)
     OBJECT_ATTRIBUTES attr;
     HANDLE key;
     int mode;
+    /* [cpu-identity] (hw_registry_ios.h): the FEX side reads the same variable */
+    const int identity = hwreg_identity_on( getenv( "MADEIRA_CPU_IDENTITY" ) );
+    unsigned long processors;
 
     /* Default 1: wineboot's volatile HKLM\HARDWARE\DESCRIPTION\System keys. 0: none
      * (no session had them before). 2: also the Session Manager\Environment values. */
@@ -6576,12 +6579,16 @@ void ios_hw_registry_publish(void)
         return;
     }
 
-    count = hwreg_cpu_count( peb->NumberOfProcessors );
+    wine_log_write( "[cpu-identity] rev=cpu-identity-1 %s", identity ? "on" : "off (MADEIRA_CPU_IDENTITY=0)" );
+    processors = hwreg_processors( peb->NumberOfProcessors,
+                                   madeira_peb_cpu_count ? madeira_peb_cpu_count : cpu_count, identity );
+    count = hwreg_cpu_count( processors );
     /* AVX exists only in FEX's ARM64EC module; a 32-bit main image runs the WOW64
      * module, which has no AVX. */
     /* as FEX reads it: "1..." AVX and AVX2; exactly "2" AVX without AVX2 */
     hwreg_fex_cpu( &cpu, (!avx || ios_main_image_i386) ? 0 : avx[0] == '1' ? 1 :
                          (avx[0] == '2' && !avx[1]) ? 2 : 0, ios_hw_cntfrq() );
+    if (identity) hwreg_brand_ghz( &cpu, ios_hw_cntfrq() );   /* [cpu-identity]: CPUID's brand string */
     if (!cpu.mhz) cpu.mhz = ios_hw_power_mhz();
     smbios = ios_hw_smbios( &smbios_len );
     hwreg_bios_values( &bios, smbios, smbios_len, PACKAGE_VERSION );
@@ -6646,7 +6653,7 @@ void ios_hw_registry_publish(void)
         InitializeObjectAttributes( &attr, &name, OBJ_CASE_INSENSITIVE, 0, NULL );
         if (!NtOpenKey( &key, KEY_QUERY_VALUE | KEY_SET_VALUE, &attr ))
         {
-            hwreg_environment( env, &cpu, peb->NumberOfProcessors );
+            hwreg_environment( env, &cpu, processors );
             for (i = 0; i < HWREG_ENV_VALUES; i++) rewritten += ios_hw_env_value( key, env[i].name, env[i].value );
             NtClose( key );
             snprintf( extra, sizeof(extra), "; Session Manager\\Environment: %u of %u processor values rewritten",

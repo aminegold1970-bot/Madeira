@@ -178,6 +178,38 @@ static inline uint64_t hwreg_fex_tsc_hz( uint64_t cntfrq )
     return hz;
 }
 
+/* madeira [cpu-identity] (env MADEIRA_CPU_IDENTITY = 0 turns it off; on by default). rev=cpu-identity-1.
+ *
+ * Credit: BOR1NG (Avery Felts, https://github.com/aaf2tbz), MetalSharp-Wine FEX patch 0028 and commit
+ * 198a71f8fa (LGPL-2.1 for Wine parts, MIT for FEX parts): "They named 0, none, 1000MHz and 24MHz before,
+ * which protectors take for a VM." With the switch on, FEX's brand string ends in "@ x.xxGHz", the guest
+ * TSC's frequency (CPUID.cpp, CPUIDEmu::BrandString), and ProcessorNameString here is that same string; with
+ * it off, both are the bare product name, as before. Same rounding as FEX: MHz to the nearest 10MHz. */
+static inline int hwreg_identity_on( const char *env )
+{
+    return !(env && env[0] == '0' && !env[1]);
+}
+
+/* [cpu-identity]: CPUID's brand string, " @ x.xxGHz" appended when the TSC rate is known. */
+static inline void hwreg_brand_ghz( struct hwreg_cpu *cpu, uint64_t cntfrq )
+{
+    uint64_t mhz = hwreg_fex_tsc_hz( cntfrq ) / 1000000, centi;
+    size_t n = strlen( cpu->brand );
+
+    if (!mhz || n >= sizeof(cpu->brand) - 1) return;
+    centi = (mhz + 5) / 10;
+    snprintf( cpu->brand + n, sizeof(cpu->brand) - n, " @ %u.%02uGHz",
+              (unsigned int)(centi / 100), (unsigned int)(centi % 100) );
+}
+
+/* [cpu-identity]: one CentralProcessor key per processor the PEB will report. The keys are written
+ * before init_peb sets peb->NumberOfProcessors (still 0 then: the 0.2.91 log wrote 1 key while
+ * ActiveProcessorCount was 8); `pending` is what it will be set to (madeira_peb_cpu_count or cpu_count). */
+static inline unsigned long hwreg_processors( unsigned long peb_count, unsigned long pending, int identity )
+{
+    return (!peb_count && identity) ? pending : peb_count;
+}
+
 /* `avx`: FEX runs with SupportsAVX (MADEIRA_FEX_AVX=1, read by FetchHostFeatures
  * for the ARM64EC module only), which turns on CPUID's OSXSAVE/AVX (leaf 1) and
  * AVX2 (leaf 7) and with them FEX's XSAVE/AVX/AVX2 feature bits. SSE4.2 follows

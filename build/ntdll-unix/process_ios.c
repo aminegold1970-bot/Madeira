@@ -4128,7 +4128,7 @@ static void ios_guest_branch_history_dump( const void *frame, uint64_t fault_rip
  * reached unix, raw bytes and region info around every recorded branch, the guest
  * stack, the memory at RBP and the stub page. Reads only (Mach reads, no guest
  * calls); nothing is changed, so it cannot alter what the game decides. */
-struct tt_mod { uint64_t base, size; char name[40]; };
+struct tt_mod { uint64_t base, size; char name[40]; WCHAR full[300]; };
 static struct tt_mod tt_mods[160];
 static unsigned tt_nmods;
 
@@ -4183,6 +4183,10 @@ static void tt_load_modules( void *owner )
         for (k = 0; k < chars && k < sizeof(m->name) - 1; k++)
             m->name[k] = wname[k] < 0x80 ? (char)wname[k] : '?';
         m->name[k] = 0;
+        chars = entry.FullDllName.Length / sizeof(WCHAR);
+        if (chars > ARRAY_SIZE(m->full) - 1) chars = ARRAY_SIZE(m->full) - 1;
+        chars = tt_rd( (uint64_t)(uintptr_t)entry.FullDllName.Buffer, m->full, chars * sizeof(WCHAR) ) / sizeof(WCHAR);
+        m->full[chars] = 0;
         link = (uint64_t)(uintptr_t)entry.InLoadOrderLinks.Flink;
     }
 }
@@ -4223,7 +4227,7 @@ static void tt_hex( const char *tag, uint64_t address, size_t length, int ascii 
 {
     unsigned char bytes[64];
     size_t done = 0;
-    if (length > 1024) length = 1024;
+    if (length > 2048) length = 2048;
     while (done < length)
     {
         size_t chunk = length - done < 32 ? length - done : 32, got, k, o = 0;
@@ -4445,6 +4449,325 @@ static void tt_iat( const struct tt_mod *m, const char *dll, const char *name, v
     dprintf( 2, "[term-hooks] iat %s -> %s!%s not found\n", m->name, dll, name );
 }
 
+
+/* madeira [term-diff] (part of [term-hooks]): BO3's quitting thread reads blackops3.exe
+ * from disk (106 MB) and computes for ~10 s before its quit routine runs. Compare, in
+ * the same run: (a) the main image in memory against the file on disk, with every
+ * DIR64 relocation slot accounted for (file value + load delta), so any byte our
+ * loader, hotpatching or emulation left different shows up with its RVA/section;
+ * (b) the program's own file buffer (a large private region holding the same PE
+ * headers) against the disk, which would show a short or wrong read. Read-only: the
+ * file is opened for reading, memory is read with Mach reads. */
+static int tt_u32_cmp( const void *a, const void *b )
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+static int tt_open_file( const WCHAR *dos, int *needs_close, HANDLE *handle )
+{
+    static const WCHAR prefix[] = {'\\','?','?','\\',0};
+    WCHAR path[320];
+    UNICODE_STRING us;
+    OBJECT_ATTRIBUTES attr;
+    IO_STATUS_BLOCK io;
+    size_t k = 0, j;
+    int fd = -1;
+    for (j = 0; prefix[j]; j++) path[k++] = prefix[j];
+    for (j = 0; dos[j] && k < ARRAY_SIZE(path) - 1; j++) path[k++] = dos[j];
+    path[k] = 0;
+    us.Buffer = path;
+    us.Length = (USHORT)(k * sizeof(WCHAR));
+    us.MaximumLength = us.Length + sizeof(WCHAR);
+    InitializeObjectAttributes( &attr, &us, OBJ_CASE_INSENSITIVE, 0, NULL );
+    *handle = 0;
+    if (NtOpenFile( handle, GENERIC_READ | SYNCHRONIZE, &attr, &io,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE )) return -1;
+    if (server_get_unix_fd( *handle, FILE_READ_DATA, &fd, needs_close, NULL, NULL ))
+    {
+        NtClose( *handle );
+        *handle = 0;
+        return -1;
+    }
+    return fd;
+}
+
+static size_t tt_pread( int fd, void *buffer, size_t length, uint64_t offset )
+{
+    size_t done = 0;
+    while (done < length)
+    {
+        ssize_t r = pread( fd, (char *)buffer + done, length - done, (off_t)(offset + done) );
+        if (r <= 0) break;
+        done += (size_t)r;
+    }
+    return done;
+}
+
+struct tt_range { uint32_t rva, len; };
+
+static void tt_report_ranges( const char *tag, const struct tt_range *r, unsigned n, int fd,
+                              uint64_t base, const IMAGE_SECTION_HEADER *sec, unsigned nsec )
+{
+    unsigned i, s;
+    for (i = 0; i < n; i++)
+    {
+        unsigned char f[32] = {0}, m[32] = {0};
+        uint32_t len = r[i].len < 32 ? r[i].len : 32, off = 0;
+        const char *sname = "?";
+        char hf[32 * 3 + 1], hm[32 * 3 + 1];
+        size_t gf, gm, b;
+        for (s = 0; s < nsec; s++)
+            if (r[i].rva >= sec[s].VirtualAddress && r[i].rva - sec[s].VirtualAddress < sec[s].SizeOfRawData)
+            {
+                static char nm[9];
+                memcpy( nm, sec[s].Name, 8 ); nm[8] = 0; sname = nm;
+                off = sec[s].PointerToRawData + (r[i].rva - sec[s].VirtualAddress);
+                break;
+            }
+        gf = s < nsec ? tt_pread( fd, f, len, off ) : 0;
+        gm = tt_rd( base + r[i].rva, m, len );
+        for (b = 0; b < len; b++)
+        {
+            snprintf( hf + 3 * b, 4, b < gf ? "%02x " : "?? ", f[b] );
+            snprintf( hm + 3 * b, 4, b < gm ? "%02x " : "?? ", m[b] );
+        }
+        dprintf( 2, "[term-diff] %s #%u rva=%#x len=%u section=%s\n", tag, i, r[i].rva, r[i].len, sname );
+        dprintf( 2, "[term-diff]   file: %s\n", hf );
+        dprintf( 2, "[term-diff]   mem : %s\n", hm );
+    }
+}
+
+static void tt_image_diff( const struct tt_mod *m )
+{
+    enum { CHUNK = 1u << 20, MAX_RANGES = 96 };
+    unsigned char hdr[4096], *fb = NULL, *mb = NULL;
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)hdr;
+    IMAGE_NT_HEADERS64 *nt;
+    IMAGE_SECTION_HEADER *sec;
+    IMAGE_DATA_DIRECTORY rel, iat;
+    uint32_t *relocs = NULL;
+    size_t nrel = 0, caprel = 0;
+    struct tt_range ranges[MAX_RANGES];
+    unsigned nranges = 0, nsec, s;
+    uint64_t delta, file_size = 0;
+    int fd, needs_close = 0;
+    HANDLE handle = 0;
+    struct stat st;
+
+    {
+        const char *td = getenv( "MADEIRA_TERM_DIFF" );   /* off: env.MADEIRA_TERM_DIFF = 0 */
+        if (td && td[0] == '0') return;
+    }
+    if (!m || !m->full[0]) { dprintf( 2, "[term-diff] no main module path\n" ); return; }
+    fd = tt_open_file( m->full, &needs_close, &handle );
+    if (fd < 0) { dprintf( 2, "[term-diff] %s: cannot open the file on disk\n", m->name ); return; }
+    if (!fstat( fd, &st )) file_size = (uint64_t)st.st_size;
+    if (tt_pread( fd, hdr, sizeof(hdr), 0 ) != sizeof(hdr) || dos->e_magic != IMAGE_DOS_SIGNATURE ||
+        dos->e_lfanew < 0 || (size_t)dos->e_lfanew > sizeof(hdr) - sizeof(IMAGE_NT_HEADERS64) ||
+        (nt = (IMAGE_NT_HEADERS64 *)(hdr + dos->e_lfanew))->Signature != IMAGE_NT_SIGNATURE ||
+        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+    {
+        dprintf( 2, "[term-diff] %s: file headers unreadable\n", m->name );
+        goto done;
+    }
+    if (24 + (size_t)nt->FileHeader.SizeOfOptionalHeader > sizeof(hdr) - (size_t)dos->e_lfanew ||
+        nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_IAT)
+    {
+        dprintf( 2, "[term-diff] %s: optional header out of range\n", m->name );
+        goto done;
+    }
+    sec = (IMAGE_SECTION_HEADER *)((char *)&nt->OptionalHeader + nt->FileHeader.SizeOfOptionalHeader);
+    nsec = nt->FileHeader.NumberOfSections;
+    if ((char *)(sec + nsec) > (char *)hdr + sizeof(hdr)) nsec = (unsigned)(((char *)hdr + sizeof(hdr) - (char *)sec) / sizeof(*sec));
+    delta = m->base - nt->OptionalHeader.ImageBase;
+    rel = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
+    iat = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT];
+    dprintf( 2, "[term-diff] %s file size=%llu image base file=%#llx memory=%#llx delta=%#llx sections=%u "
+             "reloc dir=%#x+%#x iat dir=%#x+%#x checksum=%#x timestamp=%#x\n", m->name,
+             (unsigned long long)file_size, (unsigned long long)nt->OptionalHeader.ImageBase,
+             (unsigned long long)m->base, (unsigned long long)delta, nsec, rel.VirtualAddress, rel.Size,
+             iat.VirtualAddress, iat.Size, (unsigned)nt->OptionalHeader.CheckSum,
+             (unsigned)nt->FileHeader.TimeDateStamp );
+
+    /* relocation slots (DIR64 only), from the file, sorted */
+    for (s = 0; s < nsec && rel.Size; s++)
+    {
+        uint32_t va = sec[s].VirtualAddress, raw = sec[s].SizeOfRawData;
+        unsigned char *rb;
+        uint32_t pos = 0, in_sec;
+        if (rel.VirtualAddress < va || rel.VirtualAddress - va >= raw) continue;
+        in_sec = rel.VirtualAddress - va;
+        if (rel.Size > raw - in_sec || rel.Size > (64u << 20) || !(rb = malloc( rel.Size ))) break;
+        if (tt_pread( fd, rb, rel.Size, (uint64_t)sec[s].PointerToRawData + in_sec ) == rel.Size)
+        {
+            while (pos + 8 <= rel.Size)
+            {
+                uint32_t page, bsize, e;
+                memcpy( &page, rb + pos, 4 ); memcpy( &bsize, rb + pos + 4, 4 );
+                if (bsize < 8 || bsize > rel.Size - pos) break;
+                for (e = 8; e + 2 <= bsize; e += 2)
+                {
+                    uint16_t v;
+                    memcpy( &v, rb + pos + e, 2 );
+                    if ((v >> 12) != IMAGE_REL_BASED_DIR64) continue;
+                    if (nrel == caprel)
+                    {
+                        size_t nc = caprel ? caprel * 2 : 65536;
+                        uint32_t *nr = realloc( relocs, nc * sizeof(*nr) );
+                        if (!nr) break;
+                        relocs = nr; caprel = nc;
+                    }
+                    relocs[nrel++] = page + (v & 0xfff);
+                }
+                pos += bsize;
+            }
+        }
+        free( rb );
+        break;
+    }
+    if (nrel) qsort( relocs, nrel, sizeof(*relocs), tt_u32_cmp );
+    dprintf( 2, "[term-diff] %s: %zu DIR64 relocation slots\n", m->name, nrel );
+
+    fb = malloc( CHUNK );
+    mb = malloc( CHUNK );
+    if (!fb || !mb) goto done;
+    for (s = 0; s < nsec; s++)
+    {
+        uint32_t va = sec[s].VirtualAddress, raw = sec[s].SizeOfRawData, vsize = sec[s].Misc.VirtualSize;
+        uint32_t len = raw < vsize || !vsize ? raw : vsize, done_b = 0;
+        uint64_t same = 0, relocated = 0, other = 0, unreadable = 0, in_iat = 0;
+        unsigned first_range = nranges;
+        char nm[9];
+        memcpy( nm, sec[s].Name, 8 ); nm[8] = 0;
+        while (done_b < len)
+        {
+            uint32_t n = len - done_b < CHUNK ? len - done_b : CHUNK, i;
+            uint64_t other_before = other;
+            size_t gf = tt_pread( fd, fb, n, (uint64_t)sec[s].PointerToRawData + done_b );
+            size_t gm = tt_rd( m->base + va + done_b, mb, n );
+            if (gf < n) n = (uint32_t)gf;
+            for (i = 0; i < n; i++)
+            {
+                uint32_t rva = va + done_b + i;
+                size_t lo, hi;
+                if (i >= gm) { unreadable += n - i; break; }
+                if (fb[i] == mb[i]) { same++; continue; }
+                /* inside a DIR64 slot whose value is file + delta? */
+                lo = 0; hi = nrel;
+                while (lo < hi) { size_t mid = (lo + hi) / 2; if (relocs[mid] <= rva) lo = mid + 1; else hi = mid; }
+                if (lo && rva - relocs[lo - 1] < 8)
+                {
+                    uint32_t slot = relocs[lo - 1], so = slot - (va + done_b);
+                    uint64_t fv = 0, mv = 0;
+                    if (slot >= va + done_b && so + 8 <= n && so + 8 <= gm)
+                    {
+                        memcpy( &fv, fb + so, 8 ); memcpy( &mv, mb + so, 8 );
+                        if (fv + delta == mv) { relocated++; continue; }
+                    }
+                    else
+                    {
+                        /* slot straddles a chunk edge: read both values directly */
+                        unsigned char f8[8];
+                        if (tt_pread( fd, f8, 8, (uint64_t)sec[s].PointerToRawData + (slot - va) ) == 8 &&
+                            tt_rd( m->base + slot, &mv, 8 ) == 8)
+                        {
+                            memcpy( &fv, f8, 8 );
+                            if (fv + delta == mv) { relocated++; continue; }
+                        }
+                    }
+                }
+                if (iat.Size && rva - iat.VirtualAddress < iat.Size) { in_iat++; continue; }
+                other++;
+                /* writable sections change at run time: count them, list only code/read-only ranges */
+                if (sec[s].Characteristics & IMAGE_SCN_MEM_WRITE) continue;
+                if (nranges > first_range && ranges[nranges - 1].rva + ranges[nranges - 1].len + 16 >= rva)
+                    ranges[nranges - 1].len = rva - ranges[nranges - 1].rva + 1;
+                else if (nranges < MAX_RANGES && nranges - first_range < 16)
+                {
+                    ranges[nranges].rva = rva;
+                    ranges[nranges].len = 1;
+                    nranges++;
+                }
+            }
+            if (other != other_before)
+                dprintf( 2, "[term-diff] %s %s 1MB chunk rva %#x: %llu different bytes\n", m->name, nm,
+                         va + done_b, (unsigned long long)(other - other_before) );
+            if (!n) break;   /* a short file read ends the section */
+            done_b += n;
+        }
+        dprintf( 2, "[term-diff] %s section %-8s rva=%#x raw=%#x chars=%#x: same=%llu reloc-explained=%llu "
+                 "iat=%llu DIFFERENT=%llu unreadable=%llu ranges(listed)=%u%s\n", m->name, nm, va, len,
+                 (unsigned)sec[s].Characteristics, (unsigned long long)same, (unsigned long long)relocated,
+                 (unsigned long long)in_iat, (unsigned long long)other, (unsigned long long)unreadable, nranges - first_range,
+                 (sec[s].Characteristics & IMAGE_SCN_MEM_WRITE) ? " (writable: ranges not listed)" : "" );
+    }
+    tt_report_ranges( "image", ranges, nranges, fd, m->base, sec, nsec );
+
+    /* (b) the program's own copy of the file: a large private region starting with these headers */
+    {
+        uint64_t addr = 0x10000;
+        unsigned regions = 0, found = 0;
+        while (addr < UINT64_C(0x800000000000) && regions++ < 200000)
+        {
+            MEMORY_BASIC_INFORMATION mbi;
+            SIZE_T got = 0;
+            static const uint32_t starts[] = { 0, 0x10, 0x20, 0x40 };
+            unsigned k;
+            if (NtQueryVirtualMemory( NtCurrentProcess(), (void *)(uintptr_t)addr, MemoryBasicInformation,
+                                      &mbi, sizeof(mbi), &got ) || !mbi.RegionSize) break;
+            if (mbi.State == MEM_COMMIT && mbi.Type == MEM_PRIVATE && mbi.RegionSize >= (16u << 20) &&
+                mbi.RegionSize >= file_size / 2 && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+            {
+                for (k = 0; k < ARRAY_SIZE(starts); k++)
+                {
+                    uint64_t b = (uint64_t)(uintptr_t)mbi.BaseAddress + starts[k];
+                    unsigned char probe[512];
+                    uint64_t cmp = 0, diff = 0, avail;
+                    unsigned nr = 0;
+                    struct tt_range br[16];
+                    unsigned bi;
+                    if (tt_rd( b, probe, sizeof(probe) ) != sizeof(probe) || memcmp( probe, hdr, sizeof(probe) )) continue;
+                    avail = (uint64_t)(uintptr_t)mbi.BaseAddress + mbi.RegionSize - b;
+                    found++;
+                    while (cmp < file_size && cmp < avail)
+                    {
+                        size_t n = file_size - cmp < CHUNK ? file_size - cmp : CHUNK, gf, gm, i;
+                        if (n > avail - cmp) n = avail - cmp;
+                        gf = tt_pread( fd, fb, n, cmp );
+                        gm = tt_rd( b + cmp, mb, n );
+                        if (gm < n || gf < n) { n = gf < gm ? gf : gm; if (!n) break; }
+                        for (i = 0; i < n; i++)
+                            if (fb[i] != mb[i])
+                            {
+                                diff++;
+                                if (nr && br[nr - 1].rva + br[nr - 1].len + 16 >= cmp + i)
+                                    br[nr - 1].len = (uint32_t)(cmp + i - br[nr - 1].rva + 1);
+                                else if (nr < 16) { br[nr].rva = (uint32_t)(cmp + i); br[nr].len = 1; nr++; }
+                            }
+                        cmp += n;
+                    }
+                    dprintf( 2, "[term-diff] file buffer at %#llx (region %p+%#lx): compared %llu of %llu bytes, "
+                             "DIFFERENT=%llu\n", (unsigned long long)b, mbi.BaseAddress, (unsigned long)mbi.RegionSize,
+                             (unsigned long long)cmp, (unsigned long long)file_size, (unsigned long long)diff );
+                    for (bi = 0; bi < nr; bi++)
+                        dprintf( 2, "[term-diff]   buffer diff #%u file offset %#x len %u\n", bi, br[bi].rva, br[bi].len );
+                    break;
+                }
+            }
+            addr = (uint64_t)(uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+        }
+        if (!found) dprintf( 2, "[term-diff] no live copy of the file found in memory (freed or not a whole-file buffer)\n" );
+    }
+done:
+    free( fb );
+    free( mb );
+    free( relocs );
+    if (needs_close) close( fd );
+    if (handle) NtClose( handle );
+}
+
 static void ios_term_hooks_dump( const void *frame, uint64_t rip, const uint64_t *gregs, void *owner )
 {
     static const char *const ntdll_names[] = {
@@ -4567,7 +4890,16 @@ static void ios_term_hooks_dump( const void *frame, uint64_t rip, const uint64_t
     if (gregs[5] >= 0x10000 && gregs[5] < UINT64_C(0x800000000000))
     {
         tt_where( "rbp", gregs[5] );
-        tt_hex( "rbp-mem", gregs[5] >= 64 ? gregs[5] - 64 : gregs[5], 192, 1 );
+        /* [term-ring]: the whole checker frame, 1 KB below and above RBP */
+        tt_hex( "rbp-mem", gregs[5] >= 0x400 ? gregs[5] - 0x400 : gregs[5], 0x800, 1 );
+    }
+    /* 7. [term-diff]: the main image vs its file, and the program's own copy of the file */
+    {
+        PEB peb;
+        const struct tt_mod *main_mod = NULL;
+        if (owner && tt_rd( (uint64_t)(uintptr_t)owner, &peb, sizeof(peb) ) == sizeof(peb))
+            main_mod = tt_mod_at( (uint64_t)(uintptr_t)peb.ImageBaseAddress );
+        tt_image_diff( main_mod );
     }
     dprintf( 2, "[term-hooks] end rev=term-hooks\n" );
 }
@@ -4700,6 +5032,15 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
                             ios_guest_branch_history_dump( fex_state, rip, cur_teb->Peb );
                             ios_guest_block_dump( fx[0], rip, cur_teb->Peb, 0 );
                             ios_term_hooks_dump( fex_state, rip, gregs, cur_teb->Peb );
+                            /* madeira [term-ring]: the last 4096 guest blocks this thread entered
+                             * (needs env.MADEIRA_BLOCK_RING = 1), so the check that chose the quit
+                             * path is in the log. Read-only; off with env.MADEIRA_TERM_HOOKS = 0. */
+                            {
+                                extern void ios_block_ring_dump( uintptr_t teb, unsigned max_entries, const char *why );
+                                const char *th = getenv( "MADEIRA_TERM_HOOKS" );
+                                if (!(th && th[0] == '0'))
+                                    ios_block_ring_dump( (uintptr_t)cur_teb, 4096, "self-terminate" );
+                            }
                         }
                     }
                     dprintf(2, "[term-stack] g0-7: %llx %llx %llx %llx %llx %llx %llx %llx\n",
