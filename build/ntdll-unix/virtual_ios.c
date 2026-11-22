@@ -34823,6 +34823,7 @@ static void ios_oversize_commit_failed( const void *addr, SIZE_T size, NTSTATUS 
  * (base+given .. base+asked) is logged instead of passing silently. */
 static struct { ULONG_PTR base, given_end, asked_end; } ios_jfit[8];
 static unsigned ios_jfit_n;
+static struct { ULONG_PTR hw; unsigned commits, steps; } ios_jfit_use[8];
 
 static SIZE_T ios_jumbo_fit( SIZE_T *size_ptr, ULONG type, ULONG protect, const void *hint, int constrained )
 {
@@ -34864,27 +34865,147 @@ static void ios_jumbo_fit_note( const void *base, SIZE_T given, SIZE_T asked )
     ios_jfit[i].base = (ULONG_PTR)base;
     ios_jfit[i].given_end = (ULONG_PTR)base + given;
     ios_jfit[i].asked_end = (ULONG_PTR)base + asked;
+    ios_jfit_use[i].hw = 0; ios_jfit_use[i].commits = ios_jfit_use[i].steps = 0;   /* [pool-map] */
     dprintf( 2, "[jumbo-fit] reserved %p +%lu MB (the caller believes +%lu MB)\n",
              base, (unsigned long)(given >> 20), (unsigned long)(asked >> 20) );
 }
 
-/* A commit request: log (first 16) any that starts in a fitted reservation's missing tail. */
+/* [pool-map] (env.MADEIRA_POOL_MAP, default on; 0 = off): a commit request into BO3-sized
+ * reserves, measured in one run (Cameron's full-depth rule).
+ *  - Each fitted pool keeps a high-water mark of the commits inside the part it really has;
+ *    a line every time it crosses another 256 MB, so the log shows how deep the game goes.
+ *  - A commit in a fitted pool's missing tail is classified. If the address is inside
+ *    another allocation (Wine's view of it, so small reserves count too), it is that reserve's own commit
+ *    and only counted ("own-reserve", the 0.2.84 WARNINGs were all of this kind as far as
+ *    the log shows). Otherwise it is an ORPHAN: the game is using pool space it does not
+ *    have, logged with the guest rip/rsp and the 8 stack qwords above rsp.
+ *  - ios_pool_map_report() prints the totals: on a failed big reserve, and when the commit
+ *    count reaches 64, 128, 256 ... and every 4096 after that. */
+static unsigned ios_jfit_own, ios_jfit_orphan;
+
+static int ios_pool_map_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv( "MADEIRA_POOL_MAP" ); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+/* What owns `a`? Any allocation other than the pool itself (Wine's view, so small and
+ * untracked reserves count too). Returns 1 with its base/size, 0 when the address is free. */
+static int ios_pool_map_owner( ULONG_PTR a, ULONG_PTR pool, ULONG_PTR *base, SIZE_T *size )
+{
+    MEMORY_BASIC_INFORMATION mbi;
+    if (NtQueryVirtualMemory( NtCurrentProcess(), (void *)a, MemoryBasicInformation, &mbi, sizeof(mbi), NULL ))
+        return 0;
+    if (mbi.State == MEM_FREE || (ULONG_PTR)mbi.AllocationBase == pool) return 0;
+    *base = (ULONG_PTR)mbi.AllocationBase;
+    *size = (ULONG_PTR)mbi.BaseAddress + mbi.RegionSize - (ULONG_PTR)mbi.AllocationBase;
+    return 1;
+}
+
+static void ios_pool_map_guest( const char *tag )
+{
+    TEB *t = NtCurrentTeb();
+    void *ca = t ? *(void **)((char *)t + 0x1788) : NULL;
+    uint64_t grsp, grip;
+
+    if ((uintptr_t)ca < 0x10000) { dprintf( 2, "[pool-map] %s guest context unknown\n", tag ); return; }
+    grsp = *(uint64_t *)((char *)ca + 0x50 + 0x98);
+    grip = *(uint64_t *)((char *)ca + 0x50 + 0xF8);
+    dprintf( 2, "[pool-map] %s guest rip=0x%llx rsp=0x%llx\n", tag,
+             (unsigned long long)grip, (unsigned long long)grsp );
+    {
+        /* the stack only if Wine has it committed (no raw read of unknown memory here) */
+        MEMORY_BASIC_INFORMATION mbi;
+        SIZE_T got = 0;
+        if (grsp && !NtQueryVirtualMemory( NtCurrentProcess(), (void *)(ULONG_PTR)grsp, MemoryBasicInformation,
+                                           &mbi, sizeof(mbi), &got ) &&
+            mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) &&
+            (ULONG_PTR)mbi.BaseAddress + mbi.RegionSize >= grsp + 64)
+        {
+            const uint64_t *q = (const uint64_t *)(ULONG_PTR)grsp;
+            dprintf( 2, "[pool-map] %s stack %llx %llx %llx %llx %llx %llx %llx %llx\n", tag,
+                     (unsigned long long)q[0], (unsigned long long)q[1], (unsigned long long)q[2],
+                     (unsigned long long)q[3], (unsigned long long)q[4], (unsigned long long)q[5],
+                     (unsigned long long)q[6], (unsigned long long)q[7] );
+        }
+    }
+}
+
+static void ios_pool_map_report( const char *why )
+{
+    unsigned i;
+    if (!ios_jfit_n || !ios_pool_map_on()) return;
+    dprintf( 2, "[pool-map] ==== %s: %u fitted pool(s), %u own-reserve commits in tails, %u ORPHAN ====\n",
+             why, ios_jfit_n, ios_jfit_own, ios_jfit_orphan );
+    for (i = 0; i < ios_jfit_n; i++)
+        dprintf( 2, "[pool-map] pool %p has %lu MB of %lu MB: %u commits, deepest at +%lu MB\n",
+                 (void *)ios_jfit[i].base,
+                 (unsigned long)((ios_jfit[i].given_end - ios_jfit[i].base) >> 20),
+                 (unsigned long)((ios_jfit[i].asked_end - ios_jfit[i].base) >> 20),
+                 ios_jfit_use[i].commits,
+                 (unsigned long)(ios_jfit_use[i].hw ? (ios_jfit_use[i].hw - ios_jfit[i].base) >> 20 : 0) );
+}
+
+/* A commit request: measure it against the fitted pools (see [pool-map] above). */
 static void ios_jumbo_fit_check_commit( const void *addr, SIZE_T size )
 {
-    static unsigned logs;
-    ULONG_PTR a = (ULONG_PTR)addr;
+    static unsigned logs, orphan_logs;
+    ULONG_PTR a = (ULONG_PTR)addr, e = a + size;
+    int map = ios_pool_map_on();
     unsigned i;
 
-    for (i = 0; i < ios_jfit_n; i++)
-        if (a >= ios_jfit[i].given_end && a < ios_jfit[i].asked_end)
+    /* pass 1: a pool's real part (a pool may sit inside another pool's missing tail) */
+    for (i = 0; map && i < ios_jfit_n; i++)
+    {
+        if (a < ios_jfit[i].base || a >= ios_jfit[i].given_end) continue;
         {
-            if (logs++ < 16)
-                dprintf( 2, "[jumbo-fit] WARNING commit %p +0x%lx is past the fitted %p +%lu MB: "
-                            "raise MADEIRA_JUMBO_FIT_GB\n", addr, (unsigned long)size,
-                         (void *)ios_jfit[i].base,
-                         (unsigned long)((ios_jfit[i].given_end - ios_jfit[i].base) >> 20) );
+            static unsigned total;
+            ios_jfit_use[i].commits++;
+            total++;
+            if (total >= 64 && (!(total & (total - 1)) || !(total % 4096))) ios_pool_map_report( "running totals" );
+        }
+        if (e > ios_jfit_use[i].hw)
+        {
+            unsigned step = (unsigned)((e - ios_jfit[i].base) >> 28);   /* 256 MB steps */
+            ios_jfit_use[i].hw = e;
+            if (step > ios_jfit_use[i].steps || ios_jfit_use[i].commits == 1)
+            {
+                ios_jfit_use[i].steps = step;
+                dprintf( 2, "[pool-map] pool %p deepest commit now +%lu MB (%u commits)\n",
+                         (void *)ios_jfit[i].base, (unsigned long)((e - ios_jfit[i].base) >> 20),
+                         ios_jfit_use[i].commits );
+            }
+        }
+        return;
+    }
+    /* pass 2: a missing tail */
+    for (i = 0; i < ios_jfit_n; i++)
+    {
+        ULONG_PTR ob = 0;
+        SIZE_T os = 0;
+
+        if (a < ios_jfit[i].given_end || a >= ios_jfit[i].asked_end) continue;
+        if (map && ios_pool_map_owner( a, ios_jfit[i].base, &ob, &os ))
+        {
+            if (ios_jfit_own++ < 4)
+                dprintf( 2, "[pool-map] commit %p +0x%lx is in the fitted %p's missing tail but inside the "
+                            "allocation %p +%lu MB: that allocation's own commit (own-reserve)\n",
+                         addr, (unsigned long)size, (void *)ios_jfit[i].base, (void *)ob,
+                         (unsigned long)(os >> 20) );
             return;
         }
+        if (map) ios_jfit_orphan++;
+        if (logs++ < 16)
+            dprintf( 2, "[jumbo-fit] WARNING commit %p +0x%lx is past the fitted %p +%lu MB (+%lu MB in)%s: "
+                        "raise MADEIRA_JUMBO_FIT_GB\n", addr, (unsigned long)size,
+                     (void *)ios_jfit[i].base,
+                     (unsigned long)((ios_jfit[i].given_end - ios_jfit[i].base) >> 20),
+                     (unsigned long)((a - ios_jfit[i].base) >> 20),
+                     map ? " and in no other allocation (ORPHAN)" : "" );
+        if (map && orphan_logs++ < 4) ios_pool_map_guest( "ORPHAN" );
+        return;
+    }
 }
 #endif
 
@@ -35046,7 +35167,7 @@ NTSTATUS WINAPI NtAllocateVirtualMemory( HANDLE process, PVOID *ret, ULONG_PTR z
          * would have been wasted work. */
         if ((type & MEM_COMMIT) && ios_bigres_cnt && *ret)
             ios_bigres_commit( *ret, *size_ptr );
-        if ((type & MEM_COMMIT) && ios_jfit_n && *ret) ios_jumbo_fit_check_commit( *ret, *size_ptr );   /* [jumbo-fit] */
+        if ((type & MEM_COMMIT) && !(type & MEM_RESERVE) && ios_jfit_n && *ret) ios_jumbo_fit_check_commit( *ret, *size_ptr );   /* [jumbo-fit] */
         /* madeira-bcd: Social Club layout 2's PartitionAlloc blocks are 4 GB real */
         if ((type & MEM_COMMIT) && *ret && ios_sc_layout_mode == 2)
             ios_sc2_note_commit( *ret, *size_ptr );
@@ -35860,6 +35981,7 @@ NTSTATUS WINAPI NtAllocateVirtualMemory( HANDLE process, PVOID *ret, ULONG_PTR z
         }
         if (jfit_asked && !st && *ret) ios_jumbo_fit_note( *ret, jumbo_size, jfit_asked );   /* [jumbo-fit] */
         if (is_jumbo) ios_jumbo_census( jumbo_hint, jumbo_size, st ? NULL : *ret, (unsigned)st );
+        if (is_jumbo && st) ios_pool_map_report( "big reserve failed" );   /* [pool-map] */
         /* madeira-bcd: remember a helper's large reservation for ios_sc_reap_dead */
         if (is_jumbo && !st && ios_sc_cef_enabled() && ios_sc_current_is_cef_host()) ios_sc_grant_note( *ret, *size_ptr );
         if (!st && *size_ptr >= 0x10000000 && *size_ptr < 0x40000000 && (type & MEM_RESERVE))
@@ -37259,7 +37381,7 @@ retry_code_carve_reuse:
          * would have been wasted work. */
         if ((type & MEM_COMMIT) && ios_bigres_cnt && *ret)
             ios_bigres_commit( *ret, *size_ptr );
-        if ((type & MEM_COMMIT) && ios_jfit_n && *ret) ios_jumbo_fit_check_commit( *ret, *size_ptr );   /* [jumbo-fit] */
+        if ((type & MEM_COMMIT) && !(type & MEM_RESERVE) && ios_jfit_n && *ret) ios_jumbo_fit_check_commit( *ret, *size_ptr );   /* [jumbo-fit] */
         if (jumbo_size >= 0x10000000 && jumbo_size < 0x40000000 && (type & MEM_RESERVE))
         {
             static unsigned bigres_n;
@@ -37453,6 +37575,7 @@ retry_code_carve_reuse:
         }
         if (jfit_asked && !st && *ret) ios_jumbo_fit_note( *ret, jumbo_size, jfit_asked );   /* [jumbo-fit] */
         if (is_jumbo) ios_jumbo_census( jumbo_hint, jumbo_size, st ? NULL : *ret, (unsigned)st );
+        if (is_jumbo && st) ios_pool_map_report( "big reserve failed" );   /* [pool-map] */
         if (!st && *size_ptr >= 0x10000000 && *size_ptr < 0x40000000 && (type & MEM_RESERVE))
             ios_bigres_note( *ret, *size_ptr );
         if (!st) ios_span_census( *ret, *size_ptr, 0 );   /* ml435 (#73) */
