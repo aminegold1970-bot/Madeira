@@ -2525,6 +2525,44 @@ static int ios_mach_swp_lse2( uintptr_t rw_addr, int size_lg2, uint64_t in, uint
     return 0;
 }
 
+/* [swp-noop] A misaligned SWP that crosses a 16-byte granule, whose memory already holds the
+ * value it would store.
+ *
+ * The Escapists 2 (32-bit Unity, its own mono.dll) runs millions of 4-byte XCHGs from Mono's code
+ * patching; every one crosses a 16-byte boundary (offsets 13, 14, 15), so the ml2190 LSE2 SWPAL
+ * cannot take it and the fault went on to FEX's slow unaligned-atomic emulation. Mono writes the
+ * value that is already there, so the swap changes nothing: it only has to return that value.
+ * Such a swap is complete as a read: old == new, nothing is written, so nothing needs flushing
+ * in FEX either. The bytes are read twice with a full barrier around each read, and both reads
+ * must equal the new value: a read that tore across the boundary while another thread wrote
+ * cannot match twice, so a swap that really has to change something is refused here (returns 0)
+ * and goes on to the old path unchanged. A concurrent write of the same value is harmless.
+ * env.MADEIRA_SWP_NOOP = 0 turns it off. Read once; no Wine logging here. */
+static int ios_swp_noop_on = -1;
+static int ios_mach_swp_noop( uintptr_t rw_addr, int size_lg2, uint64_t in, uint64_t *old )
+{
+    const unsigned n = 1u << size_lg2;
+    uint64_t want, a = 0, b = 0;
+    unsigned i;
+
+    if (ios_swp_noop_on < 0)
+    {
+        const char *e = getenv( "MADEIRA_SWP_NOOP" );
+        ios_swp_noop_on = !(e && e[0] == '0');
+    }
+    if (!ios_swp_noop_on || !rw_addr || n < 2 || n > 8) return 0;
+    want = n == 8 ? in : in & ((1ULL << (n * 8)) - 1);
+    __atomic_thread_fence( __ATOMIC_SEQ_CST );
+    for (i = 0; i < n; i++) a |= (uint64_t)((volatile uint8_t *)rw_addr)[i] << (8 * i);
+    if (a != want) return 0;
+    __atomic_thread_fence( __ATOMIC_SEQ_CST );
+    for (i = 0; i < n; i++) b |= (uint64_t)((volatile uint8_t *)rw_addr)[i] << (8 * i);
+    __atomic_thread_fence( __ATOMIC_SEQ_CST );
+    if (b != want) return 0;
+    *old = a;
+    return 1;
+}
+
 /* ml938/ml939: defined far below, next to the store emulator they reuse.
  * Declared here because the Mach exception thread is the primary caller and
  * sits earlier in the file. */
@@ -6063,14 +6101,27 @@ static void *ios_mach_exception_thread( void *arg )
                             uint64_t in = (rs == 31 || !regs_ok) ? 0 : state.__x[rs];
                             uint64_t old = 0;
                             const int lse2 = regs_ok && ios_mach_swp_lse2( rw_addr, size_lg2, in, &old );
+                            const int noop = regs_ok && !lse2 && ios_mach_swp_noop( rw_addr, size_lg2, in, &old );
                             static int swp_unalign_n;
+                            static unsigned swp_noop_n;
 
-                            if (lse2)
+                            if (lse2 || noop)
                             {
                                 if (rt != 31) state.__x[rt] = old;
                                 emulated = 1;
                             }
-                            if (swp_unalign_n < 4)
+                            if (noop)
+                            {
+                                /* [swp-noop]: millions of these: the first 4, then each power of two from 1024 */
+                                swp_noop_n++;
+                                if (swp_noop_n <= 4 || (swp_noop_n >= 1024 && !(swp_noop_n & (swp_noop_n - 1))))
+                                    dprintf(STDERR_FILENO,
+                                        "[swp-noop] #%u insn=0x%08x size=%d addr=0x%llx: crosses 16 bytes and already holds "
+                                        "the new value 0x%llx; completed as a read (MADEIRA_SWP_NOOP=0 turns it off)\n",
+                                        swp_noop_n, insn, 1 << size_lg2, (unsigned long long)fault_addr,
+                                        (unsigned long long)old);
+                            }
+                            else if (swp_unalign_n < 4)
                                 dprintf(STDERR_FILENO,
                                     "[swp-emul] ml626 #%d %s unaligned atomic: insn=0x%08x size=%d "
                                     "addr=0x%llx rw=0x%llx%s\n",
