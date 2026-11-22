@@ -205,7 +205,7 @@ check('.modifier(NewLookSettingsChrome(embedded: embedded))' in pages_src and 'F
       'a Settings page: B goes back')
 check('NewLookLinkRow(id: "set-" + page.key, title: L(page.title), action: { open(page) }) {\n'
       '                                NewLookBadge(symbol: page.symbol, color: page.color)' in look
-      and '.padItem(id, cornerRadius: 12, inset: -6, press: action)' in look,
+      and '.padItem(id, cornerRadius: 12, inset: -6, opens: true, press: action)' in look,   # pad-pages: D-pad right opens the page
       "Settings rows: the page's coloured icon, a chevron, and the highlight")
 check("let banner = picked.isEmpty ? all.first.flatMap { $0.played != nil ? $0 : nil } : nil" in look
       and "grid(banner.map { top in games.filter { $0.id != top.id } } ?? games)" in look,
