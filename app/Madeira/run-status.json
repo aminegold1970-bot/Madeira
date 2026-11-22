@@ -1,7 +1,7 @@
 {
  "version": 1,
- "generated": "2026-11-21",
- "newestBuild": "0.2.82",
+ "generated": "2026-11-22",
+ "newestBuild": "0.2.84",
  "games": [
   {
    "keys": [
@@ -19,7 +19,7 @@
    ],
    "lastGood": "Test 15",
    "retest": true,
-   "retestReason": "Tested on Test 15. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 15"
   },
   {
    "keys": [
@@ -36,7 +36,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Test 18. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 18"
   },
   {
    "keys": [
@@ -54,7 +54,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Wave 13. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 13"
   },
   {
    "keys": [
@@ -73,7 +73,7 @@
    ],
    "lastGood": "build 67",
    "retest": true,
-   "retestReason": "Tested on build 67. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "build 67"
   },
   {
    "keys": [
@@ -91,7 +91,7 @@
    ],
    "lastGood": "Test 12",
    "retest": true,
-   "retestReason": "Tested on Test 12. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 12"
   },
   {
    "keys": [
@@ -108,7 +108,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Test 18. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 18"
   },
   {
    "keys": [
@@ -134,7 +134,7 @@
    ],
    "lastGood": "Test 16",
    "retest": true,
-   "retestReason": "Tested on Test 16. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 16"
   },
   {
    "keys": [
@@ -151,7 +151,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Wave 13. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 13"
   },
   {
    "keys": [
@@ -169,7 +169,7 @@
    ],
    "lastGood": "0.2.23",
    "retest": true,
-   "retestReason": "Tested on 0.2.23. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.23"
   },
   {
    "keys": [
@@ -187,7 +187,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on 0.2.29. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.29"
   },
   {
    "keys": [
@@ -207,7 +207,7 @@
    ],
    "lastGood": "build 32",
    "retest": true,
-   "retestReason": "Tested on build 32. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "build 32"
   },
   {
    "keys": [
@@ -224,7 +224,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on 0.2.70. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.70"
   },
   {
    "keys": [
@@ -243,7 +243,7 @@
    ],
    "lastGood": "build 48",
    "retest": true,
-   "retestReason": "Tested on build 48. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "build 48"
   },
   {
    "keys": [
@@ -261,7 +261,7 @@
    ],
    "lastGood": "0.2.25",
    "retest": true,
-   "retestReason": "Tested on 0.2.25. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.25"
   },
   {
    "keys": [
@@ -279,7 +279,7 @@
    ],
    "lastGood": "0.2.45",
    "retest": true,
-   "retestReason": "Tested on 0.2.45. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.45"
   },
   {
    "keys": [
@@ -304,7 +304,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Wave 13. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 13"
   },
   {
    "keys": [
@@ -321,7 +321,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Test 18. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 18"
   },
   {
    "keys": [
@@ -339,7 +339,7 @@
    ],
    "lastGood": "0.2.25",
    "retest": true,
-   "retestReason": "Tested on 0.2.25. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.25"
   },
   {
    "keys": [
@@ -356,7 +356,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on 0.2.32. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.32"
   },
   {
    "keys": [
@@ -373,7 +373,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Wave 13. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 13"
   },
   {
    "keys": [
@@ -399,7 +399,7 @@
    ],
    "lastGood": "0.2.77",
    "retest": true,
-   "retestReason": "Tested on 0.2.77. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.77"
   },
   {
    "keys": [
@@ -416,7 +416,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on 0.2.29. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.29"
   },
   {
    "keys": [
@@ -434,7 +434,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on public v0.1.3. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "public v0.1.3"
   },
   {
    "keys": [
@@ -452,7 +452,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on build 60. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "build 60"
   },
   {
    "keys": [
@@ -469,7 +469,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Test 8. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 8"
   },
   {
    "keys": [
@@ -487,7 +487,7 @@
    ],
    "lastGood": "Test 16",
    "retest": true,
-   "retestReason": "Tested on Test 16. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 16"
   },
   {
    "keys": [
@@ -512,8 +512,11 @@
     }
    ],
    "lastGood": "Nov 7 tester build",
+   "handLines": [
+    "env.MADEIRA_NO_GL = 1"
+   ],
    "retest": true,
-   "retestReason": "Tested on Wave 13. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 13"
   },
   {
    "keys": [
@@ -531,7 +534,7 @@
    ],
    "lastGood": "0.2.23",
    "retest": true,
-   "retestReason": "Tested on 0.2.23. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.23"
   },
   {
    "keys": [
@@ -549,7 +552,7 @@
    ],
    "lastGood": "0.2.0",
    "retest": true,
-   "retestReason": "Tested on 0.2.0. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.0"
   },
   {
    "keys": [
@@ -568,7 +571,7 @@
    ],
    "lastGood": "0.2.55",
    "retest": true,
-   "retestReason": "Tested on 0.2.55. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.55"
   },
   {
    "keys": [
@@ -585,7 +588,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Test 11. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 11"
   },
   {
    "keys": [
@@ -603,7 +606,7 @@
    ],
    "lastGood": "Test 8",
    "retest": true,
-   "retestReason": "Tested on Test 8. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 8"
   },
   {
    "keys": [
@@ -621,7 +624,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on 0.2.70. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.70"
   },
   {
    "keys": [
@@ -639,7 +642,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on old build. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "old build"
   },
   {
    "keys": [
@@ -656,7 +659,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Test 12. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 12"
   },
   {
    "keys": [
@@ -682,7 +685,7 @@
    ],
    "lastGood": "build 60",
    "retest": true,
-   "retestReason": "Tested on 0.2.70. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.70"
   },
   {
    "keys": [
@@ -699,8 +702,11 @@
     }
    ],
    "lastGood": "0.2.68",
+   "handLines": [
+    "env.MADEIRA_WG_64BIT = 1"
+   ],
    "retest": true,
-   "retestReason": "Tested on 0.2.68. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.68"
   },
   {
    "keys": [
@@ -718,7 +724,7 @@
    ],
    "lastGood": "0.2.23",
    "retest": true,
-   "retestReason": "Tested on 0.2.23. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.23"
   },
   {
    "keys": [
@@ -735,7 +741,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Wave 18. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 18"
   },
   {
    "keys": [
@@ -752,8 +758,15 @@
     }
    ],
    "lastGood": "Wave 5",
+   "handLines": [
+    "pool-split = 1",
+    "env.MADEIRA_X64_IMAGE_NOCOPY = 1",
+    "env.MADEIRA_EC_HOOK_TRACE = 0",
+    "rp-carry = 1",
+    "rp-discard = 1"
+   ],
    "retest": true,
-   "retestReason": "Tested on Wave 5. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 5"
   },
   {
    "keys": [
@@ -770,7 +783,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Test 18. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 18"
   },
   {
    "keys": [
@@ -789,7 +802,7 @@
    ],
    "lastGood": "0.2.70",
    "retest": true,
-   "retestReason": "Tested on 0.2.70. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "0.2.70"
   },
   {
    "keys": [
@@ -815,12 +828,11 @@
    ],
    "lastGood": "Wave 19",
    "retest": true,
-   "retestReason": "Tested on Wave 19. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 19"
   },
   {
    "keys": [
-    "steam:1962700",
-    "title:subnautica 2"
+    "steam:1962700"
    ],
    "title": "Subnautica 2",
    "results": [
@@ -834,7 +846,7 @@
    ],
    "lastGood": "Test 12",
    "retest": true,
-   "retestReason": "Tested on Test 12. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 12"
   },
   {
    "keys": [
@@ -852,7 +864,7 @@
    ],
    "lastGood": "Test 16",
    "retest": true,
-   "retestReason": "Tested on Test 16. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 16"
   },
   {
    "keys": [
@@ -870,7 +882,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Test 8. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Test 8"
   },
   {
    "keys": [
@@ -889,7 +901,7 @@
    ],
    "lastGood": "build 34",
    "retest": true,
-   "retestReason": "Tested on build 34. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "build 34"
   },
   {
    "keys": [
@@ -908,7 +920,7 @@
    ],
    "lastGood": "Wave 17",
    "retest": true,
-   "retestReason": "Tested on Wave 17. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 17"
   },
   {
    "keys": [
@@ -925,7 +937,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on build 67. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "build 67"
   },
   {
    "keys": [
@@ -943,7 +955,7 @@
    ],
    "lastGood": "Wave 13",
    "retest": true,
-   "retestReason": "Tested on Wave 13. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 13"
   },
   {
    "keys": [
@@ -961,7 +973,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on public 0.2.0. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "public 0.2.0"
   },
   {
    "keys": [
@@ -978,7 +990,7 @@
     }
    ],
    "retest": true,
-   "retestReason": "Tested on Wave 13. Newer builds changed Wine or FEX, which every game uses (latest: 0.2.82). Retest suggested."
+   "retestBuild": "Wave 13"
   }
  ]
 }

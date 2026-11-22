@@ -4782,7 +4782,8 @@ struct LibraryPillGlass: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
         if reduceTransparency { content.background(Color(uiColor: .secondarySystemBackground), in: Capsule()) }
-        else if #available(iOS 26, *) { content.glassEffect(.regular.interactive(), in: Capsule()) }
+        // (stock-apple) No interactive press glow: it is the suspected source of the smeared blobs (StockApple).
+        else if #available(iOS 26, *) { content.glassEffect(StockApple.on ? .regular : .regular.interactive(), in: Capsule()) }
         else { content.background(.regularMaterial, in: Capsule()) }
     }
 }
@@ -6969,7 +6970,8 @@ struct NewLookPadHints: View {
                 ? (PressToPlay.enabled
                    // (run-badge-grid) the grid: A plays, Y edits, X changes the store filter.
                    // (B does nothing on the Library's first page, so the mockup's "B Back" is LB RB here.)
-                   ? [("A", L("Play")), ("Y", L("Edit")), ("X", L("Filter")), ("LB RB", L("Tabs"))]
+                   // (stock-apple) Y opens the game's page: say so (Cameron, Nov 22: "no option to get to game page").
+                   ? [("A", L("Play")), ("Y", StockApple.on ? L("Game Page") : L("Edit")), ("X", L("Filter")), ("LB RB", L("Tabs"))]
                    : [("A", L("Play")), ("Menu", L("Game Page")), ("Y", L("Search")), ("LB RB", L("Tabs"))])
                 : [("A", L("Select")), ("X", L("Play")), ("Y", L("Search")), ("LB RB", L("Tabs"))]
             NewLookHints(items: pad.layerName == PadLayer.root
@@ -7009,7 +7011,8 @@ extension LibraryDetail {
     var newLookPage: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 600
-            let flux = FluxLook.allowed && consoleLook
+            // (stock-apple) The game page is Apple's plain grouped list: no art behind it, no split.
+            let flux = FluxLook.allowed && consoleLook && !StockApple.on
             if flux, geo.size.width >= FluxLook.splitWidth, !typeSize.isAccessibilitySize {
                 // The console look on a wide page: the name and Play stay put on the leading side
                 // (the art behind the page stands in for the cover), the settings scroll beside them.
@@ -7159,21 +7162,26 @@ extension LibraryDetail {
                 NewLookBadge(symbol: "speedometer", color: .indigo)
                 FPSChoice(mode: $entry.fpsMode)
             }
-            .padItem("gp-fps", cornerRadius: 12, inset: -6) { entry.fpsMode = FPSChoice.next(after: entry.fpsMode) }
+            // (stock-apple) D-pad left / right step the FPS choice, as on Settings' pickers (Cameron, Nov 22:
+            // "sliding toggles on dpad"); 0.2.84 left these three rows out of PadDpadRows.
+            .padItem("gp-fps", cornerRadius: 12, inset: -6,
+                     adjust: StockApple.on ? { by in entry.fpsMode = padStep(FPSChoice.order(current: entry.fpsMode), from: entry.fpsMode, by: by) } : nil) {
+                entry.fpsMode = FPSChoice.next(after: entry.fpsMode)
+            }
             Toggle(isOn: $entry.performance) {
                 HStack(spacing: 12) {
                     NewLookBadge(symbol: "chart.bar.xaxis", color: .teal)
                     lookLabel(L("Performance overlay"), L("Frame rate and memory over the game."))
                 }
             }
-            .padItem("gp-overlay", cornerRadius: 12, inset: -6) { entry.performance.toggle() }
+            .padItem("gp-overlay", cornerRadius: 12, inset: -6, adjust: StockApple.on ? { by in if entry.performance != (by > 0) { entry.performance = by > 0 } } : nil) { entry.performance.toggle() }
             Toggle(isOn: $entry.touchControls) {
                 HStack(spacing: 12) {
                     NewLookBadge(symbol: "hand.tap", color: .purple)
                     lookLabel(L("Touch controls"), L("Buttons on the screen while you play."))
                 }
             }
-            .padItem("gp-touch", cornerRadius: 12, inset: -6) { entry.touchControls.toggle() }
+            .padItem("gp-touch", cornerRadius: 12, inset: -6, adjust: StockApple.on ? { by in if entry.touchControls != (by > 0) { entry.touchControls = by > 0 } } : nil) { entry.touchControls.toggle() }
         } header: { Text(L("While playing")) }
         ForEach(Array(pageGroups.enumerated()), id: \.offset) { _, group in
             Section {

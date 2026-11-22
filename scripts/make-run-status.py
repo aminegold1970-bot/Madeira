@@ -29,12 +29,18 @@ def build_number(build):
 
 
 def parse(path):
-    games, problems = {}, []
+    games, problems, hand = {}, [], []
     for n, raw in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         f = [x.strip() for x in line.split(" | ")]
+        if f[0] == "hand":
+            # hand | <first key> | <config line> | <source>: a line the player adds by hand.
+            if len(f) != 4 or not f[2] or not f[3] or f[3] == "-":
+                problems.append(f"line {n}: hand lines are: hand | <first key> | <config line> | <source>"); continue
+            hand.append((n, f[1].lower(), f[2]))
+            continue
         if len(f) != 9:
             problems.append(f"line {n}: {len(f)} fields, want 9"); continue
         keys, title, device, tier, build, summary, source, last, first = f
@@ -57,6 +63,14 @@ def parse(path):
             if k in seen and seen[k] != first_key:
                 problems.append(f"key {k} names two games ({seen[k]}, {first_key})")
             seen[k] = first_key
+    for n, key, text in hand:
+        game = games.get(seen.get(key, ""))
+        if game is None:
+            problems.append(f"line {n}: hand line for {key}, which has no result"); continue
+        lines = game.setdefault("handLines", [])
+        if text in lines:
+            problems.append(f"line {n}: hand line {text!r} is already there for {key}"); continue
+        lines.append(text)
     return games, problems
 
 
@@ -83,8 +97,8 @@ def main():
         tested = build_number(newest["build"])
         game["retest"] = tested < core
         if game["retest"]:
-            game["retestReason"] = (f"Tested on {newest['build']}. Newer builds changed Wine or FEX, "
-                                    f"which every game uses (latest: {a.core_changed}). Retest suggested.")
+            # The app says the words, with its own build as "latest" (RunStatusStore.runningBuild).
+            game["retestBuild"] = newest["build"]
         for field in ("sentry", "reports"):
             if extra.get(first_key, {}).get(field):
                 game[field] = extra[first_key][field]

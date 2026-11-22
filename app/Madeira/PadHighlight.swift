@@ -172,7 +172,13 @@ import GameController
         guard wasTop else {
             // The page under it came back on top first (a game's own page closed inside a tab: the
             // game's page appeared again before this one went): the highlight goes back to its row.
-            if let back, items[back]?.layer == top.name { move(to: back, scroll: true) }
+            // (stock-apple, pad-pop-keep) Not when the highlight is already on that page: the sub-page's
+            // layer closes about half a second after the page under it came back, and a press in that time
+            // (an up after a left out of Cloud saves) was undone, the ring snapping back to the row it left
+            // (Cameron, 0.2.84 log 00:47:52.631 up to Steam, 00:47:52.842 "layer game-cloud closed", the next
+            // up again from Cloud). env.MADEIRA_PAD_POP_KEEP = 0: as before.
+            let already = PadPopKeep.on && focus.flatMap { items[$0]?.layer } == top.name
+            if let back, items[back]?.layer == top.name, !already { move(to: back, scroll: true) }
             return
         }
         // A tab was picked while this page was open on the old tab: the highlight goes to the
@@ -544,21 +550,33 @@ struct PadItem: ViewModifier {
     @State private var on = false
     func body(content: Content) -> some View {
         content
+            // (stock-apple) Apple's focus look, one style per kind (Apple rulebook 13.22, 13.25): a list
+            // row lights up as a whole row; a cover (a picture that fills its cell) lifts with its ring (below).
+            .background {
+                if StockApple.on, on, StockApple.isRow(capsule: capsule, grid: grid, inset: inset) {
+                    RoundedRectangle(cornerRadius: max(0, cornerRadius - inset), style: .continuous)
+                        .fill(StockApple.ring.opacity(0.18))
+                        .padding(inset)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay {
                 // Every outline is concentric with its item (Apple's rule; Cameron, Nov 9: "make sure things
                 // line up"): the same shape, moved out or in by `inset`, corners changed by the same amount.
                 Group {
                     if capsule {
-                        Capsule().strokeBorder(Color.accentColor, lineWidth: 3)
+                        Capsule().strokeBorder(StockApple.ring, lineWidth: 3)
                     } else {
                         RoundedRectangle(cornerRadius: max(0, cornerRadius - inset), style: .continuous)
-                            .strokeBorder(Color.accentColor, lineWidth: 3)
+                            .strokeBorder(StockApple.ring, lineWidth: 3)
                     }
                 }
                 .padding(inset)
-                .opacity(on ? 1 : 0)
+                // (stock-apple) A row shows the whole-row light only, no ring as well.
+                .opacity(on && !(StockApple.on && StockApple.isRow(capsule: capsule, grid: grid, inset: inset)) ? 1 : 0)
                 .allowsHitTesting(false)
             }
+            .modifier(StockAppleLift(on: on, cover: grid != nil))
             .zIndex(on ? 1 : 0)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 last.frame = frame
@@ -791,6 +809,48 @@ extension View {
 }
 
 // MARK: - Settings rows (settings-pad-rows)
+
+/// (stock-apple, Nov 22 2026, Cameron: "I wanted the whole app basically just to look like Apple.")
+/// Stage 1: the Library grid and the game page use Apple's stock parts (a large title, a segmented
+/// control, grouped lists, plain prominent buttons), and the controller's highlight copies Apple's
+/// focus look: covers lift with a ring, list rows light up as a whole row, buttons get a ring, all in
+/// one color. Glass buttons drop their "interactive" press glow (suspected, unproven, source of the
+/// yellow and green blobs in 0.2.84: Apple forums 816909, 826485).
+/// env.MADEIRA_STOCK_APPLE = 0: everything as in 0.2.84. Read once.
+/// (stock-apple) A highlighted cover lifts a little, with a shadow, as Apple's focused pictures do.
+/// Nothing at all is added with the switch off or on a non-cover item (no shadow pass per row).
+struct StockAppleLift: ViewModifier {
+    let on: Bool
+    let cover: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if StockApple.on, cover {
+            content
+                .scaleEffect(on ? 1.05 : 1)
+                .shadow(color: .black.opacity(on ? 0.5 : 0), radius: 14, y: 8)
+                .animation(PadHighlight.animation, value: on)
+        } else {
+            content
+        }
+    }
+}
+
+/// (pad-pop-keep) A sub-page closing late never moves a highlight that is already on the page under it
+/// (PadHighlight.pop). env.MADEIRA_PAD_POP_KEEP = 0: as in 0.2.84. Read once.
+enum PadPopKeep {
+    static let on = MadeiraConfig.flag("MADEIRA_PAD_POP_KEEP")
+}
+
+enum StockApple {
+    static let on = MadeiraConfig.flag("MADEIRA_STOCK_APPLE")
+    /// The ring's color: the label color (white in dark mode), the same on every screen; 0.2.84 used
+    /// the accent color, which a tint above the item could change.
+    static var ring: Color { on ? Color.primary : Color.accentColor }
+    /// A list row: every row in Madeira's lists (padRow, NewLookLinkRow, the game page's rows) is
+    /// tagged with inset -6; covers, cards and buttons use the usual -4, a tab in the tab bar 0.
+    static func isRow(capsule: Bool, grid: String?, inset: CGFloat) -> Bool {
+        !capsule && grid == nil && inset == -6
+    }
+}
 
 /// Settings' pages (SettingsPageView) had a layer of their own but almost no items on it, so
 /// past the Settings tab's list the highlight had nowhere to go and only B worked (Cameron, Nov

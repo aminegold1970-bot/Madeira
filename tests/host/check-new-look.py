@@ -77,7 +77,9 @@ check('window.addGestureRecognizer(PadTouchWatch { PadHighlight.shared.hide() })
 check('GamepadEventClaim.install(on: window)' in pad, "iOS's own focus never gets the pad")
 pop = pad[pad.index('    func pop(_ name: String'):pad.index('    /// A tab became the root page')]
 check('layers.remove(at: i)' in pop and 'guard wasTop else {' in pop and 'returnTo' in pop
-      and "if let back, items[back]?.layer == top.name { move(to: back, scroll: true) }" in pop,
+      # (stock-apple, pad-pop-keep) the move back is skipped when the highlight is already on the new top layer.
+      and "let already = PadPopKeep.on && focus.flatMap { items[$0]?.layer } == top.name" in pop
+      and "if let back, items[back]?.layer == top.name, !already { move(to: back, scroll: true) }" in pop,
       'Back restores the highlight; closing a layer under another leaves the top one alone (unless its row is on top again)')
 
 # 4. Sheets trap focus and start on the safe choice.
@@ -319,7 +321,10 @@ check('NewLook.coverWidth(coverWidth * Double(pinch ?? 1), wide: wide)' in look 
 check('if pinch == nil, Date().timeIntervalSince(pinchEnded) > 0.4 { open(game.entry) }' in look, 'a pinch never opens the cover under it')
 check('func detail(_ row: Row) -> String?' in look and 'L("about %@ left")' in look and 'downloads.detail(row)' in look,
       'Downloads: "1.2 GB of 13 GB · about 5 min left"')
-check('Capsule().strokeBorder(Color.accentColor, lineWidth: 3)' in pad and 'NewLookColor' not in pad + look + library,
+# (stock-apple) The ring's color is StockApple.ring: the label color with the switch on, the accent color with it off.
+check('Capsule().strokeBorder(StockApple.ring, lineWidth: 3)' in pad
+      and 'static var ring: Color { on ? Color.primary : Color.accentColor }' in pad
+      and 'NewLookColor' not in pad + look + library,
       'a capsule item\'s highlight is a capsule, in the app\'s accent color (no colors of our own)')
 check('if let back, items[back] == nil { move(to: back, scroll: false); pending = back; return }' in pad
       and 'if id == pending { pending = nil;' in pad and 'register(id, .init(frame: last.frame,' in pad,

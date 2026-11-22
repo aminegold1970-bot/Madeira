@@ -1635,7 +1635,8 @@ struct LookPlayStyle: ViewModifier {
     var overArt = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), overArt, !reduceTransparency {
+        // (stock-apple) Apple's plain prominent button, no glass press glow (StockApple).
+        if #available(iOS 26.0, *), overArt, !reduceTransparency, !StockApple.on {
             content.buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large)
         } else {
             content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
@@ -1648,7 +1649,7 @@ struct LookPlayStyle: ViewModifier {
 struct LookArtButtonStyle: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !reduceTransparency {
+        if #available(iOS 26.0, *), !reduceTransparency, !StockApple.on {
             content.buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
         } else {
             content.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(.white)

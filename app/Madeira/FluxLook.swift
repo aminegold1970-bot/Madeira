@@ -288,7 +288,8 @@ struct FluxRailCover: View {
 struct FluxSecondButtonStyle: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !reduceTransparency {
+        // (stock-apple) Apple's plain bordered button, no glass press glow (StockApple).
+        if #available(iOS 26.0, *), !reduceTransparency, !StockApple.on {
             content.buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
         } else {
             content.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
