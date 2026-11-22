@@ -4178,7 +4178,11 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
          * captured — the first-3 slots are consumed by early exit-0 procs
          * (cmd/start.exe) before steam.exe ever runs. The dump below (guest RIP +
          * emulator-stack code-address scan) names which steam.exe code path bails. */
-        if (term_log_count < 3 || (exit_code != 0 && term_log_count < 24)) {
+        /* madeira [term-trace]: env.MADEIRA_TERM_TRACE = 1 lifts the exit-0 cap to 24, so
+         * early helper exits cannot use up the slots before the game's own exit. */
+        const char *tt_cap = getenv( "MADEIRA_TERM_TRACE" );
+        const int tt_on = tt_cap && tt_cap[0] == '1';
+        if (term_log_count < 3 || ((exit_code != 0 || tt_on) && term_log_count < 24)) {
             term_log_count++;
             extern volatile uint64_t g_wine_dispatcher_count;
             extern volatile uint64_t g_wine_unix_call_count;
@@ -4225,6 +4229,22 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
                             ios_guest_code_pair( "before-rip", rip - 32, cur_teb->Peb );
                         ios_guest_block_dump( fx[0], rip, cur_teb->Peb, 0 );
                         ios_guest_branch_history_dump( fex_state, rip, cur_teb->Peb );
+                    }
+                    else if (handle == NtCurrentProcess() || !handle)
+                    {
+                        /* madeira [term-trace] (env.MADEIRA_TERM_TRACE = 1, per game; off by default):
+                         * a program that ends ITSELF with no exception (BO3 0.2.88: a thread calls
+                         * NtTerminateProcess(self, 0) from a stub on a stack it built, after ~70k log
+                         * lines of syscall-free guest code). Show the last 8 executed branches (FEX
+                         * exits) and the block that ran, so the deciding code is named. Diagnostic
+                         * only: nothing is changed. */
+                        if (tt_on)
+                        {
+                            dprintf( 2, "[term-trace] self-terminate exit_code=0x%x rip=%#llx: last branches follow\n",
+                                     (unsigned int)exit_code, (unsigned long long)rip );
+                            ios_guest_branch_history_dump( fex_state, rip, cur_teb->Peb );
+                            ios_guest_block_dump( fx[0], rip, cur_teb->Peb, 0 );
+                        }
                     }
                     dprintf(2, "[term-stack] g0-7: %llx %llx %llx %llx %llx %llx %llx %llx\n",
                             gregs[0], gregs[1], gregs[2], gregs[3],
