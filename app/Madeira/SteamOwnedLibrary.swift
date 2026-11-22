@@ -372,6 +372,8 @@ final class SteamOwnedLibrary: ObservableObject {
     }
     /// The library a download of `appID` goes to.
     func library(for appID: Int) -> String { targets[appID] ?? Self.installLibrary }
+    /// The library picked for this game's download, nil when it follows Settings › External drives.
+    func chosenLibrary(for appID: Int) -> String? { targets[appID] }
     func installMoved(_ appID: Int, to library: String) { setTarget(appID, library) }
     func steamApps(for appID: Int) -> URL { Self.drive.appendingPathComponent(library(for: appID), isDirectory: true) }
     private static var supportFolder: URL {
@@ -1475,7 +1477,7 @@ final class SteamOwnedLibrary: ObservableObject {
     /// (or the default from Settings › External drives).
     func install(_ appID: Int, library: String? = nil) {
         guard Self.enabled else { return }
-        guard !deleting.contains(appID), GameMover.shared.moving == nil else { error = "Wait for the file operation to finish."; return }
+        guard !deleting.contains(appID), !retargeting.contains(appID), GameMover.shared.moving == nil else { error = "Wait for the file operation to finish."; return }
         guard signedIn else { error = "Sign in to Steam to download games."; return }
         if active?.id == appID || queue.contains(appID) { return }
         let installed = SteamGamesModel.shared.games.first(where: { $0.id == appID })?.library
@@ -1502,6 +1504,82 @@ final class SteamOwnedLibrary: ObservableObject {
     }
     private static var restartHintShown = false
 
+    /// (install-on-retarget, Nov 22 2026) A download that has not finished moves to another library
+    /// (the install sheet's Install on). Cameron's Fallout 4 was aimed at a drive that was unplugged:
+    /// every Try Again failed with "<drive> is not connected", and install(library:) keeps the earlier
+    /// target first (ExternalInstallTarget.select), so the sheet could not change it.
+    /// - The old place is reachable: the game's folder (steamapps/common/<folder>) moves first, and its
+    ///   journal (steamapps/downloading/<id>) only after the folder moved in full (or there was none):
+    ///   the journal marks chunks as done without checking them, so a journal without its files would
+    ///   finish with empty files. Without the journal, files already there are checked by SHA-1.
+    ///   If either already exists at the new place, nothing is moved and the download starts over there.
+    /// - The old place is an unplugged drive: nothing can be moved; the download starts over on the
+    ///   new place, and the parts stay on that drive.
+    /// Then the download starts again. env.MADEIRA_INSTALL_ON_RETARGET = 0: no retarget (as in 0.2.84).
+    static var retargetEnabled: Bool { enabled && SteamSignIn.flag("MADEIRA_INSTALL_ON_RETARGET", default: true) }
+    /// Games whose parts are being moved by retarget: Install, Cancel and Uninstall wait for it.
+    @Published private(set) var retargeting: Set<Int> = []
+    /// `connected`: whether the old place's drive is mounted, from ExternalDrives' list of this launch
+    /// (no drive read on the main thread: the Nov 17 watchdog kill).
+    func retarget(_ appID: Int, to library: String, oldConnected connected: Bool) {
+        guard Self.retargetEnabled else { return }
+        let old = self.library(for: appID)
+        guard library != old || targets[appID] == nil, SteamInstallPaths.isManaged(library: library) else { return }
+        if inSession { error = "Close the game first."; return }
+        guard active?.id != appID, !queue.contains(appID), !deleting.contains(appID), !retargeting.contains(appID),
+              GameMover.shared.moving == nil else { error = "Pause the download and wait for the file operation to finish."; return }
+        guard !SteamGamesModel.shared.games.contains(where: { $0.id == appID }) else { return }   // installed: Move, not this
+        let folder = game(appID)?.folderName
+        resumeAfterSession.remove(appID)
+        setTarget(appID, library)
+        guard connected, library != old else {
+            SteamLog.event("[install-on] app=\(appID) retarget old=\(connected ? "same" : "unreachable") parts-moved=0")
+            install(appID)
+            return
+        }
+        retargeting.insert(appID)
+        Task { @MainActor in
+            let moved = await Task.detached(priority: .utility) { () -> String in
+                let fm = FileManager.default
+                // Each path through nativeURL (its per-part checks), as GameMover does.
+                func url(_ base: String, _ part: String) -> URL? { try? ExternalDrives.nativeURL(base + "/" + part, write: true) }
+                let journal = "downloading/\(appID)"
+                let common = folder.map { "common/" + $0 }
+                guard let jFrom = url(old, journal), let jTo = url(library, journal) else { return "unreadable" }
+                let cFrom = common.flatMap { url(old, $0) }, cTo = common.flatMap { url(library, $0) }
+                if fm.fileExists(atPath: jTo.path) || (cTo.map { fm.fileExists(atPath: $0.path) } ?? false) { return "target-exists" }
+                var folderMoved = false
+                if let cFrom, let cTo, fm.fileExists(atPath: cFrom.path) {
+                    do {
+                        try fm.createDirectory(at: cTo.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try fm.moveItem(at: cFrom, to: cTo)
+                        folderMoved = true
+                    } catch {
+                        // Files already copied are kept as a head start (no journal: checked by SHA-1).
+                        return "files-failed"
+                    }
+                }
+                // The journal only goes with its files: no folder moved (none found under this name, or
+                // unreadable) leaves it behind, and the download starts over at the new place.
+                guard folderMoved else { return "none" }
+                guard fm.fileExists(atPath: jFrom.path) else { return "files" }
+                do {
+                    try fm.createDirectory(at: jTo.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try fm.moveItem(at: jFrom, to: jTo)
+                    return "files+journal"
+                } catch {
+                    try? fm.removeItem(at: jTo)   // never a part-copied journal
+                    return "files"
+                }
+            }.value
+            retargeting.remove(appID)
+            SteamLog.event("[install-on] app=\(appID) retarget old=reachable moved=\(moved)")
+            // Cancelled meanwhile (its target was cleared): stay cancelled.
+            guard targets[appID] == library else { return }
+            install(appID)
+        }
+    }
+
     func pause(_ appID: Int) {
         if let current = active, current.id == appID {
             current.task.cancel()
@@ -1515,7 +1593,7 @@ final class SteamOwnedLibrary: ObservableObject {
     /// Stops a download. A first-time install also loses its partial files;
     /// an update of an installed game is only paused, never deleted.
     func cancelInstall(_ appID: Int, installed: Bool) {
-        guard !deleting.contains(appID), !cloudBusy.contains(appID), cloud[appID]?.phase != .checking,
+        guard !deleting.contains(appID), !retargeting.contains(appID), !cloudBusy.contains(appID), cloud[appID]?.phase != .checking,
               GameMover.shared.moving == nil else { error = "Wait for the file operation to finish."; return }
         let running = active?.id == appID ? active?.task : nil
         pause(appID)

@@ -249,6 +249,9 @@ struct RunStatusPill: View {
     let entry: LibraryEntry
     /// Its id for the controller's highlight (the Library's header and the game page each have one).
     var padID = "gp-run-status"
+    /// False: no controller item (the Steam store sheet, whose layer takes A as Install while it
+    /// has no items; Y opens "Why this rating" there instead).
+    var pad = true
     let why: () -> Void
     var body: some View {
         let status = RunStatusStore.status(entry)
@@ -277,7 +280,7 @@ struct RunStatusPill: View {
         .accessibilityLabel(status.tier.word + ". " + L("Why this rating"))
         .accessibilityValue(status.retest ? L("Retest suggested") : "")
         .accessibilityHint(L("Shows why this game has this rating"))
-        .padItem(padID, capsule: true, press: why)
+        .padItem(padID, when: pad, capsule: true, press: why)
     }
 }
 

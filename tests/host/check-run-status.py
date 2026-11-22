@@ -133,7 +133,7 @@ pill = re.search(r"struct RunStatusPill: View \{(.*?)\n\}", rs, re.S).group(1)
 ok("Button(action: why)" in pill and ".frame(minWidth: 44, minHeight: 44)\n            .contentShape(Rectangle())" in pill,
    "the pill is a Button with a 44 pt area")
 ok('.accessibilityLabel(status.tier.word + ". " + L("Why this rating"))' in pill, 'VoiceOver label is "<tier>. Why this rating"')
-ok(".padItem(padID, capsule: true, press: why)" in pill, "A on the highlighted pill opens the sheet")
+ok(".padItem(padID, when: pad, capsule: true, press: why)" in pill, "A on the highlighted pill opens the sheet")
 lib = read("app/Madeira/Library.swift")
 ok(".padLayerAlt(RunBadge.enabled && entry.desktop != true ? { runWhy = true } : nil)" in lib, "Y on the game page opens the sheet")
 ok(".sheet(isPresented: $runWhy) { RunStatusWhySheet(entry: entry) }" in lib, "the sheet is built from the page's own entry")
