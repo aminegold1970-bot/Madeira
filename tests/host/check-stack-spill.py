@@ -156,7 +156,7 @@ assert fail in mv, 'the band\'s refusal is the only place the late spill acts'
 for scan in ('if ((ptr = map_reserved_area( start, end, host_size, top_down, unix_prot, align_mask )))',
              'ptr = map_free_area( start, end, host_size, top_down, unix_prot, align_mask );'):
     assert mv.index(scan) < mv.index(fail), scan
-assert mv.index(fail) < mv.index('if ((ptr = anon_mmap_alloc( view_size, unix_prot )) == MAP_FAILED)')
+assert mv.index(fail) < mv.index('if ((ptr = anon_mmap_alloc( view_size, unix_prot )) == MAP_FAILED')   # exact-fit adds `&&` after it
 assert tail.index('if (stack_spill_late == 2)') < tail.index('done:') and '[stack-spill-auto] #%lu' in tail
 assert 'if (!ceiling_relaxable && limit_low <= limit_4g && ios_stack_spill_enabled())' in mv   # the switch still wins
 print('PASS: map_view gives a refused 4 GB-floor request the kernel\'s pick only after every scan of the band failed, and logs it')
