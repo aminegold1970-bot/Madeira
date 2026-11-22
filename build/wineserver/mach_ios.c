@@ -1178,6 +1178,25 @@ int ios_fill_thread_context( struct thread *thread,
 }
 #endif  /* WINE_IOS */
 
+/* madeira [partial-copy] (env MADEIRA_SRV_PARTIAL_COPY = 0 turns it off). rev=partial-copy-1.
+ * Credit: BOR1NG (Avery Felts, https://github.com/aaf2tbz), MetalSharp-Wine 9df1933a57 (0147) "server: Report
+ * unreadable memory as a partial copy on macOS" (LGPL-2.1, https://github.com/metalsharp/MetalSharp-Wine).
+ * NtReadVirtualMemory through a real process handle (anything but GetCurrentProcess(), which ntdll
+ * reads itself) of an address that is not mapped returned STATUS_ACCESS_VIOLATION, where Windows returns
+ * STATUS_PARTIAL_COPY. Here that path is live for pseudo-processes of this task (ml1003 local reads).
+ * Read on every use, as MADEIRA_REAL_SUSPEND is (this server runs again for the app's next session);
+ * logged when it changes. Only reached on a failed read, so the getenv costs nothing in the common case. */
+static int ios_partial_copy_enabled(void)
+{
+    static int logged = -1;
+    const char *e = getenv( "MADEIRA_SRV_PARTIAL_COPY" );
+    int on = !(e && e[0] == '0');
+
+    if (on != __atomic_exchange_n( &logged, on, __ATOMIC_RELAXED ))
+        fprintf( stderr, "[partial-copy] rev=partial-copy-1 %s\n", on ? "on" : "off (MADEIRA_SRV_PARTIAL_COPY=0)" );
+    return on;
+}
+
 /* read data from a process memory space */
 int read_process_memory( struct process *process, client_ptr_t ptr, data_size_t size, char *dest )
 {
@@ -1224,7 +1243,12 @@ int read_process_memory( struct process *process, client_ptr_t ptr, data_size_t 
     }
 
     ret = mach_vm_read_overwrite( process_port, (mach_vm_address_t)ptr, (mach_vm_size_t)size, (mach_vm_address_t)dest, &bytes_read );
-    mach_set_error( ret );
+    /* madeira [partial-copy] Credit: BOR1NG (Avery Felts, https://github.com/aaf2tbz), MetalSharp-Wine 9df1933a57
+     * (0147, LGPL-2.1): memory that is not mapped or not readable is what ReadProcessMemory reports as a
+     * partial copy, as Windows and the ptrace implementation do */
+    if ((ret == KERN_INVALID_ADDRESS || ret == KERN_PROTECTION_FAILURE) && ios_partial_copy_enabled())
+        set_error( STATUS_PARTIAL_COPY );
+    else mach_set_error( ret );
     return (ret == KERN_SUCCESS);
 }
 

@@ -22584,6 +22584,55 @@ static long ios_first_nonzero( const void *p, size_t n )
 }
 
 
+/* madeira [ro-view-cow] (opt-in: env MADEIRA_EC_RO_VIEW_COW = 1 turns it on). rev=ro-view-cow-1.
+ *
+ * Credit: BOR1NG (Avery Felts, https://github.com/aaf2tbz), MetalSharp-Wine 21a532c49b (0153) "ntdll: Allow
+ * copy-on-write protection of a read-only file view outside Linux" (LGPL-2.1,
+ * https://github.com/metalsharp/MetalSharp-Wine). map_file_into_view_ex() maps a read-only view of a
+ * file that is not an image (for_image FALSE) MAP_SHARED without PROT_WRITE, and the host refuses
+ * write access to a shared mapping of a file opened read-only, so VirtualProtect(PAGE_WRITECOPY) on such
+ * a view failed with ERROR_ACCESS_DENIED ("[vmem-denied] set_vprot failed") where Windows allows it.
+ * The pages concerned are now replaced by private copies of their contents first.
+ * Ours: not for EXEC requests or views (those go through the JIT alias rules), and the switch is read
+ * again on every use (this unix image outlives a game session; see [x64-rwx-reread]). */
+static int ios_ro_view_cow_enabled(void)
+{
+    static int logged = -1;
+    const char *e = getenv( "MADEIRA_EC_RO_VIEW_COW" );
+    int on = e && e[0] == '1';   /* opt-in: risky page swap (see REVIEW.md) */
+
+    if (on != __atomic_exchange_n( &logged, on, __ATOMIC_RELAXED ))
+        dprintf( 2, "[ro-view-cow] rev=ro-view-cow-1 %s\n", on ? "on (MADEIRA_EC_RO_VIEW_COW=1)" : "off (default)" );
+    return on;
+}
+
+/* [ro-view-cow]: replace the host pages of a range of a shared, read-only file view with
+ * private copies of their contents, so that they can be made writable without writing to
+ * the file. The range is rounded out to 16K host pages; a view whose start is not host-page
+ * aligned is refused, where that rounding could reach the view before it (views start on
+ * the 64K allocation granularity, so this does not refuse one in practice). */
+static BOOL ios_ro_view_make_private( struct file_view *view, void *base, size_t size )
+{
+    char *addr = ROUND_ADDR( base, host_page_mask );
+    void *copy;
+
+    if ((UINT_PTR)view->base & host_page_mask) return FALSE;
+    size = ROUND_SIZE( base, size, host_page_mask );
+    if ((copy = mmap( NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0 )) == MAP_FAILED)
+        return FALSE;
+    if (mprotect( addr, size, PROT_READ ) ||
+        (memcpy( copy, addr, size ),
+         anon_mmap_fixed( addr, size, PROT_READ | PROT_WRITE, 0 ) != addr))
+    {
+        munmap( copy, size );
+        return FALSE;
+    }
+    memcpy( addr, copy, size );
+    munmap( copy, size );
+    return TRUE;
+}
+
+
 /***********************************************************************
  *           set_protection
  *
@@ -22618,6 +22667,19 @@ static NTSTATUS set_protection( struct file_view *view, void *base, SIZE_T size,
         ios_swap_release_range( base, size, 1 );
     if (!set_vprot( view, base, size, vprot | VPROT_COMMITTED ))
     {
+        /* madeira [ro-view-cow] Credit: BOR1NG (Avery Felts, https://github.com/aaf2tbz), MetalSharp-Wine
+         * 21a532c49b (0153, LGPL-2.1): copy-on-write asked of a read-only view, which is a shared mapping here */
+        if ((vprot & VPROT_WRITECOPY) && !(vprot & VPROT_EXEC) && !is_view_valloc( view ) &&
+            !(view->protect & (SEC_IMAGE | VPROT_WRITE | VPROT_WRITECOPY | VPROT_EXEC)) &&
+            ios_ro_view_cow_enabled() && ios_ro_view_make_private( view, base, size ) &&
+            set_vprot( view, base, size, vprot | VPROT_COMMITTED ))
+        {
+            static int cow_n;
+            if (cow_n < 16)
+                dprintf( 2, "[ro-view-cow] #%d %p+0x%lx PAGE_WRITECOPY on a read-only file view: pages made private\n",
+                         ++cow_n, base, (unsigned long)size );
+            return STATUS_SUCCESS;
+        }
         dprintf(2, "[vmem-denied] set_vprot failed: base=%p size=%p protect=0x%x\n",
                 base, (void *)size, (unsigned)protect);
         return STATUS_ACCESS_DENIED;
@@ -32541,28 +32603,40 @@ static ssize_t ios_kw_recvmsg( int fd, struct msghdr *hdr, int flags )
  * straight to the locked path, which is where it would have ended up anyway.
  * A buffer with no write watch (the common case) takes the old path unchanged.
  * pread() keeps the retry: reading again at an offset loses nothing.
- * Off by default; MADEIRA_WW_PRE_OPEN=1 turns this on. Logs [ww-pre-open] (first 8 uses). */
+ * Logs [ww-pre-open] (first 8 uses).
+ *
+ * madeira [bsd-sockets]: this is MetalSharp-Wine patch 0155, which is part of the bsd-sockets set,
+ * so it is now on by default and follows env MADEIRA_BSD_SOCKETS (madeira_bsd_sockets(), socket.c).
+ * MADEIRA_WW_PRE_OPEN still decides when it is set: =1 on, =0 off, whatever MADEIRA_BSD_SOCKETS says.
+ * With MADEIRA_BSD_SOCKETS=0 and MADEIRA_WW_PRE_OPEN unset it is off, as before. Both are read again
+ * on every use (the [x64-rwx-reread] rule: this image outlives a game session), but only once a
+ * write-watched page is found, so a plain buffer costs no getenv. Upstream 0155 also tests
+ * is_host_page_write_mixed() from MetalSharp patch 0013, which Madeira does not have;
+ * get_host_page_vprot() already ORs the flags of every guest page in the host page.
+ * madeira [bsd-sockets] Credit: BOR1NG (Avery Felts, https://github.com/aaf2tbz), MetalSharp-Wine patch 0155 (LGPL-2.1) */
 static BOOL ios_buffer_write_watched( const void *base, size_t size )
 {
-    static int enabled = -1;
     static int said;
     char *addr = ROUND_ADDR( base, host_page_mask );
+    const char *e;
     size_t i;
+    int enabled;
 
-    if (enabled < 0)
-    {
-        const char *e = getenv( "MADEIRA_WW_PRE_OPEN" );
-        enabled = (e && e[0] == '1' && !e[1]);
-    }
-    if (!enabled || use_kernel_writewatch || !size) return FALSE;
+    if (use_kernel_writewatch || !size) return FALSE;
     size = ROUND_SIZE( base, size, host_page_mask );
     for (i = 0; i < size; i += host_page_size)
     {
         if (get_host_page_vprot( addr + i ) & VPROT_WRITEWATCH)
         {
+            e = getenv( "MADEIRA_WW_PRE_OPEN" );
+            if (e && e[0] == '1' && !e[1]) enabled = 1;
+            else if (e && e[0] == '0' && !e[1]) enabled = 0;
+            else enabled = madeira_bsd_sockets();
+            if (!enabled) return FALSE;
             if (__atomic_fetch_add( &said, 1, __ATOMIC_RELAXED ) < 8)
                 dprintf( 2, "[ww-pre-open] read into a write-watched buffer %p+0x%lx: pages opened before the read "
-                            "(MADEIRA_WW_PRE_OPEN=1 is set)\n", base, (unsigned long)size );
+                            "(%s)\n", base, (unsigned long)size,
+                         e && e[0] == '1' && !e[1] ? "MADEIRA_WW_PRE_OPEN=1 is set" : "bsd-sockets 0155, MADEIRA_BSD_SOCKETS=0 turns it off" );
             return TRUE;
         }
     }

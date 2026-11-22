@@ -106,3 +106,7 @@ BOR1NG (Avery Felts, https://github.com/aaf2tbz).
 
 Mullion (LGPL-2.1-or-later): six Direct3D 11 fixes in DXMT are ported from Mullion (https://github.com/dttdrv/mullion) by
 dttdrv and contributors. Thank you.
+
+Nine Overwatch 2 fixes (sockets, section-table bound, read-only view copy, selector answer, partial copy, POP fault, x87 flags,
+x87 and direction-flag context fields) are ported from MetalSharp-Wine (LGPL-2.1) and MetalSharp's FEX patches (MIT) by
+BOR1NG (Avery Felts, https://github.com/aaf2tbz). Thank you, BOR1NG.

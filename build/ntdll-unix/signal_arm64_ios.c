@@ -17047,7 +17047,23 @@ static void usr2_handler( int signal, siginfo_t *siginfo, void *sigcontext )
  */
 NTSTATUS get_thread_ldt_entry( HANDLE handle, THREAD_DESCRIPTOR_INFORMATION *info, ULONG len )
 {
-    return STATUS_NOT_IMPLEMENTED;
+    /* madeira [selector-answer] (env MADEIRA_EC_SELECTOR_ANSWER = 0 turns it off). rev=selector-answer-1.
+     * Credit: BOR1NG (Avery Felts, https://github.com/aaf2tbz), MetalSharp-Wine 707e95be3e (0154) "ntdll: Answer
+     * selector queries on ARM64 as Windows does" (LGPL-2.1, https://github.com/metalsharp/MetalSharp-Wine).
+     * ARM64 has no descriptor tables. Windows answers as x86 does for a selector it has no entry for:
+     * STATUS_UNSUCCESSFUL, or STATUS_NO_LDT for an LDT selector; this returned STATUS_NOT_IMPLEMENTED.
+     * RtlWow64GetThreadSelectorEntry() answers for the WoW64 GDT selectors itself.
+     * The switch is read again on every call (this unix image outlives a game session; see
+     * [x64-rwx-reread] in virtual_ios.c) and logged when it changes. */
+    static int logged = -1;
+    const char *e = getenv( "MADEIRA_EC_SELECTOR_ANSWER" );
+    int on = !(e && e[0] == '0');
+
+    if (on != __atomic_exchange_n( &logged, on, __ATOMIC_RELAXED ))
+        ERR( "[selector-answer] rev=selector-answer-1 %s\n", on ? "on" : "off (MADEIRA_EC_SELECTOR_ANSWER=0)" );
+    if (!on) return STATUS_NOT_IMPLEMENTED;
+    if (len != sizeof(*info)) return STATUS_INFO_LENGTH_MISMATCH;
+    return (info->Selector & 4) ? STATUS_NO_LDT : STATUS_UNSUCCESSFUL;
 }
 
 
