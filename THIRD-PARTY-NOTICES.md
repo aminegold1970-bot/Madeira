@@ -121,6 +121,23 @@ files that do not carry another license notice are licensed under
 GPL-3.0-or-later.** Files carrying their own copyright or license header are
 governed by that header.
 
+## Code from MetalSharp (AGPL-3.0)
+
+Nightly 0.2.83 and later contain code ported from **MetalSharp** (patches `fex/0025` and `fex/0026`, and
+MetalSharp-Wine; author Avery Felts), which is licensed **AGPL-3.0**. It is used in the Overwatch 2 "section
+views" fix: several views of one file mapping are tracked so a write through one view invalidates translated
+code in the others, and the changed-code block is placed right after the current block.
+
+| Where | What |
+|---|---|
+| `build/fex-patches/0005-windows-ios-section-views.patch` (FEX: `Core.cpp`, `Module.cpp`, `InvalidationTracker.cpp/.h`) | Section views and the code-changed block placement. Marked "MetalSharp" in the comments. |
+| `wine/dlls/ntdll/signal_arm64ec.c` (section-views functions, and the debug-register hand-over that cites MetalSharp-Wine `4614051`) | ntdll side. Marked "MetalSharp" in the comments. |
+
+Off switch: `env.MADEIRA_EC_SECTION_VIEWS = 0`. As that code is AGPL-3.0, the complete corresponding source of
+every build that contains it is published with that build's release at <https://github.com/camhoc/Madeira>
+(AGPL-3.0 section 13). Madeira's own code remains GPL-3.0-or-later (GPL-3.0 section 13 and AGPL-3.0 section 13
+let the two be combined).
+
 ## Code from BCD (thebcd69/bcd-games)
 
 [BCD](https://github.com/thebcd69/bcd-games) is a GPL-3.0-or-later fork of Madeira by
