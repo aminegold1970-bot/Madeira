@@ -123,20 +123,20 @@ governed by that header.
 
 ## Code from MetalSharp (AGPL-3.0)
 
-Nightly 0.2.83 and later contain code ported from **MetalSharp** (patches `fex/0025` and `fex/0026`, and
-MetalSharp-Wine; author Avery Felts), which is licensed **AGPL-3.0**. It is used in the Overwatch 2 "section
-views" fix: several views of one file mapping are tracked so a write through one view invalidates translated
-code in the others, and the changed-code block is placed right after the current block.
+Nightly 0.2.83 and later contain code ported from **MetalSharp** (patches `fex/0025`, `fex/0026` and `fex/0031`,
+and MetalSharp-Wine), written by **BOR1NG (Avery Felts, <https://github.com/aaf2tbz>)** and licensed **AGPL-3.0**.
+Madeira thanks BOR1NG for this work. It is used in these fixes:
 
-| Where | What |
-|---|---|
-| `build/fex-patches/0005-windows-ios-section-views.patch` (FEX: `Core.cpp`, `Module.cpp`, `InvalidationTracker.cpp/.h`) | Section views and the code-changed block placement. Marked "MetalSharp" in the comments. |
-| `wine/dlls/ntdll/signal_arm64ec.c` (section-views functions, and the debug-register hand-over that cites MetalSharp-Wine `4614051`) | ntdll side. Marked "MetalSharp" in the comments. |
+| Fix | Where | What |
+|---|---|---|
+| Overwatch 2 "section views" (`env.MADEIRA_EC_SECTION_VIEWS = 0` off) | `build/fex-patches/0005-windows-ios-section-views.patch` (FEX `Core.cpp`, `Module.cpp`, `InvalidationTracker.cpp/.h`) and `wine/dlls/ntdll/signal_arm64ec.c` | Several views of one file mapping are tracked so a write through one view invalidates translated code in the others; the changed-code block is placed right after the current block (MetalSharp `fex/0025`, `fex/0026`). |
+| Overwatch 2 debug registers (`env.MADEIRA_EC_DEBUG_REGS = 0` off) | `wine/dlls/ntdll/signal_arm64ec.c`, FEX `Module.cpp` | The x86 debug registers pass through a thread's context (the idea is cited from MetalSharp-Wine `4614051`). |
+| Overwatch 2 XSAVE state revert (`env.MADEIRA_EC_XSTATE_REVERT = 0` off) | `wine/dlls/ntdll/signal_arm64ec.c`, `wine/dlls/ntdll/unix/system.c` | Credit in the source comments: BOR1NG, MetalSharp-Wine. |
+| Intel flag behaviour (`env.MADEIRA_FEX_INTEL_FLAGS = 1` on, off by default) | `build/fex-patches/0010-fexcore-intel-flags.patch` (FEXCore `ALUOps.cpp`, `OpcodeDispatcher.cpp/.h`, `OpcodeDispatcher/Flags.cpp`) | Where x86 leaves a flag undefined, the emulator gives what Intel hardware gives (MetalSharp `fex/0031`). |
 
-Off switch: `env.MADEIRA_EC_SECTION_VIEWS = 0`. As that code is AGPL-3.0, the complete corresponding source of
-every build that contains it is published with that build's release at <https://github.com/camhoc/Madeira>
-(AGPL-3.0 section 13). Madeira's own code remains GPL-3.0-or-later (GPL-3.0 section 13 and AGPL-3.0 section 13
-let the two be combined).
+As that code is AGPL-3.0, the complete corresponding source of every build that contains it is published with that
+build's release at <https://github.com/camhoc/Madeira> (AGPL-3.0 section 13). Madeira's own code remains
+GPL-3.0-or-later (GPL-3.0 section 13 and AGPL-3.0 section 13 let the two be combined).
 
 ## Code from BCD (thebcd69/bcd-games)
 
