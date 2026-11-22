@@ -38455,6 +38455,14 @@ static void ios_ec_hook_report( int idx, const unsigned char *pe, const unsigned
  *             NtProtectVirtualMemory   (NTDLL.@)
  *             ZwProtectVirtualMemory   (NTDLL.@)
  */
+#ifdef WINE_IOS
+/* madeira [term-hooks]: the body below is the unchanged NtProtectVirtualMemory; the
+ * exported wrapper after it only records each call in a small ring, which
+ * NtTerminateProcess prints when env.MADEIRA_TERM_TRACE = 1. */
+static NTSTATUS WINAPI ios_nt_protect_virtual_memory( HANDLE process, PVOID *addr_ptr, SIZE_T *size_ptr,
+                                               ULONG new_prot, ULONG *old_prot );
+#define NtProtectVirtualMemory ios_nt_protect_virtual_memory
+#endif
 NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T *size_ptr,
                                         ULONG new_prot, ULONG *old_prot )
 {
@@ -39200,6 +39208,119 @@ NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T 
 #endif
     return status;
 }
+#ifdef WINE_IOS
+#undef NtProtectVirtualMemory
+/* madeira [term-hooks] protect ring: the last 32 NtProtectVirtualMemory calls that
+ * reached the unix side, from any thread, with the caller's guest RIP/RSP and the
+ * word at RSP. Recording is on only with env MADEIRA_TERM_TRACE=1 and
+ * MADEIRA_TERM_HOOKS not 0. Diagnostic only: arguments and result are untouched. */
+struct ios_protect_rec
+{
+    uint64_t seq, process, addr, size, out_addr, out_size, guest_rip, guest_rsp, at_rsp, old_ptr;
+    uint32_t tid, new_prot, old_value, status, done;
+};
+static struct ios_protect_rec ios_protect_ring[32];
+static uint64_t ios_protect_seq;
+
+static int ios_protect_ring_on( void )
+{
+    static int on = -1;
+    int v = __atomic_load_n( &on, __ATOMIC_RELAXED );
+    if (v < 0)
+    {
+        const char *tt = getenv( "MADEIRA_TERM_TRACE" ), *th = getenv( "MADEIRA_TERM_HOOKS" );
+        v = tt && tt[0] == '1' && !(th && th[0] == '0');
+        __atomic_store_n( &on, v, __ATOMIC_RELAXED );
+    }
+    return v;
+}
+
+static void ios_protect_guest_regs( uint64_t *rip, uint64_t *rsp, uint64_t *at_rsp )
+{
+    TEB *teb = NtCurrentTeb();
+    CHPE_V2_CPU_AREA_INFO *area = teb ? teb->ChpeV2CpuAreaInfo : NULL;
+    void *state = NULL;
+    mach_vm_size_t got = 0;
+    uint64_t v[2] = {0, 0};
+
+    *rip = *rsp = *at_rsp = 0;
+    if (!area || mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(uintptr_t)area + 0x30,
+            sizeof(state), (mach_vm_address_t)&state, &got ) != KERN_SUCCESS || got != sizeof(state) || !state)
+        return;
+    got = 0;
+    /* FEX CPUState: rip @0x18, gregs @0x20 (RSP = gregs[4] @0x40) */
+    if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(uintptr_t)state + 0x18, 8,
+            (mach_vm_address_t)&v[0], &got ) != KERN_SUCCESS || got != 8) return;
+    got = 0;
+    if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(uintptr_t)state + 0x40, 8,
+            (mach_vm_address_t)&v[1], &got ) != KERN_SUCCESS || got != 8) return;
+    *rip = v[0];
+    *rsp = v[1];
+    got = 0;
+    if (v[1] >= 0x10000 && v[1] < UINT64_C(0x800000000000))
+        mach_vm_read_overwrite( mach_task_self(), v[1], 8, (mach_vm_address_t)at_rsp, &got );
+}
+
+NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T *size_ptr,
+                                        ULONG new_prot, ULONG *old_prot )
+{
+    struct ios_protect_rec *rec = NULL;
+    uint64_t my_seq = 0;
+    NTSTATUS status;
+
+    if (ios_protect_ring_on())
+    {
+        uint64_t seq = __atomic_fetch_add( &ios_protect_seq, 1, __ATOMIC_RELAXED );
+        rec = &ios_protect_ring[seq & 31];
+        my_seq = seq + 1;
+        rec->done = 0;
+        rec->seq = my_seq;
+        {
+            TEB *teb = NtCurrentTeb();
+            rec->tid = teb ? (uint32_t)(ULONG_PTR)teb->ClientId.UniqueThread : 0;
+        }
+        rec->process = (uint64_t)(ULONG_PTR)process;
+        rec->addr = addr_ptr ? (uint64_t)(ULONG_PTR)*addr_ptr : 0;
+        rec->size = size_ptr ? (uint64_t)*size_ptr : 0;
+        rec->new_prot = new_prot;
+        rec->old_ptr = (uint64_t)(ULONG_PTR)old_prot;
+        rec->old_value = 0;
+        ios_protect_guest_regs( &rec->guest_rip, &rec->guest_rsp, &rec->at_rsp );
+    }
+    status = ios_nt_protect_virtual_memory( process, addr_ptr, size_ptr, new_prot, old_prot );
+    if (rec && rec->seq == my_seq) /* not reused by 32 newer calls meanwhile */
+    {
+        rec->status = status;
+        rec->out_addr = addr_ptr ? (uint64_t)(ULONG_PTR)*addr_ptr : 0;
+        rec->out_size = size_ptr ? (uint64_t)*size_ptr : 0;
+        if (!status && old_prot) rec->old_value = *old_prot;
+        rec->done = 1;
+    }
+    return status;
+}
+
+void ios_protect_ring_dump( uint32_t current_tid )
+{
+    uint64_t last = __atomic_load_n( &ios_protect_seq, __ATOMIC_RELAXED );
+    unsigned i, n = last < 32 ? (unsigned)last : 32;
+
+    if (!ios_protect_ring_on()) return;
+    dprintf( 2, "[term-hooks] protect ring: %llu calls reached unix NtProtectVirtualMemory, last %u newest-first "
+             "(this thread %04x marked *)\n", (unsigned long long)last, n, current_tid );
+    for (i = 0; i < n; i++)
+    {
+        const struct ios_protect_rec *r = &ios_protect_ring[(last - 1 - i) & 31];
+        dprintf( 2, "[term-hooks] protect%s #%llu tid=%04x proc=%#llx addr=%#llx size=%#llx new=%#x "
+                 "-> status=%08x old=%#x out=%#llx+%#llx oldptr=%#llx done=%u guest rip=%#llx rsp=%#llx [rsp]=%#llx\n",
+                 r->tid == current_tid ? "*" : " ", (unsigned long long)r->seq, r->tid,
+                 (unsigned long long)r->process, (unsigned long long)r->addr, (unsigned long long)r->size,
+                 r->new_prot, r->status, r->old_value, (unsigned long long)r->out_addr,
+                 (unsigned long long)r->out_size, (unsigned long long)r->old_ptr, r->done,
+                 (unsigned long long)r->guest_rip, (unsigned long long)r->guest_rsp,
+                 (unsigned long long)r->at_rsp );
+    }
+}
+#endif
 
 
 static struct file_view *get_memory_region_size( char *base, char **region_start, char **region_end,

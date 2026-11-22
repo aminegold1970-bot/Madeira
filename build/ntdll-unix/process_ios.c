@@ -4117,6 +4117,461 @@ static void ios_guest_branch_history_dump( const void *frame, uint64_t fault_rip
     }
 }
 
+
+/* madeira [term-hooks] (part of [term-trace], env.MADEIRA_TERM_TRACE = 1; off with
+ * env.MADEIRA_TERM_HOOKS = 0). BO3 0.2.89: the quitting thread calls kernel32
+ * VirtualProtect, that call never reaches the unix NtProtectVirtualMemory log, and
+ * ~2 us later its own stub calls NtTerminateProcess(self, 0). One full-depth dump at
+ * the quit: the current bytes of the protect/query/debug/exit entry points in ntdll,
+ * kernelbase and kernel32 (hooked or not, and where each jump leads, up to 3 hops),
+ * the IAT slots kernelbase/kernel32 call ntdll through, the last 32 protect calls that
+ * reached unix, raw bytes and region info around every recorded branch, the guest
+ * stack, the memory at RBP and the stub page. Reads only (Mach reads, no guest
+ * calls); nothing is changed, so it cannot alter what the game decides. */
+struct tt_mod { uint64_t base, size; char name[40]; };
+static struct tt_mod tt_mods[160];
+static unsigned tt_nmods;
+
+static size_t tt_rd( uint64_t address, void *buffer, size_t length )
+{
+    mach_vm_size_t got = 0;
+    if (address < 0x10000 || address >= UINT64_C(0x800000000000) || length > UINT64_C(0x800000000000) - address)
+        return 0;
+    if (mach_vm_read_overwrite( mach_task_self(), address, length, (mach_vm_address_t)buffer, &got ) != KERN_SUCCESS)
+    {
+        /* partial: try 16-byte pieces so a window crossing into a free page still shows its readable part */
+        size_t done = 0;
+        while (done < length)
+        {
+            size_t piece = length - done < 16 ? length - done : 16;
+            got = 0;
+            if (mach_vm_read_overwrite( mach_task_self(), address + done, piece,
+                    (mach_vm_address_t)((char *)buffer + done), &got ) != KERN_SUCCESS || got != piece) break;
+            done += piece;
+        }
+        return done;
+    }
+    return (size_t)got;
+}
+
+static void tt_load_modules( void *owner )
+{
+    PEB peb;
+    PEB_LDR_DATA ldr;
+    LDR_DATA_TABLE_ENTRY entry;
+    uint64_t head, link;
+    unsigned guard = 0;
+
+    tt_nmods = 0;
+    if (!owner || tt_rd( (uint64_t)(uintptr_t)owner, &peb, sizeof(peb) ) != sizeof(peb) || !peb.LdrData ||
+        tt_rd( (uint64_t)(uintptr_t)peb.LdrData, &ldr, sizeof(ldr) ) != sizeof(ldr)) return;
+    head = (uint64_t)(uintptr_t)peb.LdrData + offsetof( PEB_LDR_DATA, InLoadOrderModuleList );
+    link = (uint64_t)(uintptr_t)ldr.InLoadOrderModuleList.Flink;
+    while (link && link != head && guard++ < 512 && tt_nmods < ARRAY_SIZE(tt_mods))
+    {
+        WCHAR wname[40];
+        size_t chars, k;
+        struct tt_mod *m;
+        if (tt_rd( link - offsetof( LDR_DATA_TABLE_ENTRY, InLoadOrderLinks ), &entry, sizeof(entry) ) != sizeof(entry))
+            break;
+        m = &tt_mods[tt_nmods++];
+        m->base = (uint64_t)(uintptr_t)entry.DllBase;
+        m->size = entry.SizeOfImage;
+        chars = entry.BaseDllName.Length / sizeof(WCHAR);
+        if (chars > ARRAY_SIZE(wname) - 1) chars = ARRAY_SIZE(wname) - 1;
+        chars = tt_rd( (uint64_t)(uintptr_t)entry.BaseDllName.Buffer, wname, chars * sizeof(WCHAR) ) / sizeof(WCHAR);
+        for (k = 0; k < chars && k < sizeof(m->name) - 1; k++)
+            m->name[k] = wname[k] < 0x80 ? (char)wname[k] : '?';
+        m->name[k] = 0;
+        link = (uint64_t)(uintptr_t)entry.InLoadOrderLinks.Flink;
+    }
+}
+
+static const struct tt_mod *tt_mod_at( uint64_t address )
+{
+    unsigned i;
+    for (i = 0; i < tt_nmods; i++)
+        if (address >= tt_mods[i].base && address - tt_mods[i].base < tt_mods[i].size) return &tt_mods[i];
+    return NULL;
+}
+
+static const struct tt_mod *tt_mod_named( const char *name )
+{
+    unsigned i;
+    for (i = 0; i < tt_nmods; i++) if (!strcasecmp( tt_mods[i].name, name )) return &tt_mods[i];
+    return NULL;
+}
+
+/* "module+rva" or "anon" plus the region the address is in */
+static void tt_where( const char *tag, uint64_t address )
+{
+    const struct tt_mod *m = tt_mod_at( address );
+    MEMORY_BASIC_INFORMATION mbi;
+    SIZE_T len = 0;
+    memset( &mbi, 0, sizeof(mbi) );
+    if (NtQueryVirtualMemory( NtCurrentProcess(), (void *)(uintptr_t)address, MemoryBasicInformation,
+                              &mbi, sizeof(mbi), &len ))
+        len = 0;
+    dprintf( 2, "[term-hooks] %s %#llx = %s%s+%#llx | region base=%p alloc=%p size=%#lx prot=%#x alloc_prot=%#x state=%#x type=%#x%s\n",
+             tag, (unsigned long long)address, m ? "" : "(no module)", m ? m->name : "",
+             (unsigned long long)(m ? address - m->base : 0), mbi.BaseAddress, mbi.AllocationBase,
+             (unsigned long)mbi.RegionSize, (unsigned)mbi.Protect, (unsigned)mbi.AllocationProtect,
+             (unsigned)mbi.State, (unsigned)mbi.Type, len ? "" : " (query failed)" );
+}
+
+static void tt_hex( const char *tag, uint64_t address, size_t length, int ascii )
+{
+    unsigned char bytes[64];
+    size_t done = 0;
+    if (length > 1024) length = 1024;
+    while (done < length)
+    {
+        size_t chunk = length - done < 32 ? length - done : 32, got, k, o = 0;
+        char line[32 * 3 + 40];
+        got = tt_rd( address + done, bytes, chunk );
+        for (k = 0; k < chunk; k++)
+            o += snprintf( line + o, sizeof(line) - o, k < got ? "%02x " : "?? ", bytes[k] );
+        if (ascii)
+        {
+            o += snprintf( line + o, sizeof(line) - o, "| " );
+            for (k = 0; k < got && o < sizeof(line) - 1; k++)
+                line[o++] = bytes[k] >= 0x20 && bytes[k] < 0x7f ? bytes[k] : '.';
+            line[o] = 0;
+        }
+        dprintf( 2, "[term-hooks] %s %#llx: %s\n", tag, (unsigned long long)(address + done), line );
+        done += chunk;
+    }
+}
+
+/* Same bytes in the JIT pool copy FEX may execute, when there is one */
+static void tt_copy_compare( const char *tag, uint64_t address, size_t length, void *owner )
+{
+    extern void *ios_jit_translate_addr_for_owner( void *, void * );
+    unsigned char a[48], b[48];
+    uint64_t copy = (uint64_t)(uintptr_t)ios_jit_translate_addr_for_owner( (void *)(uintptr_t)address, owner );
+    size_t ga, gb;
+    if (length > sizeof(a)) length = sizeof(a);
+    if (!copy || copy == address) return;
+    ga = tt_rd( address, a, length );
+    gb = tt_rd( copy, b, length );
+    dprintf( 2, "[term-hooks] %s copy=%#llx PE/COPY=%s\n", tag, (unsigned long long)copy,
+             ga != length || gb != length ? "INCOMPLETE" : memcmp( a, b, length ) ? "DIFFER" : "MATCH" );
+    if (ga == length && gb == length && memcmp( a, b, length )) tt_hex( "  copy-bytes", copy, length, 0 );
+}
+
+/* Decode the first instruction as a hook/jump shape. Returns the jump target or 0. */
+static uint64_t tt_classify( uint64_t address, const unsigned char *c, size_t n, char *what, size_t wl )
+{
+    uint64_t slot = 0, target = 0;
+    int32_t rel;
+    if (n >= 8 && c[0] == 0x4c && c[1] == 0x8b && c[2] == 0xd1 && c[3] == 0xb8)
+    {
+        snprintf( what, wl, "syscall-stub nr=%#x (unhooked shape)", c[4] | c[5] << 8 | c[6] << 16 | c[7] << 24 );
+        return 0;
+    }
+    if (n >= 10 && c[0] == 0x48 && c[1] == 0x8b && c[2] == 0xc4 && c[3] == 0x48 && c[4] == 0x89 &&
+        c[5] == 0x58 && c[6] == 0x20 && c[7] == 0x55 && c[8] == 0x5d && c[9] == 0xe9 && n >= 14)
+    {
+        memcpy( &rel, c + 10, 4 );
+        snprintf( what, wl, "fast-forward-sequence (EC entry, unhooked shape)" );
+        return address + 14 + (int64_t)rel;
+    }
+    if (n >= 16 && c[0] == 0x48 && c[1] == 0x8d && c[2] == 0xa4 && c[3] == 0x24 && !c[4] && !c[5] && !c[6] && !c[7] &&
+        c[8] == 0xff && c[9] == 0x25)
+    {
+        memcpy( &rel, c + 10, 4 );
+        slot = address + 8 + 6 + (int64_t)rel;
+        if (tt_rd( slot, &target, 8 ) != 8) target = 0;
+        snprintf( what, wl, "hotpatch-prologue + jmp [%#llx] (Madeira hotpatch-thunks shape)", (unsigned long long)slot );
+        return target;
+    }
+    if (n >= 6 && c[0] == 0xff && c[1] == 0x25)
+    {
+        memcpy( &rel, c + 2, 4 );
+        slot = address + 6 + (int64_t)rel;
+        if (tt_rd( slot, &target, 8 ) != 8) target = 0;
+        snprintf( what, wl, "jmp [%#llx]%s", (unsigned long long)slot, rel == 0 ? " (absolute, HOOK shape)" : "" );
+        return target;
+    }
+    if (n >= 5 && c[0] == 0xe9)
+    {
+        memcpy( &rel, c + 1, 4 );
+        snprintf( what, wl, "jmp rel32 (HOOK shape)" );
+        return address + 5 + (int64_t)rel;
+    }
+    if (n >= 2 && c[0] == 0xeb)
+    {
+        snprintf( what, wl, "jmp rel8 (HOOK shape)" );
+        return address + 2 + (int8_t)c[1];
+    }
+    if (n >= 12 && c[0] == 0x48 && c[1] == 0xb8 && c[10] == 0xff && c[11] == 0xe0)
+    {
+        memcpy( &target, c + 2, 8 );
+        snprintf( what, wl, "movabs rax + jmp rax (HOOK shape)" );
+        return target;
+    }
+    if (n >= 13 && c[0] == 0x49 && c[1] == 0xbb && c[10] == 0x41 && c[11] == 0xff && c[12] == 0xe3)
+    {
+        memcpy( &target, c + 2, 8 );
+        snprintf( what, wl, "movabs r11 + jmp r11 (HOOK shape)" );
+        return target;
+    }
+    if (n >= 6 && c[0] == 0x68 && c[5] == 0xc3)
+    {
+        uint32_t lo;
+        memcpy( &lo, c + 1, 4 );
+        snprintf( what, wl, "push imm32 + ret (HOOK shape)" );
+        return lo;
+    }
+    if (n >= 1 && c[0] == 0xcc) { snprintf( what, wl, "int3 (breakpoint at entry)" ); return 0; }
+    if (n >= 1 && c[0] == 0xc3) { snprintf( what, wl, "ret at entry (stubbed out)" ); return 0; }
+    snprintf( what, wl, "other (not a recognised jump)" );
+    return 0;
+}
+
+static void tt_follow( const char *tag, uint64_t address, void *owner )
+{
+    unsigned hop;
+    for (hop = 0; hop < 4 && address; hop++)
+    {
+        unsigned char c[32];
+        char what[128], label[64];
+        size_t got = tt_rd( address, c, sizeof(c) );
+        uint64_t next;
+        snprintf( label, sizeof(label), "%s hop%u", tag, hop );
+        tt_where( label, address );
+        if (!got) { dprintf( 2, "[term-hooks] %s unreadable\n", label ); return; }
+        next = tt_classify( address, c, got, what, sizeof(what) );
+        dprintf( 2, "[term-hooks] %s shape: %s%s%#llx\n", label, what, next ? " -> " : "", (unsigned long long)next );
+        tt_hex( label, address, 32, 0 );
+        tt_copy_compare( label, address, 32, owner );
+        if (!next || next == address) return;
+        /* A fast-forward sequence leads into native ARM64EC code: its bytes are not x64,
+         * so show where it lands and stop instead of decoding ARM64 as x64. */
+        if (strstr( what, "fast-forward-sequence" ))
+        {
+            snprintf( label, sizeof(label), "%s native", tag );
+            tt_where( label, next );
+            tt_hex( label, next, 32, 0 );
+            return;
+        }
+        address = next;
+    }
+}
+
+static int tt_rd_cstr( uint64_t address, char *out, size_t size )
+{
+    size_t got = tt_rd( address, out, size - 1 ), k;
+    out[got] = 0;
+    for (k = 0; k < got; k++) if (!out[k]) return 1;
+    return got > 0;
+}
+
+/* Export by name (binary search on the sorted name table) from the in-memory headers */
+static uint64_t tt_export( const struct tt_mod *m, const char *name, char *forward, size_t fl )
+{
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS64 nt;
+    IMAGE_EXPORT_DIRECTORY ex;
+    IMAGE_DATA_DIRECTORY dir;
+    uint32_t lo = 0, hi;
+    if (forward) forward[0] = 0;
+    if (!m || tt_rd( m->base, &dos, sizeof(dos) ) != sizeof(dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+        tt_rd( m->base + dos.e_lfanew, &nt, sizeof(nt) ) != sizeof(nt) || nt.Signature != IMAGE_NT_SIGNATURE)
+        return 0;
+    dir = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if (!dir.VirtualAddress || tt_rd( m->base + dir.VirtualAddress, &ex, sizeof(ex) ) != sizeof(ex)) return 0;
+    hi = ex.NumberOfNames;
+    while (lo < hi)
+    {
+        uint32_t mid = (lo + hi) / 2, name_rva = 0, func_rva = 0;
+        uint16_t ordinal = 0;
+        char buf[96];
+        int cmp;
+        if (tt_rd( m->base + ex.AddressOfNames + 4 * (uint64_t)mid, &name_rva, 4 ) != 4 ||
+            !tt_rd_cstr( m->base + name_rva, buf, sizeof(buf) )) return 0;
+        cmp = strcmp( name, buf );
+        if (!cmp)
+        {
+            if (tt_rd( m->base + ex.AddressOfNameOrdinals + 2 * (uint64_t)mid, &ordinal, 2 ) != 2 ||
+                tt_rd( m->base + ex.AddressOfFunctions + 4 * (uint64_t)ordinal, &func_rva, 4 ) != 4) return 0;
+            if (forward && func_rva >= dir.VirtualAddress && func_rva < dir.VirtualAddress + dir.Size)
+                tt_rd_cstr( m->base + func_rva, forward, fl );
+            return m->base + func_rva;
+        }
+        if (cmp < 0) hi = mid; else lo = mid + 1;
+    }
+    return 0;
+}
+
+/* The IAT slot module m uses for dll!name, and what it holds now */
+static void tt_iat( const struct tt_mod *m, const char *dll, const char *name, void *owner )
+{
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS64 nt;
+    IMAGE_DATA_DIRECTORY dir;
+    IMAGE_IMPORT_DESCRIPTOR desc;
+    unsigned d;
+    if (!m || tt_rd( m->base, &dos, sizeof(dos) ) != sizeof(dos) ||
+        tt_rd( m->base + dos.e_lfanew, &nt, sizeof(nt) ) != sizeof(nt)) return;
+    dir = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    for (d = 0; dir.VirtualAddress && d < 64; d++)
+    {
+        char dname[64];
+        uint64_t names, slots, k;
+        if (tt_rd( m->base + dir.VirtualAddress + d * sizeof(desc), &desc, sizeof(desc) ) != sizeof(desc) ||
+            !desc.Name) return;
+        if (!tt_rd_cstr( m->base + desc.Name, dname, sizeof(dname) ) || strcasecmp( dname, dll )) continue;
+        names = m->base + (desc.OriginalFirstThunk ? desc.OriginalFirstThunk : desc.FirstThunk);
+        slots = m->base + desc.FirstThunk;
+        for (k = 0; k < 4096; k++)
+        {
+            uint64_t thunk = 0, value = 0;
+            char iname[96];
+            if (tt_rd( names + 8 * k, &thunk, 8 ) != 8 || !thunk) break;
+            if (thunk >> 63 || !tt_rd_cstr( m->base + (uint32_t)thunk + 2, iname, sizeof(iname) ) ||
+                strcmp( iname, name )) continue;
+            tt_rd( slots + 8 * k, &value, 8 );
+            dprintf( 2, "[term-hooks] iat %s -> %s!%s slot=%#llx value=%#llx\n", m->name, dll, name,
+                     (unsigned long long)(slots + 8 * k), (unsigned long long)value );
+            {
+                char label[96];
+                snprintf( label, sizeof(label), "iat %s:%s", m->name, name );
+                tt_where( label, value );
+            }
+            return;
+        }
+    }
+    dprintf( 2, "[term-hooks] iat %s -> %s!%s not found\n", m->name, dll, name );
+}
+
+static void ios_term_hooks_dump( const void *frame, uint64_t rip, const uint64_t *gregs, void *owner )
+{
+    static const char *const ntdll_names[] = {
+        "NtProtectVirtualMemory", "NtAllocateVirtualMemory", "NtAllocateVirtualMemoryEx", "NtFreeVirtualMemory",
+        "NtQueryVirtualMemory", "NtReadVirtualMemory", "NtWriteVirtualMemory", "NtFlushInstructionCache",
+        "NtTerminateProcess", "NtTerminateThread", "NtQueryInformationProcess", "NtSetInformationProcess",
+        "NtQueryInformationThread", "NtSetInformationThread", "NtGetContextThread", "NtSetContextThread",
+        "NtQuerySystemInformation", "NtClose", "NtCreateFile", "NtOpenFile", "NtReadFile",
+        "NtQueryAttributesFile", "NtMapViewOfSection", "NtCreateSection", "NtOpenProcess", "NtContinue",
+        "NtRaiseException", "KiUserExceptionDispatcher", "LdrLoadDll", "LdrGetProcedureAddress",
+        "RtlAddVectoredExceptionHandler", "DbgBreakPoint", "DbgUiRemoteBreakin", "NtYieldExecution" };
+    static const char *const base_names[] = {
+        "VirtualProtect", "VirtualProtectEx", "VirtualQuery", "VirtualQueryEx", "VirtualAlloc", "VirtualFree",
+        "IsDebuggerPresent", "CheckRemoteDebuggerPresent", "GetThreadContext", "OutputDebugStringA",
+        "ExitProcess", "TerminateProcess", "GetProcAddress", "LoadLibraryExW", "FlushInstructionCache" };
+    static const char *const iat_names[] = {
+        "NtProtectVirtualMemory", "NtQueryVirtualMemory", "NtAllocateVirtualMemory", "NtFreeVirtualMemory",
+        "NtTerminateProcess", "NtQueryInformationProcess" };
+    static const char *const base_mods[] = { "kernelbase.dll", "kernel32.dll" };
+    extern unsigned ios_fex_branch_history_offset( void );
+    extern void ios_protect_ring_dump( uint32_t current_tid );
+    struct { uint64_t magic, serial; struct { uint64_t source, target, block, hint; } edges[8]; } history;
+    const char *off = getenv( "MADEIRA_TERM_HOOKS" );
+    const struct tt_mod *ntdll;
+    unsigned i, j, count;
+    char forward[96], label[96];
+    uint64_t rsp = gregs[4], stub = 0;
+
+    if (off && off[0] == '0') return;
+    tt_load_modules( owner );
+    dprintf( 2, "[term-hooks] begin rev=term-hooks modules=%u rip=%#llx rsp=%#llx rbp=%#llx "
+             "(read-only snapshot at the self-terminate)\n", tt_nmods, (unsigned long long)rip,
+             (unsigned long long)rsp, (unsigned long long)gregs[5] );
+    for (i = 0; i < tt_nmods; i++)
+        dprintf( 2, "[term-hooks] module %s base=%#llx size=%#llx\n", tt_mods[i].name,
+                 (unsigned long long)tt_mods[i].base, (unsigned long long)tt_mods[i].size );
+
+    /* 1. entry points: hooked or not, and where they lead */
+    ntdll = tt_mod_named( "ntdll.dll" );
+    for (i = 0; i < ARRAY_SIZE(ntdll_names); i++)
+    {
+        uint64_t a = tt_export( ntdll, ntdll_names[i], forward, sizeof(forward) );
+        snprintf( label, sizeof(label), "ntdll!%s", ntdll_names[i] );
+        if (!a) { dprintf( 2, "[term-hooks] %s not exported/unreadable\n", label ); continue; }
+        if (forward[0]) { dprintf( 2, "[term-hooks] %s forwarder -> %s\n", label, forward ); continue; }
+        tt_follow( label, a, owner );
+    }
+    for (j = 0; j < ARRAY_SIZE(base_mods); j++)
+    {
+        const struct tt_mod *m = tt_mod_named( base_mods[j] );
+        for (i = 0; i < ARRAY_SIZE(base_names); i++)
+        {
+            uint64_t a = tt_export( m, base_names[i], forward, sizeof(forward) );
+            snprintf( label, sizeof(label), "%s!%s", base_mods[j], base_names[i] );
+            if (!a) { dprintf( 2, "[term-hooks] %s not exported/unreadable\n", label ); continue; }
+            if (forward[0]) { dprintf( 2, "[term-hooks] %s forwarder -> %s\n", label, forward ); continue; }
+            tt_follow( label, a, owner );
+        }
+        /* 2. how kernelbase/kernel32 reach ntdll */
+        for (i = 0; i < ARRAY_SIZE(iat_names); i++) tt_iat( m, "ntdll.dll", iat_names[i], owner );
+    }
+
+    /* 3. what reached the unix protect code */
+    ios_protect_ring_dump( (uint32_t)(ULONG_PTR)NtCurrentTeb()->ClientId.UniqueThread );
+
+    /* 4. bytes and regions around every recorded branch */
+    if (frame && (j = ios_fex_branch_history_offset()) &&
+        tt_rd( (uint64_t)(uintptr_t)frame + j, &history, sizeof(history) ) == sizeof(history) &&
+        history.magic == UINT64_C(0x314744454742444d))
+    {
+        count = history.serial < 8 ? (unsigned)history.serial : 8;
+        for (i = 0; i < count; i++)
+        {
+            unsigned slot = (unsigned)((history.serial - 1 - i) & 7);
+            uint64_t s = history.edges[slot].source, t = history.edges[slot].target;
+            snprintf( label, sizeof(label), "edge#%u source", i );
+            tt_where( label, s );
+            tt_hex( label, s >= 32 ? s - 32 : s, 80, 0 );
+            snprintf( label, sizeof(label), "edge#%u target", i );
+            tt_where( label, t );
+            tt_hex( label, t, 64, 0 );
+            tt_copy_compare( label, t, 48, owner );
+            if (i == 1) stub = s;
+        }
+    }
+    else dprintf( 2, "[term-hooks] branch history unavailable\n" );
+
+    /* 5. the stub page the quit came from */
+    if (stub)
+    {
+        uint64_t from = (stub & ~UINT64_C(0xff)) - 0x100;
+        tt_where( "stub-page", stub );
+        tt_hex( "stub-page", from, 0x300, 0 );
+    }
+
+    /* 6. registers, guest stack and RBP memory */
+    dprintf( 2, "[term-hooks] regs rax=%#llx rcx=%#llx rdx=%#llx rbx=%#llx rsp=%#llx rbp=%#llx rsi=%#llx rdi=%#llx\n",
+             (unsigned long long)gregs[0], (unsigned long long)gregs[1], (unsigned long long)gregs[2],
+             (unsigned long long)gregs[3], (unsigned long long)gregs[4], (unsigned long long)gregs[5],
+             (unsigned long long)gregs[6], (unsigned long long)gregs[7] );
+    dprintf( 2, "[term-hooks] regs r8=%#llx r9=%#llx r10=%#llx r11=%#llx r12=%#llx r13=%#llx r14=%#llx r15=%#llx\n",
+             (unsigned long long)gregs[8], (unsigned long long)gregs[9], (unsigned long long)gregs[10],
+             (unsigned long long)gregs[11], (unsigned long long)gregs[12], (unsigned long long)gregs[13],
+             (unsigned long long)gregs[14], (unsigned long long)gregs[15] );
+    for (i = 0; i < 16; i++)
+    {
+        snprintf( label, sizeof(label), "reg%u-points-to", i );
+        if (gregs[i] >= 0x10000 && gregs[i] < UINT64_C(0x800000000000)) tt_where( label, gregs[i] );
+    }
+    tt_where( "stack", rsp );
+    for (i = 0; i < 64; i++)
+    {
+        uint64_t q = 0;
+        const struct tt_mod *m;
+        if (tt_rd( rsp + 8 * i, &q, 8 ) != 8) { dprintf( 2, "[term-hooks] stack +%#x unreadable\n", 8 * i ); break; }
+        m = tt_mod_at( q );
+        dprintf( 2, "[term-hooks] stack +%03x: %016llx %s%s%s%llx\n", 8 * i, (unsigned long long)q,
+                 m ? m->name : "", m ? "+" : "", m ? "0x" : "", (unsigned long long)(m ? q - m->base : 0) );
+    }
+    if (gregs[5] >= 0x10000 && gregs[5] < UINT64_C(0x800000000000))
+    {
+        tt_where( "rbp", gregs[5] );
+        tt_hex( "rbp-mem", gregs[5] >= 64 ? gregs[5] - 64 : gregs[5], 192, 1 );
+    }
+    dprintf( 2, "[term-hooks] end rev=term-hooks\n" );
+}
+
 static int ios_dump_guest_instruction( HANDLE handle, LONG exit_code, uint64_t rip, void *owner )
 {
     extern int ios_jit_guest_code_window( uint64_t, uint64_t *, uint64_t *, size_t * );
@@ -4244,6 +4699,7 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
                                      (unsigned int)exit_code, (unsigned long long)rip );
                             ios_guest_branch_history_dump( fex_state, rip, cur_teb->Peb );
                             ios_guest_block_dump( fx[0], rip, cur_teb->Peb, 0 );
+                            ios_term_hooks_dump( fex_state, rip, gregs, cur_teb->Peb );
                         }
                     }
                     dprintf(2, "[term-stack] g0-7: %llx %llx %llx %llx %llx %llx %llx %llx\n",

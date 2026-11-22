@@ -108,3 +108,8 @@ hand | title:satisfactory | rp-discard = 1 | INDEX-wave19.md:139 + GameRecommend
 steam:2357570,title:overwatch | Overwatch 2 | iPad | doesntRun | 0.2.84 | Old hang gone; stops about 64 s in (exit C00000E5) | log ow2-0.2.84-ipad-2026-11-22-61524411 (NtTerminateProcess 0xC00000E5) | - | -
 steam:311210 | Call of Duty: Black Ops III | unknown | startsOnly | 0.2.84 | Starts past Safe Mode, then runs out of memory space | memory bo3-nov22-walls (0.2.84 result 00:44 MT: MapPage again) | - | -
 steam:641990,title:the escapists 2 | The Escapists 2 | iPhone | runsWithFixes | 0.2.84 | Runs with its recommended settings (SMC hot page off): about 60 fps and a clean quit | log from 01:16 MT Nov 22 on iPhone, 0.2.84 (SWP traps 4.65M to 19, median 60 fps, clean quit) | - | -
+
+# Nov 22 2026 "sync all 2" rows (run-status-sync-nov22-2; newer build wins)
+steam:2357570,title:overwatch | Overwatch 2 | iPad | doesntRun | 0.2.88 | Closes during start-up (loader self-check) | log ow2-0.2.88-ipad-2026-11-22-1271b689 (same assert at loader+0x441960) | - | -
+steam:311210 | Call of Duty: Black Ops III | unknown | startsOnly | 0.2.88 | Loads past the memory error, then closes by itself about 28 s in | memory bo3-nov22-walls (0.2.88 11:20 MT: all 17 pools fit, exit 27.8 s) | - | -
+steam:641990,title:the escapists 2 | The Escapists 2 | unknown | runsWithFixes | 0.2.84 | Works with its recommended settings (0.2.86 and later add env.MADEIRA_SMC_HOT_PAGE = 0) | memory escapists2-mono-patch-loop-0.2.76 (log 640c1b1b: 60 fps, quit exit 0) | 0.2.84 | -

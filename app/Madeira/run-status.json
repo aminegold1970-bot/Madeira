@@ -1,7 +1,7 @@
 {
  "version": 1,
  "generated": "2026-11-22",
- "newestBuild": "0.2.84",
+ "newestBuild": "0.2.90",
  "games": [
   {
    "keys": [
@@ -228,9 +228,17 @@
      "build": "0.2.84",
      "summary": "Starts past Safe Mode, then runs out of memory space",
      "source": "memory bo3-nov22-walls (0.2.84 result 00:44 MT: MapPage again)"
+    },
+    {
+     "device": "unknown",
+     "tier": "startsOnly",
+     "build": "0.2.88",
+     "summary": "Loads past the memory error, then closes by itself about 28 s in",
+     "source": "memory bo3-nov22-walls (0.2.88 11:20 MT: all 17 pools fit, exit 27.8 s)"
     }
    ],
-   "retest": false
+   "retest": true,
+   "retestBuild": "0.2.88"
   },
   {
    "keys": [
@@ -634,9 +642,17 @@
      "build": "0.2.84",
      "summary": "Old hang gone; stops about 64 s in (exit C00000E5)",
      "source": "log ow2-0.2.84-ipad-2026-11-22-61524411 (NtTerminateProcess 0xC00000E5)"
+    },
+    {
+     "device": "iPad",
+     "tier": "doesntRun",
+     "build": "0.2.88",
+     "summary": "Closes during start-up (loader self-check)",
+     "source": "log ow2-0.2.88-ipad-2026-11-22-1271b689 (same assert at loader+0x441960)"
     }
    ],
-   "retest": false
+   "retest": true,
+   "retestBuild": "0.2.88"
   },
   {
    "keys": [
@@ -935,10 +951,18 @@
      "build": "0.2.84",
      "summary": "Runs with its recommended settings (SMC hot page off): about 60 fps and a clean quit",
      "source": "log from 01:16 MT Nov 22 on iPhone, 0.2.84 (SWP traps 4.65M to 19, median 60 fps, clean quit)"
+    },
+    {
+     "device": "unknown",
+     "tier": "runsWithFixes",
+     "build": "0.2.84",
+     "summary": "Works with its recommended settings (0.2.86 and later add env.MADEIRA_SMC_HOT_PAGE = 0)",
+     "source": "memory escapists2-mono-patch-loop-0.2.76 (log 640c1b1b: 60 fps, quit exit 0)"
     }
    ],
-   "lastGood": "Wave 17",
-   "retest": false
+   "lastGood": "0.2.84",
+   "retest": true,
+   "retestBuild": "0.2.84"
   },
   {
    "keys": [
