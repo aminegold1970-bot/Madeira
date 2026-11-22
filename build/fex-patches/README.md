@@ -17,3 +17,5 @@ These patches are for Madeira only and are not to be sent to FEX-Emu.
 
 A patch must apply on the current FEX pin. When the pin moves, rebase the
 patches onto it (or drop a patch the new pin already covers).
+| `0005-windows-ios-section-views.patch` | Overwatch 2: several views of one file mapping are tracked so a write through one view invalidates translated code in the others, and the changed-code block sits right after the current block (`MADEIRA_EC_SECTION_VIEWS=0` off). Contains code from MetalSharp (AGPL-3.0); see THIRD-PARTY-NOTICES.md |
+| `0006-windows-ios-fo4-alias-miss-probe.patch` | Fallout 4: log only. Names why an image was never pushed to the alias table (`MADEIRA_ALIAS_PUSH_PROBE=0` off) |
