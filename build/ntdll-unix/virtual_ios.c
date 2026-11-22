@@ -4611,6 +4611,25 @@ static int ios_jit_mapping_has_room(void *pe_base, size_t size)
     return 0;
 }
 
+/* fo4-alias-miss-probe: name an image whose pool copy was NOT pushed to an
+ * emulator at map time (Fallout 4, 0.2.72: the guest ran d3d11.dll's pool copy
+ * and FEX's alias table had no entry for it -- "[iOS-xquery] MISS ... rev=" the
+ * same address). Log-only, first 32. MADEIRA_ALIAS_PUSH_PROBE=0 turns it off. */
+static void ios_alias_push_probe( void *pe_base, void *jit_base, size_t size, const char *why )
+{
+    static int on = -1, n;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_ALIAS_PUSH_PROBE" );
+        on = !(e && e[0] == '0' && !e[1]);
+    }
+    if (!on || n >= 32) return;
+    n++;
+    dprintf( 2, "[alias-push] probe #%d image %s pe=%p jit=%p+0x%lx peb=%p not pushed now: %s\n",
+             n, ios_pe_module_name( pe_base, size ) ? ios_pe_module_name( pe_base, size ) : "?", pe_base, jit_base, (unsigned long)size,
+             ios_jit_current_peb(), why );
+}
+
 void ios_jit_add_mapping(void *pe_base, void *jit_base, size_t size)
 {
     ios_alias_cb_t own_cb;
@@ -4733,7 +4752,9 @@ void ios_jit_add_mapping(void *pe_base, void *jit_base, size_t size)
         if (cb)
             cb((unsigned long long)(uintptr_t)pe_base, (unsigned long long)(uintptr_t)jit_base,
                (unsigned long long)size);
+        else ios_alias_push_probe( pe_base, jit_base, size, "no emulator registered yet (no PEB, or per-process aliases off)" );
     }
+    else ios_alias_push_probe( pe_base, jit_base, size, "own emulator not registered yet (pushed by its drain)" );
 }
 
 /* ml951: hand a sub-floor image window to FEX so QueryGuestExecutableRange can

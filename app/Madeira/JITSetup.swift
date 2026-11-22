@@ -643,17 +643,20 @@ struct JITSettingsSection: View {
             }
             .onAppear { library.jitRowVisible = true }
             .onDisappear { library.jitRowVisible = false }
+            .padPicker("jit-method", $coordinator.method, Array(JITMethod.allCases))
             Button {
                 coordinator.showSetup = true
             } label: {
                 Label("JIT setup", systemImage: "bolt.badge.clock")
             }
+            .padRow("jit-setup") { coordinator.showSetup = true }
             if onboarding.available {
                 Button {
                     onboarding.rerun()
                 } label: {
                     Label("Run setup again", systemImage: "wand.and.stars")
                 }
+                .padRow("jit-setup-again") { onboarding.rerun() }
             }
             if coordinator.method == .automatic {
                 Text(coordinator.automaticDescription)
@@ -666,11 +669,17 @@ struct JITSettingsSection: View {
                 } label: {
                     Label("Add the \(JITNetworkShortcut.name) shortcut", systemImage: "plus.square.on.square")
                 }
+                .padRow("jit-shortcut-add") {
+                    LogStore.shared.log("[jit-shortcut] add: iCloud link")
+                    UIApplication.shared.open(JITShortcutFile.iCloudLink)
+                }
                 ShareLink(item: url) {
                     Label("No internet connection? Add local copy", systemImage: "square.and.arrow.up")
                 }
             }
             Toggle("\(JITNetworkShortcut.name) shortcut", isOn: $shortcut.enabled)
+                .padToggle("jit-shortcut", $shortcut.enabled)
+
         } header: {
             Text("JIT")
         } footer: {

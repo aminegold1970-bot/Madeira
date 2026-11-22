@@ -222,28 +222,30 @@ struct ShareLogsButton: View {
     @State private var shared: SharedLogs?
     @State private var busy = false
     @State private var failed: String?
-    var body: some View {
-        Button {
-            guard !busy else { return }
-            busy = true
-            let entry = entry
-            let game = entry.map(ClaudeHelp.gameText)
-            let device = ClaudeHelp.deviceLine()
-            let folder = GameOwnLogs.game(for: entry)   // (share-game-logs) read on main
-            DispatchQueue.global(qos: .userInitiated).async {
-                let url = DiscordLog.file(title: entry?.title, report: GetHelp.report(game: game, title: entry?.title, device: device), gameFolder: folder)
-                DispatchQueue.main.async {
-                    busy = false
-                    if let url { shared = SharedLogs(urls: [url]) } else { failed = L("Madeira couldn't write the file. Try again.") }
-                }
+    private func share() {
+        guard !busy else { return }
+        busy = true
+        let entry = entry
+        let game = entry.map(ClaudeHelp.gameText)
+        let device = ClaudeHelp.deviceLine()
+        let folder = GameOwnLogs.game(for: entry)   // (share-game-logs) read on main
+        DispatchQueue.global(qos: .userInitiated).async {
+            let url = DiscordLog.file(title: entry?.title, report: GetHelp.report(game: game, title: entry?.title, device: device), gameFolder: folder)
+            DispatchQueue.main.async {
+                busy = false
+                if let url { shared = SharedLogs(urls: [url]) } else { failed = L("Madeira couldn't write the file. Try again.") }
             }
-        } label: {
+        }
+    }
+    var body: some View {
+        Button(action: share) {
             HStack {
                 Label("Share Logs", systemImage: "doc.text")
                 if busy { Spacer(); ProgressView() }
             }
         }
         .disabled(busy)
+        .padRow(entry == nil ? "logs-share" : "logs-share-game", when: !busy, press: { share() })
         .sheet(item: $shared) { ActivitySheet(items: $0.urls) }
         .alert("Could not make the logs file", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
             Button("OK", role: .cancel) {}
@@ -312,6 +314,9 @@ struct DebugResetButton: View {
 }
 /// Settings › Logs.
 struct LogsSection: View {
+    /// The log a controller's A opened (settings-pad-rows): the page holding this section pushes it
+    /// (a navigationDestination inside a Form's rows is ignored). nil: rows open by touch only.
+    var padOpen: Binding<LogFiles.Item?>? = nil
     @State private var main: [LogFiles.Item] = []
     @State private var sessions: [LogFiles.Item] = []
 
@@ -344,13 +349,15 @@ struct LogsSection: View {
     }
 
     private func row(_ item: LogFiles.Item) -> some View {
-        NavigationLink { LogViewer(item: item) } label: {
+        NavigationLink { LogViewer(item: item).padSettingsSubpage() } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: item.title).lineLimit(1)
                 Text(verbatim: LogFiles.detail(item.url)).font(.caption).foregroundStyle(.secondary)
             }
         }
+        .padRow("log-\(item.id)", when: padOpen != nil) { padOpen?.wrappedValue = item }
     }
+
 }
 
 /// The end of one log, scrubbed, with Share for a scrubbed copy of the whole file.

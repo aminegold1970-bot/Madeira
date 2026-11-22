@@ -652,17 +652,22 @@ struct ExternalDrivesSection: View {
                 .swipeActions { Button("Remove", role: .destructive) { removing = folder } }
                 if drives.mounted[folder.id] != nil {
                     Button("Find games on \(folder.name)") { scanning = folder }
+                        .padRow("drive-scan-\(folder.id.uuidString)") { scanning = folder }
                 }
             }
             Button("Add drive or folder") { picking = true }
+                .padRow("drive-add") { picking = true }
             if !drives.folders.isEmpty {
-                Picker("Install Steam games on", selection: Binding(
+                let target = Binding<UUID?>(
                     get: { drives.folders.first { $0.steamInstalls == true }?.id },
-                    set: { drives.setSteamInstalls($0) })) {
+                    set: { drives.setSteamInstalls($0) })
+                Picker("Install Steam games on", selection: target) {
                     Text("This iPhone").tag(UUID?.none)
                     ForEach(drives.folders) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
+                .padPicker("drive-steam-target", target, [UUID?.none] + drives.folders.map { UUID?.some($0.id) })
             }
+
             if let error { Text(error).foregroundStyle(.red) }
         } header: { Text("External drives") } footer: {
             Text("Pick a folder on a USB or SSD drive, or a whole drive that already has games on it. Windows sees it as a drive letter and as C:\\External\\<name>. Find games adds the games on it to the library; Steam libraries on it (steamapps or SteamLibrary) show up in the Steam section. Install Steam games on picks where new Steam downloads go by default (each install can still pick another place); on a drive they go into <name>\\SteamLibrary. Unplugging the drive while a game runs will close it. Restart Madeira after adding a folder for Windows to list the new drive.")

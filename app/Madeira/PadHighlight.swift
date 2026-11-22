@@ -722,3 +722,55 @@ extension View {
     /// A sheet over the tabs: B closes it and A runs `accept` (PadSheet).
     func padSheet(accept: (() -> Void)? = nil) -> some View { modifier(PadSheet(accept: accept)) }
 }
+
+// MARK: - Settings rows (settings-pad-rows)
+
+/// Settings' pages (SettingsPageView) had a layer of their own but almost no items on it, so
+/// past the Settings tab's list the highlight had nowhere to go and only B worked (Cameron, Nov
+/// 21 2026: "when you get deep into setting the controller doesn't work the farther you get into
+/// tabs"). Each row of those pages is now an item: A flips a switch, steps a picker to its next
+/// choice, or presses a button or opens a link, as a tap does. env.MADEIRA_PAD_SETTINGS_ROWS = 0:
+/// as in 0.2.81 (only Console look and Cover size). Read once.
+enum PadSettingsRows {
+    static let on = MadeiraConfig.flag("MADEIRA_PAD_SETTINGS_ROWS")
+}
+
+extension View {
+    /// A Settings row the controller reaches (PadSettingsRows): A runs `press`.
+    @ViewBuilder func padRow(_ id: String, when: Bool = true, press: @escaping () -> Void) -> some View {
+        // padRowFill: a button row's outline is the whole row, as on Settings' list (NewLookPadFix.ringMatch).
+        if PadSettingsRows.on { padRowFill().padItem(id, cornerRadius: 12, when: when, inset: -6, press: press) } else { self }
+    }
+    /// A switch row: A flips it.
+    func padToggle(_ id: String, _ isOn: Binding<Bool>, when: Bool = true) -> some View {
+        padRow(id, when: when) { isOn.wrappedValue.toggle() }
+    }
+    /// A picker row: A steps to the next of `values` (after the last, the first).
+    func padPicker<T: Equatable>(_ id: String, _ selection: Binding<T>, _ values: [T], when: Bool = true) -> some View {
+        padRow(id, when: when && !values.isEmpty) { selection.wrappedValue = padNext(values, after: selection.wrappedValue) }
+    }
+    /// A slider row: A steps to the next of `values` (after the last, the first; a value between
+    /// two steps goes to the next step above it).
+    func padSlider(_ id: String, _ value: Binding<Double>, _ values: [Double], when: Bool = true) -> some View {
+        padRow(id, when: when && !values.isEmpty) {
+            let now = value.wrappedValue
+            value.wrappedValue = values.first(where: { $0 > now + 0.0001 }) ?? values[0]
+        }
+    }
+    /// A page pushed from a Settings page (Advanced › Logs, a log): B goes back a page, and the
+    /// system focus stays off its list as on the Settings page under it.
+    @ViewBuilder func padSettingsSubpage() -> some View {
+        if PadSettingsRows.on { modifier(PadSettingsForm()).modifier(NewLookSettingsChrome()) } else { self }
+    }
+}
+
+/// A Settings page's Form, as a game's pages are (Library.swift page(_:)): it scrolls to follow
+/// the highlight, so rows below the screen are laid out and reachable, and the system's focus
+/// stays off its rows while Madeira's highlight walks them (PadNoSystemFocus). Off with PadSettingsRows.
+struct PadSettingsForm: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if PadSettingsRows.on {
+            ScrollViewReader { reader in content.padScrollFollow(reader) }.padNoSystemFocus()
+        } else { content }
+    }
+}

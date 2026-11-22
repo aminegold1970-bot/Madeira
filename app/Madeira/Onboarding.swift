@@ -867,12 +867,15 @@ struct SteamSettingsSection: View {
             if let name = signIn.accountName {
                 LabeledContent("Signed in as", value: name)
                 Button("Sign out of Steam", role: .destructive) { confirmSignOut = true }
+                    .padRow("steam-sign-out") { confirmSignOut = true }
                 Picker("Status", selection: $status) {
                     ForEach(SteamOnlineStatus.allCases) { Text($0.title).tag($0) }
                 }
                 .onChange(of: status) { _, value in SteamOnlineStatus.current = value }
+                .padPicker("steam-status", $status, Array(SteamOnlineStatus.allCases))
             } else {
                 Button { open(.steamSignIn) } label: { Label("Sign in to Steam", systemImage: "person.crop.circle.badge.plus") }
+                    .padRow("steam-sign-in") { open(.steamSignIn) }
             }
             Picker("Game language", selection: $language) {
                 Text("Device language (\(SteamLanguage.name(SteamLanguage.device)))").tag("")
@@ -880,11 +883,13 @@ struct SteamSettingsSection: View {
             }
             .pickerStyle(.navigationLink)
             .onChange(of: language) { _, value in SteamLanguage.choose(value.isEmpty ? nil : value) }
+            .padPicker("steam-language", $language, [""] + SteamLanguage.all.map { $0.code })
             // Off: no Steam Cloud checks, transfers or prompts before Play (docs/STEAM_CLOUD.md).
             if SteamOwnedLibrary.enabled {
-                Toggle("Steam Cloud saves", isOn: $cloud.on)
+                Toggle("Steam Cloud saves", isOn: $cloud.on).padToggle("steam-cloud", $cloud.on)
                 Toggle("Downloads from PCs on this network", isOn: $lanOn)
                     .onChange(of: lanOn) { _, value in SteamLANSetting.enabled = value }
+                    .padToggle("steam-lan", $lanOn)
                 if lanOn {
                     LabeledContent("PC address") {
                         TextField("Automatic", text: $lanHost)
@@ -902,12 +907,15 @@ struct SteamSettingsSection: View {
             }
             if MadeiraDock.enabled {
                 Button { open(.dock) } label: { Label("Madeira Dock", systemImage: "shippingbox") }
+                    .padRow("steam-dock") { open(.dock) }
                 if let status = dock.status {
                     Text(status).font(.caption).foregroundStyle(.secondary)
                 }
             }
             if onboarding.available {
                 Button { onboarding.rerun() } label: { Label("Run setup again", systemImage: "wand.and.stars") }
+                    .padRow("steam-setup-again") { onboarding.rerun() }
+
             }
         } header: {
             Text("Steam")

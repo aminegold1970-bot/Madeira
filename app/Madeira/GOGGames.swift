@@ -601,8 +601,10 @@ struct GOGSettingsSection: View {
             if gog.signedIn {
                 LabeledContent("Signed in as", value: gog.accountName ?? "GOG account")
                 Button("Sign out of GOG", role: .destructive) { confirmSignOut = true }
+                    .padRow("gog-sign-out") { confirmSignOut = true }
             } else {
                 Button { open(.gogSignIn) } label: { Label("Sign in to GOG", systemImage: "person.crop.circle.badge.plus") }
+                    .padRow("gog-sign-in") { open(.gogSignIn) }
             }
         } header: {
             Text("GOG")

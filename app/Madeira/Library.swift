@@ -4194,11 +4194,13 @@ struct DisplayRateSettings: View {
 
     var body: some View {
         Section {
-            Toggle("Hold the display at its maximum rate", isOn: Binding(get: { hold }, set: { on in
+            let holdBinding = Binding(get: { hold }, set: { on in
                 hold = on
                 MadeiraConfig.set("env.MADEIRA_PROMOTE", on ? "1" : nil)
                 LogStore.shared.log("[runtime-settings] promote=\(on ? 1 : 0)")
-            }))
+            })
+            Toggle("Hold the display at its maximum rate", isOn: holdBinding)
+                .padToggle("dg-promote", holdBinding)
         } header: { Text("Display") } footer: {
             Text("Off by default. On a 120 Hz display, keeps the panel at 120 Hz during a game's 60 FPS limit so a frame that misses one refresh waits 8 ms instead of 17 ms. Uses more power.")
         }
@@ -4276,20 +4278,23 @@ enum SyncEngine: String, CaseIterable, Identifiable {
 struct MemoryHostTestRow: View {
     @State private var running = false
     @State private var last = ""
+    private func test() {
+        running = true
+        last = "Starting…"
+        MadeiraMemoryHostTest({ line in
+            LogStore.shared.log("[memhost] \(line)")
+            DispatchQueue.main.async { last = line }
+        }, {
+            DispatchQueue.main.async { running = false }
+        })
+    }
     var body: some View {
-        Button {
-            running = true
-            last = "Starting…"
-            MadeiraMemoryHostTest({ line in
-                LogStore.shared.log("[memhost] \(line)")
-                DispatchQueue.main.async { last = line }
-            }, {
-                DispatchQueue.main.async { running = false }
-            })
-        } label: {
+        Button(action: test) {
             Label(running ? "Testing extension memory…" : "Test extension memory", systemImage: "memorychip")
         }
         .disabled(running)
+        .padRow("mem-host-test", when: !running, press: { test() })
+
         if !last.isEmpty {
             Text(last).font(.caption).foregroundStyle(.secondary)
         }
@@ -4351,15 +4356,17 @@ struct RuntimeMemorySyncSettings: View {
     }
 
     private func mbPicker(_ title: String, key: String, value: Binding<Int>, choices: [Int],
-                          zero: String, label: @escaping (Int) -> String) -> some View {
-        Picker(title, selection: Binding(get: { value.wrappedValue }, set: { mb in
+                          zero: String, label: @escaping (Int) -> String, enabled: Bool = true) -> some View {
+        let selection = Binding(get: { value.wrappedValue }, set: { mb in
             value.wrappedValue = mb; changed = true
             MadeiraConfig.set(key, mb > 0 ? String(mb) : nil)
             LogStore.shared.log("[runtime-settings] \(key)=\(mb)")
-        })) {
+        })
+        return Picker(title, selection: selection) {
             ForEach(choices, id: \.self) { mb in Text(mb == 0 ? zero : label(mb)).tag(mb) }
             if !choices.contains(value.wrappedValue) { Text("\(value.wrappedValue) MB").tag(value.wrappedValue) }
         }
+        .padPicker("mem-\(key)", selection, choices, when: enabled)
     }
 
     var body: some View {
@@ -4370,45 +4377,55 @@ struct RuntimeMemorySyncSettings: View {
                      zero: L("Automatic"), label: Self.gb)
             mbPicker(L("Swap tier"), key: "swap-mb", value: $swapMB, choices: Self.swapChoices,
                      zero: L("Off"), label: Self.gb)
-            Picker("Swap coverage", selection: Binding(get: { coverage }, set: { mode in
+            let coverageBinding = Binding(get: { coverage }, set: { mode in
                 coverage = mode; changed = true
                 // With swap-mode = 2 no key means broad, so classic is written out.
                 MadeiraConfig.set("env.MADEIRA_SWAP_COVERAGE", mode.isEmpty ? (Self.swapModeBroad ? "classic" : nil) : mode)
                 LogStore.shared.log("[runtime-settings] swap-coverage=\(mode.isEmpty ? "classic" : mode)")
-            })) {
+            })
+            Picker("Swap coverage", selection: coverageBinding) {
                 ForEach(Self.coverageChoices, id: \.0) { Text($0.1).tag($0.0) }
                 if !Self.coverageChoices.contains(where: { $0.0 == coverage }) { Text(coverage).tag(coverage) }
             }
             .disabled(!tierOn)
+            // A greyed-out row is no item (settings-pad-rows), as it takes no tap.
+            .padPicker("mem-swap-coverage", coverageBinding, Self.coverageChoices.map { $0.0 }, when: tierOn)
             mbPicker("Donor pool", key: "donor-pool-mb", value: $donorPoolMB, choices: Self.donorPoolChoices,
-                     zero: "Off", label: Self.gb)
+                     zero: "Off", label: Self.gb, enabled: !(swapMB == 0 && !Self.donorAlone))
                 .disabled(swapMB == 0 && !Self.donorAlone)
             // ml2021: a 32-bit program's memory takes donor RAM but never the swap file unless asked
             // (madeira.cfg swap-wow64, virtual_ios.c ios_swap_wow64_policy).
-            Picker("32-bit programs", selection: Binding(get: { wow64 }, set: { choice in
+            let wow64Binding = Binding(get: { wow64 }, set: { choice in
                 wow64 = choice; changed = true
                 MadeiraConfig.set("swap-wow64", choice.isEmpty ? nil : choice)
                 LogStore.shared.log("[runtime-settings] swap-wow64=\(choice.isEmpty ? "donor" : choice)")
-            })) {
+            })
+            Picker("32-bit programs", selection: wow64Binding) {
                 ForEach(Self.wow64Choices, id: \.0) { Text($0.1).tag($0.0) }
                 if !Self.wow64Choices.contains(where: { $0.0 == wow64 }) { Text(wow64).tag(wow64) }
             }
             .disabled(!tierOn)
-            Picker("Sync engine", selection: Binding(get: { engine }, set: { choice in
+            .padPicker("mem-swap-wow64", wow64Binding, Self.wow64Choices.map { $0.0 }, when: tierOn)
+            let engineBinding = Binding(get: { engine }, set: { choice in
                 engine = choice; changed = true
                 SyncEngine.apply(choice)
                 LogStore.shared.log("[runtime-settings] sync-engine=\(choice.rawValue)")
-            })) {
+            })
+            Picker("Sync engine", selection: engineBinding) {
                 ForEach(SyncEngine.allCases) { Text($0.label).tag($0) }
             }
-            Toggle("Eco mode", isOn: Binding(get: { eco }, set: { on in
+            .padPicker("mem-sync-engine", engineBinding, Array(SyncEngine.allCases))
+            let ecoBinding = Binding(get: { eco }, set: { on in
                 eco = on; changed = true
                 MadeiraConfig.set("eco", on ? "1" : nil)
                 LogStore.shared.log("[runtime-settings] eco=\(on ? 1 : 0)")
-            }))
+            })
+            Toggle("Eco mode", isOn: ecoBinding)
+                .padToggle("mem-eco", ecoBinding)
             Button { open(.allSettings) } label: {
                 Label("All settings (\(ConfigCatalog.generated.count - Self.featuredKeys.count) more)", systemImage: "slider.horizontal.3")
             }
+            .padRow("mem-all-settings") { open(.allSettings) }
             MemoryHostTestRow()
         } header: { Text("Memory & sync") } footer: {
             VStack(alignment: .leading, spacing: 4) {
@@ -4444,6 +4461,7 @@ struct LibraryPointerSettings: View {
         Picker("Pointer mode", selection: mode) {
             Text("Absolute").tag("absolute"); Text("Relative").tag("relative"); Text("Touch").tag("touch")
         }.pickerStyle(.segmented)
+        .padPicker("ptr-mode", mode, ["absolute", "relative", "touch"], when: !compact)
         if compact {
             let note = input.touchMode ? L("Tap to position and click. Hold and move to drag. Two fingers: right click or scroll.")
                 : (input.relative ? L("Drag for mouse-look. Tap to click.") : L("Drag like a trackpad, tap to click."))
@@ -4464,7 +4482,11 @@ struct LibraryPointerSettings: View {
         LabeledContent("Touch sensitivity") {
             Slider(value: input.relative ? $input.sensRel : $input.sensAbs, in: 0.1...8)
         }
+        // A steps the sensitivity up through a few values, then back to the lowest.
+        .padSlider("ptr-sensitivity", input.relative ? $input.sensRel : $input.sensAbs, [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8], when: !compact)
         Toggle("Command works as Control", isOn: $input.commandIsControl)
+            .padToggle("ptr-command-control", $input.commandIsControl, when: !compact)
+
         Text(compact ? L("Command-C copies, Command-Z undoes.")
              : L("On the Wine desktop, a keyboard's Command key does what Control does in Windows programs: Command-C copies, Command-Z undoes. A tap of Command alone still opens the Start menu."))
             .font(.caption).foregroundStyle(.secondary)
@@ -4550,6 +4572,12 @@ struct GraphicsSettings: View {
             ForEach(choices, id: \.0) { Text($0.1).tag($0.0) }
             if !choices.contains(where: { $0.0 == value.wrappedValue }) { Text(other(value.wrappedValue)).tag(value.wrappedValue) }
         }
+        // A steps to the next choice (settings-pad-rows); a value not in `choices` steps to the first.
+        .padRow("gfx-\(key)", when: !choices.isEmpty) {
+            let choice = padNext(choices.map { $0.0 }, after: value.wrappedValue)
+            value.wrappedValue = choice
+            write(key, choice.isEmpty ? nil : choice)
+        }
     }
 
     private func note(_ text: String, warning: Bool = false) -> some View {
@@ -4630,6 +4658,12 @@ struct GraphicsSettings: View {
                 reload()
             }
             .disabled(!anySet)
+            .padRow("gfx-reset", when: anySet) {
+                for key in Self.keys.sorted() { MadeiraConfig.set(key, nil) }
+                LogStore.shared.log("[graphics-settings] reset: d3d9, d3d11, d3d12 and vulkan removed")
+                reload()
+            }
+
         } header: { Text("Graphics") } footer: {
             Text("These write d3d9 / d3d11 / d3d12 / vulkan into madeira.cfg; changes apply at the next session start. Per-game overrides go in the game's custom config lines (Advanced › This game's config).")
         }

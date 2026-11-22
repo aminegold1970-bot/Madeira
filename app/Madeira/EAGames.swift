@@ -528,8 +528,10 @@ struct EASettingsSection: View {
             if ea.signedIn {
                 LabeledContent("Signed in as", value: ea.accountName ?? "EA account")
                 Button("Sign out of EA", role: .destructive) { confirmSignOut = true }
+                    .padRow("ea-sign-out") { confirmSignOut = true }
             } else {
                 Button { open(.eaSignIn) } label: { Label("Sign in to EA", systemImage: "person.crop.circle.badge.plus") }
+                    .padRow("ea-sign-in") { open(.eaSignIn) }
             }
         } header: {
             Text("EA app")

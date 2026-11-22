@@ -115,14 +115,20 @@ struct BulkGameActionsSection: View {
     @State private var verifyCount = 0
     @State private var resetDone: Int?
 
+    private func askReset() { resetCount = BulkReset.eligible().count; resetDone = nil; confirmReset = true }
+    private func verifyPressed() {
+        if verify.running { showProgress = true } else { verifyCount = BulkVerify.items().count; confirmVerify = true }
+    }
+
     var body: some View {
         if BulkVerify.enabled {
+
             Section {
-                Button("Reset All Games to Recommended…") { resetCount = BulkReset.eligible().count; resetDone = nil; confirmReset = true }
+                Button("Reset All Games to Recommended…", action: askReset)
                     .disabled(verify.running)
-                Button(verify.running ? "Verifying… (\(verify.index) of \(verify.total))" : "Verify All Game Files…") {
-                    if verify.running { showProgress = true } else { verifyCount = BulkVerify.items().count; confirmVerify = true }
-                }
+                    .padRow("bulk-reset", when: !verify.running, press: { askReset() })
+                Button(verify.running ? "Verifying… (\(verify.index) of \(verify.total))" : "Verify All Game Files…", action: verifyPressed)
+                    .padRow("bulk-verify", press: { verifyPressed() })
             } header: { Text("All games") } footer: {
                 Text(resetDone != nil ? "Reset \(resetDone ?? 0) games to Recommended." : "Reset puts every game that has its own Recommended list back to it; your own lines in those games are replaced. Verify checks every installed game one after another and re-downloads what is missing or changed, and updates a game to the latest build. It is slow.")
             }

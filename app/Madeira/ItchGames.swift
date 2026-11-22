@@ -625,8 +625,10 @@ struct ItchSettingsSection: View {
             if itch.signedIn {
                 LabeledContent("Signed in as", value: itch.accountName ?? "itch.io account")
                 Button("Sign out of itch.io", role: .destructive) { confirmSignOut = true }
+                    .padRow("itch-sign-out") { confirmSignOut = true }
             } else {
                 Button { showSignIn = true } label: { Label("Sign in to itch.io", systemImage: "person.crop.circle.badge.plus") }
+                    .padRow("itch-sign-in") { showSignIn = true }
             }
         } header: {
             Text("itch.io")

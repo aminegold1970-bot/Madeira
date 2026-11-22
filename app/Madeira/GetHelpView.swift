@@ -1268,6 +1268,8 @@ struct DiscordLogButton: View {
                         if busy { Spacer(); ProgressView() }
                     }
                 }
+                .padRow("adv-discord-log", when: !busy, press: { make() })
+
             } else {
                 Button(action: make) {
                     HStack(spacing: 8) {

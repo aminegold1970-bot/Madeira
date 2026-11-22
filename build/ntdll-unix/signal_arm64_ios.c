@@ -526,6 +526,13 @@ static int ios_exc_handler_started = 0;
  * once before the exception server thread starts; MADEIRA_MACH_ALIGN_FAULT=0
  * turns it off. */
 static int ios_mach_align_fault_enabled = 1;
+/* [lse-fex] Set once before the exception server thread starts; MADEIRA_LSE_FEX=0 turns it off.
+ * ios_force_write_av: set by the misaligned-LSE emulator on the server thread right before it
+ * hands the fault to FEX, so the delivery below reports a WRITE access violation at the target
+ * (which makes FEX invalidate the page it holds translations of and restore write) instead of
+ * the alignment fault it really was. Cleared as soon as the delivery reads it. */
+static int ios_lse_fex_on = 1;
+static __thread int ios_force_write_av;
 static uintptr_t ios_exc_usd = 0;
 volatile int64_t ios_exc_x18_fixes = 0;
 volatile int64_t ios_exc_usd_fixes = 0;
@@ -3883,6 +3890,7 @@ static void *ios_mach_exception_thread( void *arg )
         if (kr == KERN_SUCCESS)
         {
             uintptr_t fault_addr = (uintptr_t)req->code[1];
+            ios_force_write_av = 0;   /* [lse-fex] never carried over from an earlier message */
 #ifdef WINE_IOS
             /* ml939: THE SUB-FLOOR SERVICE BELONGS HERE, NOT IN segv_handler.
              *
@@ -5070,7 +5078,44 @@ static void *ios_mach_exception_thread( void *arg )
                             default: nv = (cur < opnd) ? cur : opnd; break;      /* LDUMIN */
                             }
                             nv &= szmask;
-                            if (mach_vm_write( mach_task_self(), addr, (vm_offset_t)(uintptr_t)&nv,
+                            ios_force_write_av = 0;
+                            /* [lse-fex] A misaligned atomic that really changes bytes in a page FEX holds
+                             * translations of (logically write-protected: the host alias stays writable, so
+                             * mach_vm_write below would land behind FEX's back): hand FEX a WRITE access
+                             * violation at the target first, as the protected-store paths do. FEX
+                             * invalidates the page and restores write, the instruction is retried, faults
+                             * alignment again, and the write then lands with nothing stale left. The
+                             * Escapists 2: Mono's call patch changed bytes (old=0x3b new=0xef), FEX kept
+                             * the old translation, and the same patch then ran millions of times.
+                             * env.MADEIRA_LSE_FEX = 0 turns it off (read once at server start). */
+                            if (nv != cur && ios_lse_fex_on)
+                            {
+                                const uintptr_t head = (uintptr_t)addr, tail = (uintptr_t)addr + nbytes - 1;
+                                const int head_t = ios_alias_write_is_trapped( head );
+                                /* Cap: the same target forced more than 8 times in a row means FEX is not
+                                 * unprotecting it (a page it does not own); then write as before instead of
+                                 * risking the redelivery terminal. */
+                                static uintptr_t lse_fex_last;
+                                static unsigned lse_fex_repeat;
+                                if (lse_fex_last != addr) { lse_fex_last = addr; lse_fex_repeat = 0; }
+                                if ((head_t || ios_alias_write_is_trapped( tail )) && lse_fex_repeat++ < 8)
+                                {
+                                    static unsigned lse_fex_logs;
+                                    if (lse_fex_logs++ < 16)
+                                        dprintf( STDERR_FILENO, "[lse-fex] #%u insn=0x%08x size=%u addr=0x%llx: page is "
+                                                 "write-protected by FEX, dispatching a write fault to FEX before the write "
+                                                 "(MADEIRA_LSE_FEX=0 turns it off)\n",
+                                                 lse_fex_logs, insn, nbytes, (unsigned long long)addr );
+                                    fault_addr = head_t ? head : tail;
+                                    ios_force_write_av = 1;
+                                    goto dispatch_guest_fault;
+                                }
+                            }
+                            /* [swp-noop] The memory already holds the value: the atomic changes nothing, so
+                             * it is complete as a read (Mono rewrites the same call target millions of
+                             * times). Same switch as the ml626 path: env.MADEIRA_SWP_NOOP = 0 turns it off. */
+                            if (!(ios_swp_noop_on > 0 && nv == cur) &&
+                                mach_vm_write( mach_task_self(), addr, (vm_offset_t)(uintptr_t)&nv,
                                                nbytes ) != KERN_SUCCESS)
                                 goto skip_unaligned_backpatch;  /* write failed: honest AV path */
                             if (Rt != 31) state.__x[Rt] = cur;
@@ -8753,6 +8798,10 @@ static void ios_setup_mach_exception_handler( thread_t pe_thread, uintptr_t teb,
         {
             const char *e = getenv( "MADEIRA_MACH_ALIGN_FAULT" );
             ios_mach_align_fault_enabled = !(e && e[0] == '0');
+            e = getenv( "MADEIRA_LSE_FEX" );
+            ios_lse_fex_on = !(e && e[0] == '0');
+            e = getenv( "MADEIRA_SWP_NOOP" );
+            ios_swp_noop_on = !(e && e[0] == '0');
             if (!ios_mach_align_fault_enabled)
                 ERR("[unaligned-atomic] Mach-path alignment classification DISABLED by "
                     "MADEIRA_MACH_ALIGN_FAULT=0: alignment faults are delivered as c0000005 there\n");
@@ -10335,8 +10384,11 @@ static int ios_mach_deliver_guest_exception_inner( thread_t thread, arm_thread_s
          * MADEIRA_MACH_ALIGN_FAULT=0 restores the old classification (every
          * data abort here is c0000005) for a same-build A/B; it is read once
          * when the exception server starts, never from this thread. */
-        is_align = ios_mach_align_fault_enabled &&
+        const int force_av = ios_force_write_av;
+        ios_force_write_av = 0;
+        is_align = !force_av && ios_mach_align_fault_enabled &&
                    (esr_ec == 0x24 || esr_ec == 0x25) && (esr & 0x3F) == 0x21;
+        if (force_av) rec.ExceptionInformation[0] = EXCEPTION_WRITE_FAULT;   /* [lse-fex] */
         if (is_align)
         {
             uint32_t a_insn = 0;
@@ -10897,6 +10949,7 @@ static int ios_mach_deliver_guest_exception( thread_t thread, arm_thread_state64
     r = ios_mach_deliver_guest_exception_inner( thread, state, neon, have_neon,
                                                 exception, fault_addr, thread_teb );
     ios_in_mach_exc = 0;
+    ios_force_write_av = 0;   /* [lse-fex] */
     return r;
 }
 #endif  /* WINE_IOS */

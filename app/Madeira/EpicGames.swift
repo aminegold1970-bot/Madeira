@@ -527,8 +527,10 @@ struct EpicSettingsSection: View {
                 LabeledContent("Signed in as", value: epic.accountName ?? "Epic Games account")
                 EpicCloudSettingRows()
                 Button("Sign out of Epic Games", role: .destructive) { confirmSignOut = true }
+                    .padRow("epic-sign-out") { confirmSignOut = true }
             } else {
                 Button { open(.epicSignIn) } label: { Label("Sign in to Epic Games", systemImage: "person.crop.circle.badge.plus") }
+                    .padRow("epic-sign-in") { open(.epicSignIn) }
             }
         } header: {
             Text("Epic Games")
