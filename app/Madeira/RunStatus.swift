@@ -471,7 +471,20 @@ struct FluxGridPage: View {
     }
 
     private var filter: StoreFilter { StoreFilter(rawValue: filterRaw) ?? .all }
-    private var shown: [LibraryReadyGame] { games.filter(filter.keeps) }
+    /// (stock-apple-stage2) The game played last, big, with Play and Game Page, over the grid: the
+    /// classic Library's top card (NewLookBanner), which the grid left out on iPhone since 0.2.84
+    /// (Cameron, Nov 22: "it doesn't show last played"). iPhone, under All, once a game was played;
+    /// an iPad keeps the picked game's header instead. Its game is not in the grid too (Nov 11).
+    private var banner: LibraryReadyGame? {
+        guard StockApple.stage2, filter == .all, UIDevice.current.userInterfaceIdiom != .pad,
+              let first = games.first, first.played != nil else { return nil }
+        return first
+    }
+    private var shown: [LibraryReadyGame] {
+        let kept = games.filter(filter.keeps)
+        guard let banner else { return kept }
+        return kept.filter { $0.id != banner.id }
+    }
     private var picked: LibraryReadyGame? { shown.first { $0.id == pickedID } ?? shown.first }
 
     var body: some View {
@@ -495,7 +508,16 @@ struct FluxGridPage: View {
                                     .frame(maxWidth: .infinity, alignment: .trailing)
                                     .id("pad-top")
                                 Text(L("Library")).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                                if StockApple.stage2, !games.isEmpty {
+                                    // (stock-apple-stage2) The classic Library's count line.
+                                    Text(games.count == 1 ? L("1 game · last played first")
+                                         : String(format: L("%@ games · last played first"), String(games.count)))
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
                                 stockFilter
+                                if let game = banner {
+                                    NewLookBanner(game: game, wide: false, play: { play(game.entry) }, open: { open(game.entry) })
+                                }
                                 // A wide page keeps the picked game's short header (name, rating pill, Play,
                                 // Game Page) under the filter, on the plain background.
                                 if pad, let game = picked { header(game) }
@@ -519,7 +541,10 @@ struct FluxGridPage: View {
                     .padScrollFollow(reader)
                     .onChange(of: top) { _, _ in
                         pickedID = nil
-                        if let first = shown.first {
+                        // (stock-apple-stage2) The tab tapped again: back to the very top, with the last played card.
+                        if banner != nil {
+                            withAnimation(reduceMotion ? nil : .default) { reader.scrollTo("pad-top", anchor: .top) }
+                        } else if let first = shown.first {
                             withAnimation(reduceMotion ? nil : .default) { reader.scrollTo(first.padID, anchor: .top) }
                         }
                     }
@@ -564,8 +589,11 @@ struct FluxGridPage: View {
         filterRaw = new.rawValue
         LogStore.shared.log("[grid-library] filter \(new.rawValue)")
         guard follow, PadHighlight.enabled, PadHighlight.shared.shown else { return }
-        let first = games.first(where: new.keeps)
-        PadHighlight.shared.move(to: first?.padID ?? (StockApple.on ? "gr-filter" : "gr-chip-" + new.rawValue), scroll: true)
+        // (stock-apple-stage2) The first cover the grid shows: under All the last played game is the
+        // card over the grid, not a cover, so its Play when nothing else is there.
+        let first = StockApple.stage2 ? shown.first : games.first(where: new.keeps)
+        let none = StockApple.stage2 && banner != nil ? "banner-play" : (StockApple.on ? "gr-filter" : "gr-chip-" + new.rawValue)
+        PadHighlight.shared.move(to: first?.padID ?? none, scroll: true)
     }
 
     /// The selected game's art over the whole page, darkening towards the covers so their
@@ -665,6 +693,9 @@ struct FluxGridPage: View {
                     FluxGridCover(game: game, on: on, marks: RunBadge.enabled && marks)
                 }
                 .buttonStyle(LibraryCardButtonStyle())
+                // (stock-apple-stage2) Touch and hold lifts the cover with its own rounded corners, not
+                // the square around them. Off: no preview shape, as in 0.2.87.
+                .modifier(StockApplePreviewShape())
                 .contextMenu { menu(game) }
                 // A plays; Menu and (press to play) Y open the game's page; X (press to play) changes the filter.
                 .padItem(game.padID, cornerRadius: 12, grid: "library",
@@ -722,7 +753,10 @@ struct FluxGridCover: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(on && !StockApple.on ? Color.primary.opacity(0.85) : Color.primary.opacity(0.12), lineWidth: on && !StockApple.on ? 2.5 : 0.5))
             .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
-            .scaleEffect(pressed ? 0.95 : 1)
+            // (stock-apple-stage2) No shrink on press: touch and hold, the cover shrank while the menu's
+            // preview was being taken, then sprang back under it (Cameron, Nov 22: the popup flickers).
+            // Apple's own grids have only the menu's lift. Off (env.MADEIRA_STOCK_APPLE_2 = 0): as in 0.2.87.
+            .scaleEffect(pressed && !StockApple.stage2 ? 0.95 : 1)
             .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7), value: pressed)
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
@@ -731,6 +765,17 @@ struct FluxGridCover: View {
             .accessibilityHint(PressToPlay.enabled ? L("Starts the game. Touch and hold for more.")
                                : (on ? L("Opens the game's page") : L("Shows this game")))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// (stock-apple-stage2) The cover's rounded corners for touch and hold's lifted preview.
+private struct StockApplePreviewShape: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if StockApple.stage2 {
+            content.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            content
+        }
     }
 }
 

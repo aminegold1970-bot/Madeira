@@ -276,7 +276,9 @@ check('ContentUnavailableView.search(text: query)' in look and look.count('Conte
 check('.navigationBarTitleDisplayMode(.large)' in library[library.index('struct NewLookTabRoot'):],
       "every tab: Apple's large title")
 check('guard pressed.0 == id, last.visible else { return }' in pad and 'if owner == nil || items[id]?.owner == owner' in pad
-      and 'PadHighlight.shared.pop(name, token: token)' in pad,
+      # (stock-apple-stage2) A page's layer leaves through leave(), which pops it unless a page over it covers it.
+      and ('PadHighlight.shared.pop(name, token: token)' in pad
+           or ('PadHighlight.shared.leave(name, token: token)' in pad and 'pop(name, token: token)' in pad)),
       "a hidden tab's items and pages never take the controller from the open tab")
 check('if command == "accept" || command == "menu", onGhost {' in pad and 'UIScreen.main' not in pad.replace('?? UIScreen.main.bounds.size', ''),
       'A on an item that is gone puts the highlight somewhere real first; the window, not the screen, is measured')

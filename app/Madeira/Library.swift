@@ -7113,7 +7113,7 @@ extension LibraryDetail {
                         .clipShape(RoundedRectangle(cornerRadius: NewLook.coverRadius, style: .continuous))
                     VStack(alignment: .leading, spacing: 12) {
                         Text(entry.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                        if RunBadge.enabled, entry.desktop != true { RunStatusPill(entry: entry) { runWhy = true } }
+                        if RunBadge.enabled, entry.desktop != true, !StockApple.stage2 { RunStatusPill(entry: entry) { runWhy = true } }
                         if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                         LibraryBadges(entry: entry)
                         playButton.frame(maxWidth: 360)
@@ -7126,7 +7126,7 @@ extension LibraryDetail {
                 }
                 Text(entry.title).font(cover ? Font.largeTitle.bold() : Font.title.bold()).accessibilityAddTraits(.isHeader)
                 // (run-badge-grid) "Does it run?" under the name; a tap or Y opens "Why this rating".
-                if RunBadge.enabled, entry.desktop != true { RunStatusPill(entry: entry) { runWhy = true } }
+                if RunBadge.enabled, entry.desktop != true, !StockApple.stage2 { RunStatusPill(entry: entry) { runWhy = true } }
                 if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                 LibraryBadges(entry: entry)
                 playButton
@@ -7156,6 +7156,12 @@ extension LibraryDetail {
 
     /// The settings: the quick switches, then each group of pages.
     @ViewBuilder private var lookSettings: some View {
+        // (stock-apple stage 2) "Does it run?" as the page's first row, as a list row of Apple's own
+        // (the stage 1 mockup Cameron approved): the tier's symbol and word, its device, and Retest
+        // suggested. It opens "Why this rating", a sheet, so no chevron (Apple rulebook 9.29).
+        if StockApple.stage2, RunBadge.enabled, entry.desktop != true {
+            Section { runStatusRow }
+        }
         // What you change while playing sits on the game's own page (Apple rulebook 11.24).
         Section {
             HStack(spacing: 12) {
@@ -7195,6 +7201,31 @@ extension LibraryDetail {
                 if let title = lookGroupTitle(group) { Text(title) }
             }
         }
+    }
+
+    /// (stock-apple stage 2) The rating row: A or a tap opens "Why this rating" (Y does too, as before).
+    private var runStatusRow: some View {
+        let status = RunStatusStore.status(entry)
+        return Button { runWhy = true } label: {
+            HStack(spacing: 12) {
+                NewLookBadge(symbol: status.tier.symbol, color: status.tier.color)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(status.tier.word).foregroundStyle(Color.primary)
+                    if let result = status.result, result.device != "unknown" {
+                        Text(L(result.device)).font(.subheadline).foregroundStyle(Color.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if status.retest {
+                    Label(L("Retest suggested"), systemImage: RunTier.retestSymbol)
+                        .labelStyle(.titleAndIcon).font(.subheadline).foregroundStyle(Color.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(L("Shows why this game has this rating"))
+        .padItem("gp-run-status", cornerRadius: 12, inset: -6) { runWhy = true }
     }
 
     /// Get Help, and Uninstall at the very bottom (a destructive choice goes last: Apple rulebook 9.21).

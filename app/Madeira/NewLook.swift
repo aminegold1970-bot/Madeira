@@ -623,7 +623,7 @@ struct NewLookDownloadsPage: View {
     var body: some View {
         Group {
             // Off: the list, built as it always was (no wrapper around it).
-            if FluxLook.allowed, consoleLook {
+            if FluxLook.allowed, consoleLook, !StockApple.stage2 {
                 GeometryReader { geo in
                     if geo.size.width >= FluxLook.splitWidth, !typeSize.isAccessibilitySize, !downloads.rows.isEmpty {
                         fluxSplit(geo.size.width)

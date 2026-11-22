@@ -88,6 +88,12 @@ import GameController
         /// (run-badge-grid) Y on this layer when the highlighted item has no Y of its own
         /// (a game page: "Why this rating"). nil: Y is Search, as before.
         var alt: (() -> Void)? = nil
+        /// (pad-layer-keep) A page another page was pushed over: its view is off screen but still in
+        /// the stack, so its layer stays (with the item to go back to) until it shows again.
+        var covered = false
+        /// (pad-layer-keep) A page whose covered page under it showed again: it is going (a swipe
+        /// back, or Back), and closes on its own onDisappear. A cancelled swipe makes it live again.
+        var leaving = false
     }
     private var layers: [Layer] = [Layer(name: PadLayer.root, back: nil, play: nil, start: nil, returnTo: nil)]
     var top: Layer { layers[layers.count - 1] }
@@ -138,15 +144,37 @@ import GameController
 
     func push(_ name: String, start: String?, back: (() -> Void)?, play: (() -> Void)?, accept: (() -> Void)? = nil,
               token: UUID? = nil, page: Bool = false, alt: (() -> Void)? = nil) {
+        // (pad-layer-keep) A covered page shown again (a page pushed over it went back): it keeps the
+        // item it goes back to, and the pages over it go (they close a moment later on their own).
+        var kept: String??
         if let i = layers.firstIndex(where: { token != nil ? $0.token == token : $0.name == name }), i > 0 {
+            if PadLayerKeep.on, layers[i].covered, i < layers.count - 1 {
+                // It goes on top with its own item to go back to; the pages that were over it stay,
+                // marked leaving, so a swipe back that is called off can put them back (leave()).
+                // The highlight goes to the row that opened the page over it.
+                let old = layers.remove(at: i)
+                let resume = layers[i].returnTo
+                for j in i..<layers.count { layers[j].leaving = true }
+                layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: old.returnTo,
+                                    accept: accept, token: token, page: page, alt: alt))
+                entering = nil
+                layerName = name
+                if shown {
+                    move(to: resume.flatMap { items[$0]?.layer == name ? $0 : nil }
+                         ?? start.flatMap { items[$0] != nil ? $0 : nil } ?? first(in: name), scroll: true)
+                }
+                LogStore.shared.log("[pad-highlight] layer \(name) shown again")
+                return
+            }
+            if layers[i].covered { kept = .some(layers[i].returnTo) }
             layers.removeSubrange(i...)
         }
         // The item to come back to: only one on the layer under it (a page reopened in another
         // tab must not come back to an item of the tab it was opened from).
         // (None while a tab change is under way: the old tab's item is not on this tab.)
-        let returnTo = entering != nil ? nil : focus.flatMap { id in
+        let returnTo = kept ?? (entering != nil ? nil : focus.flatMap { id in
             items[id]?.layer == top.name || grids.values.contains(where: { $0.ids.contains(id) }) ? id : nil
-        }
+        })
         layers.append(Layer(name: name, back: back, play: play, start: start, returnTo: returnTo, accept: accept, token: token, page: page, alt: alt))
         entering = nil
         layerName = name
@@ -160,13 +188,51 @@ import GameController
         guard let i = layers.firstIndex(where: { $0.name == name }) else { return }
         layers[i].back = back; layers[i].play = play
     }
+    /// (pad-layer-keep) A layer's view went off screen (PadLayerModifier.onDisappear). A page with
+    /// another page pushed over it is only covered: SwiftUI's NavigationStack calls onDisappear on
+    /// the page under a push (Apple forums 718738; oleb.net "Understanding SwiftUI view lifecycles"),
+    /// and 0.2.84-0.2.87 closed the game page's layer on every push and opened it again on the way
+    /// back (Cameron's log: "layer game closed / close game page (now the library)" on each
+    /// sub-page). Anything else closes as before. env.MADEIRA_PAD_LAYER_KEEP = 0: always closes.
+    func leave(_ name: String, token: UUID?) {
+        // A swipe back that was called off: the page under came back on top (push, above) and now goes
+        // again, while the pages over it that were leaving stay on screen. It goes back under them,
+        // covered, and they are live again.
+        if PadLayerKeep.on, let token, let i = layers.lastIndex(where: { $0.token == token }), i > 0,
+           i == layers.count - 1, layers[i].page, let k = layers.firstIndex(where: \.leaving), k < i {
+            var layer = layers.remove(at: i)
+            layer.covered = true
+            layers.insert(layer, at: k)
+            for j in (k + 1)..<layers.count { layers[j].leaving = false }
+            layerName = top.name
+            if shown { move(to: first(in: top.name), scroll: false) }
+            LogStore.shared.log("[pad-highlight] layer \(name) covered again (back called off)")
+            return
+        }
+        if PadLayerKeep.on, let token, let i = layers.lastIndex(where: { $0.token == token }), i > 0,
+           i < layers.count - 1, layers[i].page, !layers[i].leaving, layers[(i + 1)...].allSatisfy(\.page) {
+            layers[i].covered = true
+            LogStore.shared.log("[pad-highlight] layer \(name) covered")
+            return
+        }
+        pop(name, token: token)
+    }
+
     func pop(_ name: String, token: UUID? = nil) {
         guard let i = layers.lastIndex(where: { token != nil ? $0.token == token : $0.name == name }), i > 0 else { return }
         // Only this layer goes: a layer over it (the starting screen over a game page that the
         // session replaced) stays, and the highlight moves back only when this one was on top.
         let wasTop = i == layers.count - 1
-        let back = layers[i].returnTo
+        var back = layers[i].returnTo
         layers.remove(at: i)
+        // (pad-layer-keep) Pages left covered under it whose views are gone too (the tab went back to
+        // its first page, or another tab took over): they close with it, and the highlight goes back
+        // to what opened the lowest of them (the game's cover), not to a row of a page that is gone.
+        while PadLayerKeep.on, wasTop, layers.count > 1, top.covered {
+            LogStore.shared.log("[pad-highlight] layer \(top.name) closed (was covered)")
+            back = top.returnTo
+            layers.removeLast()
+        }
         layerName = top.name
         LogStore.shared.log("[pad-highlight] layer \(name) closed")
         guard wasTop else {
@@ -630,7 +696,7 @@ struct PadLayerModifier: ViewModifier {
             .environment(\.padLayer, name)
             .environment(\.padLayerAlt, nil)
             .onAppear { PadHighlight.shared.push(name, start: start, back: back, play: play, accept: accept, token: token, page: page, alt: alt) }
-            .onDisappear { PadHighlight.shared.pop(name, token: token) }
+            .onDisappear { PadHighlight.shared.leave(name, token: token) }
     }
 }
 
@@ -836,12 +902,22 @@ struct StockAppleLift: ViewModifier {
 
 /// (pad-pop-keep) A sub-page closing late never moves a highlight that is already on the page under it
 /// (PadHighlight.pop). env.MADEIRA_PAD_POP_KEEP = 0: as in 0.2.84. Read once.
+/// (pad-layer-keep) A page with another page pushed over it keeps its layer (PadHighlight.leave).
+/// env.MADEIRA_PAD_LAYER_KEEP = 0: as in 0.2.87. Read once.
+enum PadLayerKeep {
+    static let on = MadeiraConfig.flag("MADEIRA_PAD_LAYER_KEEP")
+}
+
 enum PadPopKeep {
     static let on = MadeiraConfig.flag("MADEIRA_PAD_POP_KEEP")
 }
 
 enum StockApple {
     static let on = MadeiraConfig.flag("MADEIRA_STOCK_APPLE")
+    /// Stage 2 (Nov 22 2026, Cameron's yes): the game page's rating as a list row, and the Stores,
+    /// Settings and Downloads tabs as Apple's plain lists on a wide iPad too (no rail beside a stage).
+    /// env.MADEIRA_STOCK_APPLE_2 = 0: as in 0.2.87. Needs stage 1 on. Read once.
+    static let stage2 = on && MadeiraConfig.flag("MADEIRA_STOCK_APPLE_2")
     /// The ring's color: the label color (white in dark mode), the same on every screen; 0.2.84 used
     /// the accent color, which a tint above the item could change.
     static var ring: Color { on ? Color.primary : Color.accentColor }

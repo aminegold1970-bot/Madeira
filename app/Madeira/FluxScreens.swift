@@ -133,7 +133,7 @@ struct FluxStoresRoot<Classic: View>: View {
 
     var body: some View {
         // Off: the list, built as it always was (no wrapper around it).
-        if FluxLook.allowed, consoleLook {
+        if FluxLook.allowed, consoleLook, !StockApple.stage2 {
             GeometryReader { geo in
                 // The largest text sizes keep the list: a rail's rows have no room for them.
                 if geo.size.width >= FluxLook.splitWidth, !typeSize.isAccessibilitySize {
@@ -206,7 +206,7 @@ struct FluxSettingsRoot<Classic: View>: View {
     var body: some View {
         Group {
             // Off: the list, built as it always was (no wrapper around it).
-            if FluxLook.allowed, consoleLook {
+            if FluxLook.allowed, consoleLook, !StockApple.stage2 {
                 GeometryReader { geo in
                     // The largest text sizes keep the list: a rail's rows have no room for them.
                     if geo.size.width >= FluxLook.splitWidth, !typeSize.isAccessibilitySize {
