@@ -142,7 +142,7 @@ index 4205989..7a4b728 100644
 +static_assert(sizeof(IosCmFexThread) == 8 * 62 && sizeof(IosCmFexExc) == 816, "mirrored in signal_arm64ec.c");
 +
 +extern "C" uint32_t BTCpu64IosCrashMailerData(uint32_t Op, void* Buf, uint32_t Size) {
-+  if (!Buf || !IosCrashMailerOn()) {
++  if (!Buf || !Exception::IosCrashMailerOn()) {
 +    return 0;
 +  }
 +  if (Op == 0) {
@@ -169,17 +169,17 @@ index 4205989..7a4b728 100644
 +    }
 +    T->Dr[4] = State.Dr6;
 +    T->Dr[5] = State.Dr7;
-+    T->RingSeq = IosAssertRingSeq.load(std::memory_order_relaxed);
++    T->RingSeq = Exception::IosAssertRingSeq.load(std::memory_order_relaxed);
 +    T->BlockRing = reinterpret_cast<uint64_t>(Thread->CurrentFrame->IosBlockRing);
 +    return 1;
 +  }
 +  if (Op == 1) {
 +    const uint32_t Max = Size / sizeof(IosCmFexExc);
 +    auto* Out = static_cast<IosCmFexExc*>(Buf);
-+    const uint64_t Now = IosAssertRingSeq.load(std::memory_order_relaxed);
++    const uint64_t Now = Exception::IosAssertRingSeq.load(std::memory_order_relaxed);
 +    uint32_t N = 0;
 +    for (uint64_t k = 0; k < 64 && k < Now && N < Max; k++) {
-+      const auto& E = IosAssertRing[(Now - k) % 64];
++      const auto& E = Exception::IosAssertRing[(Now - k) % 64];
 +      std::atomic_thread_fence(std::memory_order_acquire);
 +      if (E.Seq != Now - k) {
 +        continue; // being rewritten
