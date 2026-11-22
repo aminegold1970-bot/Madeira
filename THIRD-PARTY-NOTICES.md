@@ -133,10 +133,21 @@ Madeira thanks BOR1NG for this work. It is used in these fixes:
 | Overwatch 2 debug registers (`env.MADEIRA_EC_DEBUG_REGS = 0` off) | `wine/dlls/ntdll/signal_arm64ec.c`, FEX `Module.cpp` | The x86 debug registers pass through a thread's context (the idea is cited from MetalSharp-Wine `4614051`). |
 | Overwatch 2 XSAVE state revert (`env.MADEIRA_EC_XSTATE_REVERT = 0` off) | `wine/dlls/ntdll/signal_arm64ec.c`, `wine/dlls/ntdll/unix/system.c` | Credit in the source comments: BOR1NG, MetalSharp-Wine. |
 | Intel flag behaviour (`env.MADEIRA_FEX_INTEL_FLAGS = 1` on, off by default) | `build/fex-patches/0010-fexcore-intel-flags.patch` (FEXCore `ALUOps.cpp`, `OpcodeDispatcher.cpp/.h`, `OpcodeDispatcher/Flags.cpp`) | Where x86 leaves a flag undefined, the emulator gives what Intel hardware gives (MetalSharp `fex/0031`). |
+| Overwatch 2 clock and CPU speed (`env.MADEIRA_EC_TSC_MHZ = 0` off; MetalSharp-Wine patch 0134, LGPL) | `wine/dlls/ntdll/unix/system.c`, `wine/programs/wineboot/wineboot.c` | The CPU speed the system reports follows the timer's own frequency. Credit: BOR1NG (Avery Felts). |
+| Overwatch 2 x64 context fields (`env.MADEIRA_EC_CTX_X64_FIELDS = 0` off; MetalSharp-Wine d100ac4215, LGPL) | `wine/dlls/ntdll/signal_arm64ec.c` | The x64 fields of a thread context are carried through. Credit: BOR1NG (Avery Felts). |
 
 As that code is AGPL-3.0, the complete corresponding source of every build that contains it is published with that
 build's release at <https://github.com/camhoc/Madeira> (AGPL-3.0 section 13). Madeira's own code remains
 GPL-3.0-or-later (GPL-3.0 section 13 and AGPL-3.0 section 13 let the two be combined).
+
+## Code from Mullion (LGPL-2.1-or-later)
+
+Nightly 0.2.89 and later contain six Direct3D 11 fixes ported from **Mullion** (<https://github.com/dttdrv/mullion>, by
+dttdrv and contributors, a DXMT fork under **LGPL-2.1-or-later**, the same license as the DXMT files they touch): a null
+FinishCommandList, illegal constant-buffer ranges, releasing an object already at zero, a draw with no vertex shader,
+fences on video-support devices, and fence events. The change is `src/d3d11` and `src/util/util_mullion_fix.hpp` in the
+`dxmt` folder; each call site names the Mullion commit it came from. Off switch: `env.MADEIRA_DXMT_MULLION_FIXES = 0`
+(and one switch per fix). Thank you, dttdrv.
 
 ## Code from BCD (thebcd69/bcd-games)
 

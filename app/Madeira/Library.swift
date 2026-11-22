@@ -2654,10 +2654,30 @@ struct LibraryCells<Item: Identifiable, Cell: View>: View {
     let layout: String
     let width: CGFloat
     @ViewBuilder let cell: (_ item: Item, _ list: Bool, _ dense: Bool) -> Cell
+    /// (store-grid-match) The Library grid's own settings: Games per row and Cover size.
+    @AppStorage(GridLibrary.perRowKey) private var perRow = 0
+    @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
     var body: some View {
         if layout == "list" || layout == "compactList" {
             let dense = layout == "compactList"
             LazyVStack(spacing: dense ? 4 : 8) { ForEach(items) { item in cell(item, true, dense) } }
+        } else if StoreGridMatch.on, layout == "cards" {
+            // (store-grid-match) A store's covers per row and gaps are the Library grid's
+            // (GridLibrary.columns, FluxGridPage.grid): Games per row and Cover size change both
+            // (Cameron, Nov 22: "the library change for about per row should also effect stores").
+            // An iPad window narrower than a phone sideways (Slide Over, Split View, Stage Manager)
+            // counts as a phone, and no card is narrower than 90 pt there, so a narrow window or the
+            // console split's stage never squeezes six cards in (second review, Nov 22).
+            let screen = UIScreen.main.bounds.size
+            let pad = UIDevice.current.userInterfaceIdiom == .pad
+            let wanted = GridLibrary.columns(perRow: perRow, coverStep: NewLook.coverStep(coverWidth),
+                                             pad: pad && width >= 600, sideways: screen.width > screen.height)
+            let count = pad ? max(2, min(wanted, Int((width + 12) / (90 + 12)))) : wanted
+            let spacing: CGFloat = count >= 6 ? 12 : 16
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: count),
+                      alignment: .leading, spacing: spacing) {
+                ForEach(items) { item in cell(item, false, false) }
+            }
         } else {
             let compact = layout == "compact"
             let width = max(1, min(self.width, 1100) - 32)
@@ -2671,6 +2691,12 @@ struct LibraryCells<Item: Identifiable, Cell: View>: View {
             }.frame(maxWidth: .infinity, alignment: .center)
         }
     }
+}
+
+/// (store-grid-match) Stores' cover grids follow the Library grid's covers per row and size.
+/// env.MADEIRA_STORE_GRID_MATCH = 0: as before (up to 164 pt cards on a page up to 1100 pt wide).
+enum StoreGridMatch {
+    static let on = GridLibrary.enabled && MadeiraConfig.flag("MADEIRA_STORE_GRID_MATCH")
 }
 
 // MARK: - Group by rules (Foundation only; tests/host/check-library-groups.py compiles this part)
@@ -6890,7 +6916,7 @@ extension LibraryView {
         switch route {
         case .store(let store):
             // Pull down refreshes the stores' lists (the Steam page says "Pull down to load your Steam library").
-            NewLookScrollPage(refresh: { await SteamGamesSection.refresh() }) { width in
+            NewLookScrollPage(refresh: { await SteamGamesSection.refresh() }, maxWidth: StoreGridMatch.on ? .infinity : 1100) { width in
                 NewLookStorePage(store: store, width: width, open: { selected = $0 }, add: { browser = true },
                                  shown: { lookOpenPending(store) })
             }

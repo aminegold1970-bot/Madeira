@@ -96,11 +96,14 @@ extension View {
 struct NewLookScrollPage<Content: View>: View {
     var refresh: (() async -> Void)? = nil
     var top = 0
+    /// The page's widest: 1100 pt. (store-grid-match) A store's page spans the screen as the
+    /// Library's grid does, so its covers come out the Library's size.
+    var maxWidth: CGFloat = 1100
     @ViewBuilder var content: (CGFloat) -> Content
     var body: some View {
         GeometryReader { geo in
             let side: CGFloat = geo.size.width >= 700 ? 28 : 16
-            let width = min(geo.size.width, 1100) - side * 2
+            let width = min(geo.size.width, maxWidth) - side * 2
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -110,7 +113,7 @@ struct NewLookScrollPage<Content: View>: View {
                     .padding(.horizontal, side)
                     .padding(.top, 12)
                     .padding(.bottom, 32)
-                    .frame(maxWidth: 1100, alignment: .leading)
+                    .frame(maxWidth: maxWidth, alignment: .leading)
                     .frame(maxWidth: .infinity)
                 }
                 .modifier(NewLookRefresh(refresh: refresh))
