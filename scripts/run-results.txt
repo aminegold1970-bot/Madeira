@@ -103,3 +103,8 @@ hand | title:satisfactory | env.MADEIRA_X64_IMAGE_NOCOPY = 1 | INDEX-wave19.md:1
 hand | title:satisfactory | env.MADEIRA_EC_HOOK_TRACE = 0 | INDEX-wave19.md:139 + GameRecommendations.swift satisfactorySteam comment
 hand | title:satisfactory | rp-carry = 1 | INDEX-wave19.md:139 + GameRecommendations.swift satisfactorySteam comment
 hand | title:satisfactory | rp-discard = 1 | INDEX-wave19.md:139 + GameRecommendations.swift satisfactorySteam comment
+
+# Nov 22 2026 "sync all" rows (run-status-sync-nov22; newer build wins over the older rows)
+steam:2357570,title:overwatch | Overwatch 2 | iPad | doesntRun | 0.2.84 | Old hang gone; stops about 64 s in (exit C00000E5) | log ow2-0.2.84-ipad-2026-11-22-61524411 (NtTerminateProcess 0xC00000E5) | - | -
+steam:311210 | Call of Duty: Black Ops III | unknown | startsOnly | 0.2.84 | Starts past Safe Mode, then runs out of memory space | memory bo3-nov22-walls (0.2.84 result 00:44 MT: MapPage again) | - | -
+steam:641990,title:the escapists 2 | The Escapists 2 | iPhone | runsWithFixes | 0.2.84 | Runs with its recommended settings (SMC hot page off): about 60 fps and a clean quit | log from 01:16 MT Nov 22 on iPhone, 0.2.84 (SWP traps 4.65M to 19, median 60 fps, clean quit) | - | -

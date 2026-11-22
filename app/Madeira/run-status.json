@@ -221,10 +221,16 @@
      "build": "0.2.70",
      "summary": "Starts, then gets stuck",
      "source": "Regression Timeline (Nov 21): log 654def42"
+    },
+    {
+     "device": "unknown",
+     "tier": "startsOnly",
+     "build": "0.2.84",
+     "summary": "Starts past Safe Mode, then runs out of memory space",
+     "source": "memory bo3-nov22-walls (0.2.84 result 00:44 MT: MapPage again)"
     }
    ],
-   "retest": true,
-   "retestBuild": "0.2.70"
+   "retest": false
   },
   {
    "keys": [
@@ -621,10 +627,16 @@
      "build": "0.2.70",
      "summary": "Dies about 20 s in",
      "source": "Regression Timeline (Nov 21): his report"
+    },
+    {
+     "device": "iPad",
+     "tier": "doesntRun",
+     "build": "0.2.84",
+     "summary": "Old hang gone; stops about 64 s in (exit C00000E5)",
+     "source": "log ow2-0.2.84-ipad-2026-11-22-61524411 (NtTerminateProcess 0xC00000E5)"
     }
    ],
-   "retest": true,
-   "retestBuild": "0.2.70"
+   "retest": false
   },
   {
    "keys": [
@@ -916,11 +928,17 @@
      "build": "Wave 17",
      "summary": "Runs with its recommended settings",
      "source": "Regression Timeline (Nov 21): log ec53c9fa"
+    },
+    {
+     "device": "iPhone",
+     "tier": "runsWithFixes",
+     "build": "0.2.84",
+     "summary": "Runs with its recommended settings (SMC hot page off): about 60 fps and a clean quit",
+     "source": "log from 01:16 MT Nov 22 on iPhone, 0.2.84 (SWP traps 4.65M to 19, median 60 fps, clean quit)"
     }
    ],
    "lastGood": "Wave 17",
-   "retest": true,
-   "retestBuild": "Wave 17"
+   "retest": false
   },
   {
    "keys": [
