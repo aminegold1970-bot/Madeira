@@ -441,6 +441,41 @@ static int ios_jit_low_full_logged;
 #define IOS_POOL_LOW_MIN       (16u * 1024 * 1024)
 #define IOS_POOL_LOW_CARVE_MAX 0x8000000u         /* TAIL_MAX: FEX's own branch-range limit */
 
+/* madeira [code-buffer-big] rev=code-buffer-big-1: env MADEIRA_FEX_CODE_BUFFER_MB = <N> (MB, 129-1024,
+ * whole 16 MB steps; anything else: unset) lets one region C carve be up to N MB, for the ARM64EC FEX
+ * that asks for that much with the same variable (SharedCodeBufferManager.cpp). Only region C:
+ * the pool tail, which image copies and WoW64 processes share, keeps its 128 MB budget cap, so a
+ * request above 128 MB that C cannot serve is refused and FEX steps down to 128 MB. Without the
+ * variable this is IOS_POOL_LOW_CARVE_MAX and nothing changes.
+ * idea: BOR1NG (Avery Felts, https://github.com/aaf2tbz), MetalSharp-Wine, Discord Nov 22; MIT */
+static size_t ios_code_buffer_big(void)
+{
+    static volatile size_t cached = 1;   /* 1: not read yet (never a valid value) */
+    size_t v = cached;
+
+    if (v == 1)
+    {
+        const char *e = getenv( "MADEIRA_FEX_CODE_BUFFER_MB" );
+        char *end = NULL;
+        unsigned long mb = 0;
+
+        if (e && *e >= '1' && *e <= '9') mb = strtoul( e, &end, 10 );
+        if (!end || *end || mb <= (IOS_POOL_LOW_CARVE_MAX >> 20)) mb = 0;
+        if (mb > 1024) mb = 1024;
+        v = ((size_t)(mb & ~15ul) << 20);
+        if (v <= IOS_POOL_LOW_CARVE_MAX) v = 0;
+        cached = v;
+    }
+    return v;
+}
+
+/* The largest code-buffer carve region C serves: IOS_POOL_LOW_CARVE_MAX, or code-buffer-big's N MB. */
+static size_t ios_pool_low_carve_max(void)
+{
+    size_t big = ios_code_buffer_big();
+    return big > IOS_POOL_LOW_CARVE_MAX ? big : IOS_POOL_LOW_CARVE_MAX;
+}
+
 /* 1 for an address in region C's RX side / RW side. Lock-free and async-signal-safe:
  * the Mach and signal handlers in signal_arm64_ios.c call these. */
 int ios_jit_low_contains( uintptr_t a )
@@ -36945,7 +36980,7 @@ NTSTATUS WINAPI NtAllocateVirtualMemoryEx( HANDLE process, PVOID *ret, SIZE_T *s
          * what goes to the tail. Never for a WoW64 process: its FEX refuses an
          * executable allocation outside the pool span. */
         int low_ok = ios_jit_low_size_global && !ios_wow_base();
-        int low_fits = low_ok && alloc_size <= IOS_POOL_LOW_CARVE_MAX &&
+        int low_fits = low_ok && alloc_size <= ios_pool_low_carve_max() &&
                        alloc_size <= ios_jit_low_size_global &&
                        ios_jit_low_reserved <= ios_jit_low_size_global - alloc_size;
         int kept_large_carve = 0, kept_big_carve = 0, reuse_all_carves = 0, retired_busy = 0;
@@ -37154,7 +37189,7 @@ retry_code_carve_reuse:
                 low_fits = 0;
                 goto retry_code_carve_reuse;
             }
-            if (alloc_size <= IOS_POOL_LOW_CARVE_MAX && ios_jit_low_full_logged < 4)
+            if (alloc_size <= ios_pool_low_carve_max() && ios_jit_low_full_logged < 4)
             {
                 ios_jit_low_full_logged++;
                 dprintf(2, "[pool-low] region C has 0x%lx of 0x%lx left, not enough for carve 0x%lx: it goes to the "
@@ -37179,6 +37214,19 @@ retry_code_carve_reuse:
         size_t reserve_offset, tail_added, tail_skipped = 0;
         size_t skip_off[3], skip_size[3];
         int skip_n = 0;
+        /* code-buffer-big-1: a carve above 128 MB is region C's or a free carve's, never a fresh tail one */
+        if (alloc_size > IOS_POOL_LOW_CARVE_MAX && ios_code_buffer_big())
+        {
+            static int big_tail_n;
+            if (big_tail_n < 16)
+            {
+                big_tail_n++;
+                dprintf(2, "[code-buffer-big] rev=code-buffer-big-1 refusing a 0x%lx tail carve (region C %s): "
+                        "FEX steps down\n", (unsigned long)alloc_size,
+                        low_ok ? "has no room for it" : "is off or this is a WoW64 process");
+            }
+            return STATUS_NO_MEMORY;
+        }
         if (ios_pool_big_refuse( alloc_size )) return STATUS_NO_MEMORY;   /* pool-tail-for-head: MADEIRA_POOL_BIG_MAX */
         if (ios_jit_hole_end > ios_jit_hole_off)
         {
