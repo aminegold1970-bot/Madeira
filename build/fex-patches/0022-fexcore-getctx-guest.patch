@@ -10,7 +10,7 @@ index 7a4b728..1a3af76 100644
  #include "../Common/ArenaManager.h"
  #include <FEXCore/fextl/fmt.h>
  #include <FEXCore/Core/X86Enums.h>
-@@ -2827,6 +2828,148 @@ void BTCpu64NotifyReadFile(HANDLE Handle, void* Address, SIZE_T Size, BOOL After
+@@ -2827,6 +2828,149 @@ void BTCpu64NotifyReadFile(HANDLE Handle, void* Address, SIZE_T Size, BOOL After
   * every branch is reported, so silence never has to be interpreted.
   */
  #ifdef FEX_IOS_HOST
@@ -37,6 +37,7 @@ index 7a4b728..1a3af76 100644
 + * Returns 1 when Context was rewritten, 0 otherwise. Op must be 1 (op 0, the review-2 SHOULD probe, is gone). */
 +extern "C" uint64_t ios_fex_rip_from_hostpc(uint64_t BlockBegin, uint64_t HostPC); // Core.cpp (ml549)
 +
++extern "C" NTSTATUS WINAPI NtReadVirtualMemory(HANDLE, const void*, void*, SIZE_T, SIZE_T*); // madeira [getctx-guest]: the earlier declaration is inside namespace Exception
 +template<typename T>
 +static bool IosGcRead(uint64_t Addr, T* Out, size_t Len = sizeof(T)) {
 +  SIZE_T Got = 0;
@@ -56,7 +57,7 @@ index 7a4b728..1a3af76 100644
 +  uint64_t Area = 0, FrameAddr = 0, BlockBegin = 0, TebSelf = 0, TebPid = 0;
 +  // Teb comes from the snapshot's x18: accept it only if it is a TEB of this process (Tib.Self, ClientId).
 +  if (TebAddr == reinterpret_cast<uint64_t>(NtCurrentTeb()) || !IosGcRead(TebAddr + 0x30, &TebSelf) || TebSelf != TebAddr ||
-+      !IosGcRead(TebAddr + 0x40, &TebPid) || TebPid != reinterpret_cast<uint64_t>(NtCurrentTeb()->ClientId.UniqueProcess)) {
++      !IosGcRead(TebAddr + 0x40, &TebPid) || TebPid != *reinterpret_cast<const uint64_t*>(reinterpret_cast<const uint8_t*>(NtCurrentTeb()) + 0x40)) {
 +    return 0;
 +  }
 +  if (!IosGcRead(TebAddr + ThreadCPUArea::TEBCPUAreaOffset, &Area) ||
