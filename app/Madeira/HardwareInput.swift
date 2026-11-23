@@ -834,6 +834,13 @@ final class HardwareInput: ObservableObject {
     /// Read once from madeira.cfg (env.MADEIRA_MOUSE_ROUTING); restart to apply.
     static let mouseRoutingEnabled = flag("MADEIRA_MOUSE_ROUTING", defaultOn: true)
 
+    /// MADEIRA_TOUCH_AS_FINGER=1 (opt-in, off by default): a tap that looks like a
+    /// synthesised AssistiveTouch / AirDroid click is NOT dropped while a mouse is
+    /// active; it runs the finger path at the tap's own place instead of waiting for
+    /// the mouse position (which can be stale, at the top left). Read once from
+    /// madeira.cfg (env.MADEIRA_TOUCH_AS_FINGER); restart to apply. Off: unchanged.
+    static let touchAsFinger = flag("MADEIRA_TOUCH_AS_FINGER", defaultOn: false)
+
     /// Only `0` disables a default-on switch; only `1` enables a default-off one.
     private static func flag(_ name: String, defaultOn: Bool) -> Bool {
         guard let value = MadeiraConfig.get("env.\(name)") ?? ProcessInfo.processInfo.environment[name]
@@ -1052,6 +1059,7 @@ final class HardwareInput: ObservableObject {
     private var gcButtonsSeen = Set<MouseButton>()
     private var uikitSeen = false
     private var touchClassLogged = 0
+    private var touchAsFingerLogged = false
     private var touchFilter = TouchSequenceFilter<ObjectIdentifier>()
     private var surfaceButtonTraceCount = 0
     private var surfaceMotionNoted = false
@@ -2037,7 +2045,16 @@ final class HardwareInput: ObservableObject {
                        dt.isFinite ? String(format: "%.0fms", dt * 1000) : "never",
                        mouseActive ? "yes" : "no"))
         }
-        return synthesised && mouseActive && InputSettings.shared.ignoreTouchesWithMouse
+        let wouldDrop = synthesised && mouseActive && InputSettings.shared.ignoreTouchesWithMouse
+        if Self.touchAsFinger, wouldDrop {
+            if !touchAsFingerLogged {
+                touchAsFingerLogged = true
+                log(String(format: "touch-as-finger on (MADEIRA_TOUCH_AS_FINGER=1): synthesized taps are treated as finger taps, first radius=%.2f dt=%@",
+                           radius, dt.isFinite ? String(format: "%.0fms", dt * 1000) : "never"))
+            }
+            return false
+        }
+        return wouldDrop
     }
 
     /// True when EVERY touch in the event is synthesised, the only case where
