@@ -875,7 +875,7 @@ void ios_watch_after_protect( const void *base, size_t size, const char *why )
  * one-instruction fragment decodes from the line. Checked reads throughout. */
 void ios_block_ring_dump( uintptr_t teb, unsigned max_entries, const char *why )   /* not static: bo3-ring-sample calls it from server_ios.c */
 {
-    enum { RING_N = 4096 };
+    uint64_t RING_N = 4096;   /* [crashmailer-exit-probe]: the real size is ring[-1] */
     uint64_t ring = 0, idx = 0, *ents = NULL;
     mach_vm_size_t got = 0;
     unsigned n, i, start;
@@ -889,6 +889,15 @@ void ios_block_ring_dump( uintptr_t teb, unsigned max_entries, const char *why )
     }
     if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)ring, 8, (mach_vm_address_t)&idx, &got ) != KERN_SUCCESS || got != 8)
         return;
+    {
+        /* madeira [crashmailer-exit-probe] rev=crashmailer-exit-probe-2: FEX stores the ring size in ring[-1]
+         * (4096, or 65536 for Overwatch.exe). A value that is not a power of two up to 65536 means an older FEX:
+         * keep 4096. */
+        uint64_t n_ring = 0;
+        if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(ring - 8), 8, (mach_vm_address_t)&n_ring, &got ) == KERN_SUCCESS
+            && got == 8 && n_ring >= 4096 && n_ring <= 65536 && !(n_ring & (n_ring - 1)))
+            RING_N = n_ring;
+    }
     ents = malloc( RING_N * sizeof(uint64_t) );
     if (!ents) return;
     if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(ring + 8), RING_N * sizeof(uint64_t),

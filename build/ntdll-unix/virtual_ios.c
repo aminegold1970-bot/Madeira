@@ -31729,6 +31729,13 @@ void virtual_init_user_shared_data(void)
     case IMAGE_FILE_MACHINE_ARMNT: data->NativeProcessorArchitecture = PROCESSOR_ARCHITECTURE_ARM; break;
     case IMAGE_FILE_MACHINE_ARM64: data->NativeProcessorArchitecture = PROCESSOR_ARCHITECTURE_ARM64; break;
     }
+#ifdef WINE_IOS
+    /* madeira [cpu-x64-identity], opt-in native part (MADEIRA_CPU_X64_NATIVE=1, unix_private.h): the guest
+     * programs here are x86/x64; they are told an x64 PC. The page is the session's (set the line in the config
+     * of the program that starts the session). */
+    if (data->NativeProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM64 && madeira_x64_native())
+        data->NativeProcessorArchitecture = PROCESSOR_ARCHITECTURE_AMD64;
+#endif
 
     init_shared_data_cpuinfo( data );
     ios_kuser_version( data );

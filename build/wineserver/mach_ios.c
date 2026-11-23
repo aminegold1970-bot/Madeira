@@ -921,6 +921,25 @@ static int ios_ctx_fp_enabled(void)
     return enabled;
 }
 
+/* madeira [getctx-guest]: MADEIRA_CTX_FRAME=0 turns the ml716 syscall-frame context off (on by
+ * default). Read and cached exactly like ios_ctx_fp_enabled above. */
+static int ios_ctx_frame_enabled(void)
+{
+    static timeout_t checked_at;
+    static int enabled = 1;
+    char buf[16];
+    const char *e;
+
+    if (checked_at && monotonic_time - checked_at < TICKS_PER_SEC) return enabled;
+    e = madeira_cfg_get( "env.MADEIRA_CTX_FRAME", buf, sizeof(buf) ) ? buf : getenv( "MADEIRA_CTX_FRAME" );
+    enabled = !(e && e[0] == '0');
+    if (!checked_at)
+        fprintf( stderr, "[getctx-guest] rev=getctx-guest-2 wineserver syscall-frame context %s\n",
+                 enabled ? "on" : "off (MADEIRA_CTX_FRAME=0)" );
+    checked_at = monotonic_time ? monotonic_time : 1;
+    return enabled;
+}
+
 int ios_fill_thread_context( struct thread *thread,
                              struct context_data *native,
                              struct context_data *wow )
@@ -1025,17 +1044,14 @@ int ios_fill_thread_context( struct thread *thread,
      * RtlIsEcCode() is deliberately not called here: that is a PE-side export and this is
      * native Unix code (ml613). The frame PC is classified later, in the EC wrapper.
      *
-     * Opt-in via MADEIRA_CTX_FRAME=1 while it is unproven. Every validation failure falls
-     * through to the old behaviour rather than inventing state. */
+     * madeira [getctx-guest] rev=getctx-guest-2: on by default now (MADEIRA_CTX_FRAME = 0 turns
+     * it off), read like MADEIRA_CTX_FP (madeira.cfg first, then the environment). It was opt-in
+     * (MADEIRA_CTX_FRAME=1) while unproven; Overwatch 2's 0.2.92 log has a thread suspended in
+     * libsystem_kernel whose x64 context came back as that Mach-O pc. Every validation failure
+     * falls through to the old behaviour rather than inventing state. */
     if (have_native)
     {
-        static int ctx_frame_env = -1;
-        if (ctx_frame_env < 0)
-        {
-            const char *e = getenv( "MADEIRA_CTX_FRAME" );
-            ctx_frame_env = (e && e[0] == '1') ? 1 : 0;
-        }
-        if (ctx_frame_env && thread->teb)
+        if (ios_ctx_frame_enabled() && thread->teb)
         {
             uint64_t frame = 0, kstack = 0;
             uint64_t sp = native->ctl.arm64_regs.sp;

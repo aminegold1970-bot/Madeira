@@ -6178,6 +6178,16 @@ NTSTATUS WINAPI NtOpenProcess( HANDLE *handle, ACCESS_MASK access,
 
     *handle = 0;
 
+    /* madeira [proc-list-system]: pid 4 is the System process the process list now shows; Windows
+     * refuses an ordinary caller anything beyond limited query on it. Without this the id would
+     * not exist (STATUS_INVALID_CID) although the list names it. MADEIRA_PROC_LIST_SYSTEM=0 turns
+     * both off. */
+    if (HandleToULong( id->UniqueProcess ) == 4)
+    {
+        const char *e = getenv( "MADEIRA_PROC_LIST_SYSTEM" );
+        if (!(e && e[0] == '0' && !e[1])) return STATUS_ACCESS_DENIED;
+    }
+
     SERVER_START_REQ( open_process )
     {
         req->pid        = HandleToULong( id->UniqueProcess );

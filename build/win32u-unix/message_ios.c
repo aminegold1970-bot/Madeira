@@ -38,6 +38,36 @@
 #include "wine/debug.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(msg);
+
+/* madeira [crashmailer-exit-probe] rev=crashmailer-exit-probe-2 (env MADEIRA_EC_EXIT_PROBE = 0 or
+ * MADEIRA_EC_CRASHMAILER_DUMP = 0 turns it off). LOG ONLY: who asks the program to quit. PostQuitMessage,
+ * WM_QUIT posted to a thread or window, and WM_DESTROY (sent by DestroyWindow), at most 32 lines each. */
+static BOOL ios_xp_win_on(void)
+{
+    static int mode;   /* 0 not read, 1 off, 2 on */
+    if (!mode)
+    {
+        const char *a = getenv( "MADEIRA_EC_EXIT_PROBE" ), *b = getenv( "MADEIRA_EC_CRASHMAILER_DUMP" );
+        mode = ((a && a[0] == '0' && !a[1]) || (b && b[0] == '0' && !b[1])) ? 1 : 2;
+    }
+    return mode == 2;
+}
+
+static void ios_xp_win_log( LONG *count, const char *what, HWND hwnd, UINT msg, WPARAM wparam, DWORD dest )
+{
+    LONG n;
+    DWORD last;
+    HWND parent = 0;
+    if (!ios_xp_win_on() || (n = InterlockedIncrement( count )) > 32) return;
+    last = RtlGetLastWin32Error();   /* get_parent sets ERROR_INVALID_WINDOW_HANDLE for a bad hwnd */
+    if (hwnd) parent = get_parent( hwnd );
+    RtlSetLastWin32Error( last );
+    ERR( "[crashmailer-exit-probe] #%d %s hwnd=%p parent=%p msg=%04x wparam=%lx dest_tid=%04x from tid=%04x\n",
+         (int)n, what, hwnd, parent, msg, (unsigned long)wparam, (unsigned int)dest,
+         (unsigned int)GetCurrentThreadId() );
+}
+static LONG ios_xp_quit_n, ios_xp_wmquit_n, ios_xp_destroy_n;
+
 WINE_DECLARE_DEBUG_CHANNEL(key);
 WINE_DECLARE_DEBUG_CHANNEL(relay);
 
@@ -4168,6 +4198,7 @@ NTSTATUS server_send_hardware_message( HWND hwnd, UINT flags, const INPUT *input
  */
 BOOL WINAPI NtUserPostQuitMessage( INT exit_code )
 {
+    ios_xp_win_log( &ios_xp_quit_n, "PostQuitMessage", 0, WM_QUIT, (WPARAM)exit_code, 0 );   /* [crashmailer-exit-probe] */
     SERVER_START_REQ( post_quit_message )
     {
         req->exit_code = exit_code;
@@ -4777,6 +4808,7 @@ LRESULT send_message_timeout( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
 /* see SendMessageW */
 LRESULT send_message( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam )
 {
+    if (msg == WM_DESTROY) ios_xp_win_log( &ios_xp_destroy_n, "WM_DESTROY (DestroyWindow)", hwnd, msg, wparam, 0 );
     return send_message_timeout( hwnd, msg, wparam, lparam, SMTO_NORMAL, 0, FALSE );
 }
 
@@ -4836,6 +4868,8 @@ BOOL WINAPI NtUserPostMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
 {
     struct send_message_info info;
 
+    if (msg == WM_QUIT) ios_xp_win_log( &ios_xp_wmquit_n, "PostMessage(WM_QUIT)", hwnd, msg, wparam, 0 );
+
     if (is_pointer_message( msg, wparam ))
     {
         RtlSetLastWin32Error( ERROR_MESSAGE_SYNC_ONLY );
@@ -4870,6 +4904,8 @@ BOOL WINAPI NtUserPostMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
 BOOL WINAPI NtUserPostThreadMessage( DWORD thread, UINT msg, WPARAM wparam, LPARAM lparam )
 {
     struct send_message_info info;
+
+    if (msg == WM_QUIT) ios_xp_win_log( &ios_xp_wmquit_n, "PostThreadMessage(WM_QUIT)", 0, msg, wparam, thread );
 
     if (is_pointer_message( msg, wparam ))
     {

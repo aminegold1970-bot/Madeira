@@ -1292,7 +1292,8 @@ static void *ios_rf_main( void *arg )
         thread_basic_info_data_t bi; mach_msg_type_number_t bic = THREAD_BASIC_INFO_COUNT;
         arm_thread_state64_t st; mach_msg_type_number_t cnt = ARM_THREAD_STATE64_COUNT;
         uint64_t ring = 0, idx = 0, bb = 0, pc, rsp, rip = 0;
-        int have_ring, have_stk, have_bb;
+        int have_ring, have_stk, have_bb, have_m8, have_m10, ri;
+        unsigned char m8[64], m10[64];                /* ring-follow-2: bytes at guest r8 and just below guest r10 */
         struct timespec now; double secs;
         const char *why = "";
         unsigned n, i, start;
@@ -1315,6 +1316,8 @@ static void *ios_rf_main( void *arg )
         rsp = st.__x[23];
         have_stk = !(rsp & 7) && ios_ts_read( rsp, stk, STK );
         have_bb = ios_ts_read( st.__x[28], &bb, 8 ) && bb > 0x10000;
+        have_m8 = ios_ts_read( st.__x[2], m8, sizeof(m8) );                       /* EC map: x2 = r8 */
+        have_m10 = st.__x[4] > 64 && ios_ts_read( st.__x[4] - 64, m10, sizeof(m10) ); /* x4 = r10 */
         pc = arm_thread_state64_get_pc( st );
         thread_resume( ios_rf.port );
 
@@ -1324,6 +1327,38 @@ static void *ios_rf_main( void *arg )
         dprintf( 2, "[ring-follow] #%d of %d t=+%.3fs after the read: cpu=%d%% %s guest rip=0x%llx rsp=0x%llx%s%s%s\n",
                  k, ios_rf.count, secs, bi.cpu_usage / 10, bi.run_state == TH_STATE_RUNNING ? "RUN" : "wait",
                  (unsigned long long)rip, (unsigned long long)rsp, rip ? "" : " (no guest rip: ", rip ? "" : why, rip ? "" : ")" );
+        /* ring-follow-2: host registers. ARM64EC map (FEX EC JIT, guest rsp in x23 as the sampler uses):
+         * x8=rax x0=rcx x1=rdx x27=rbx x29=rbp x25=rsi x26=rdi x2=r8 x3=r9 x4=r10 x5=r11 x19-x22=r12-r15 */
+        if (!rip) dprintf( 2, "[ring-follow] #%d note: not in translated guest code, the guest register names below may not hold\n", k );
+        dprintf( 2, "[ring-follow] #%d regs rax=%llx rcx=%llx rdx=%llx rbx=%llx rbp=%llx rsi=%llx rdi=%llx\n", k,
+                 (unsigned long long)st.__x[8], (unsigned long long)st.__x[0], (unsigned long long)st.__x[1],
+                 (unsigned long long)st.__x[27], (unsigned long long)arm_thread_state64_get_fp( st ), (unsigned long long)st.__x[25],
+                 (unsigned long long)st.__x[26] );
+        dprintf( 2, "[ring-follow] #%d regs r8=%llx r9=%llx r10=%llx r11=%llx r12=%llx r13=%llx r14=%llx r15=%llx\n", k,
+                 (unsigned long long)st.__x[2], (unsigned long long)st.__x[3], (unsigned long long)st.__x[4],
+                 (unsigned long long)st.__x[5], (unsigned long long)st.__x[19], (unsigned long long)st.__x[20],
+                 (unsigned long long)st.__x[21], (unsigned long long)st.__x[22] );
+        dprintf( 2, "[ring-follow] #%d host x6=%llx x7=%llx x9=%llx x10=%llx x11=%llx x12=%llx x13=%llx x14=%llx x15=%llx x16=%llx x17=%llx x24=%llx x28=%llx\n", k,
+                 (unsigned long long)st.__x[6], (unsigned long long)st.__x[7], (unsigned long long)st.__x[9],
+                 (unsigned long long)st.__x[10], (unsigned long long)st.__x[11], (unsigned long long)st.__x[12],
+                 (unsigned long long)st.__x[13], (unsigned long long)st.__x[14], (unsigned long long)st.__x[15],
+                 (unsigned long long)st.__x[16], (unsigned long long)st.__x[17], (unsigned long long)st.__x[24],
+                 (unsigned long long)st.__x[28] );
+        if (have_m8) ios_rf_log_hex( "at-r8", st.__x[2], m8, sizeof(m8) );
+        if (have_m10) ios_rf_log_hex( "below-r10", st.__x[4] - 64, m10, sizeof(m10) );
+        for (ri = 0; ri < 2; ri++)
+        {   /* the regions r8 and r10 point into */
+            mach_vm_address_t a = ri ? st.__x[4] : st.__x[2];
+            const uint64_t want = (uint64_t)a;
+            mach_vm_size_t rs = 0;
+            vm_region_basic_info_data_64_t vi;
+            mach_msg_type_number_t vc = VM_REGION_BASIC_INFO_COUNT_64;
+            mach_port_t ro = MACH_PORT_NULL;
+            if (want > 0x10000 && mach_vm_region( mach_task_self(), &a, &rs, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&vi, &vc, &ro ) == KERN_SUCCESS)
+                dprintf( 2, "[ring-follow] #%d %s=%llx region %llx+%llx prot=%d%s\n", k, ri ? "r10" : "r8",
+                         (unsigned long long)want, (unsigned long long)a, (unsigned long long)rs, vi.protection,
+                         a > want ? " (not mapped: next region shown)" : "" );
+        }
         if (have_stk) ios_rf_log_hex( "stack", rsp, stk, STK );
         if (!have_ring) { dprintf( 2, "[ring-follow] #%d: no ring on this thread (MADEIRA_BLOCK_RING unset?)\n", k ); continue; }
 
@@ -1383,7 +1418,7 @@ void ios_ring_follow_note( int unix_fd, unsigned int total )
     ios_rf.teb = (uint64_t)(uintptr_t)(ios_teb_tls_key ? pthread_getspecific( ios_teb_tls_key ) : NULL);
     ios_rf.count = count; ios_rf.every_ms = every_ms; ios_rf.n = (unsigned)n;
     clock_gettime( CLOCK_MONOTONIC, &ios_rf.t0 );
-    dprintf( 2, "[ring-follow] rev=ring-follow-1 following tid port 0x%x teb=0x%llx after a %u-byte read of %s: %d snapshots every %d ms, %d entries each\n",
+    dprintf( 2, "[ring-follow] rev=ring-follow-2 following tid port 0x%x teb=0x%llx after a %u-byte read of %s: %d snapshots every %d ms, %d entries each\n",
              ios_rf.port, (unsigned long long)ios_rf.teb, total, path, count, every_ms, n );
     if (!ios_rf.teb) { dprintf( 2, "[ring-follow] no TEB for this thread; off\n" ); return; }
     pthread_attr_init( &at );
@@ -2249,7 +2284,7 @@ static void ios_spin_capture( const char *wall, int look, double rate, double sh
         wine_log_write( "[spin] ml1140   RAX=0x%llx RCX=0x%llx RDX=0x%llx RBX=0x%llx RSP=0x%llx RBP=0x%llx RSI=0x%llx RDI=0x%llx"
                         " R8=0x%llx R9=0x%llx R10=0x%llx R11=0x%llx R12=0x%llx R13=0x%llx R14=0x%llx R15=0x%llx",
                         (unsigned long long)st.__x[8], (unsigned long long)st.__x[0], (unsigned long long)st.__x[1], (unsigned long long)st.__x[27],
-                        (unsigned long long)rsp, (unsigned long long)st.__fp, (unsigned long long)st.__x[25], (unsigned long long)st.__x[26],
+                        (unsigned long long)rsp, (unsigned long long)arm_thread_state64_get_fp( st ), (unsigned long long)st.__x[25], (unsigned long long)st.__x[26],
                         (unsigned long long)st.__x[2], (unsigned long long)st.__x[3], (unsigned long long)st.__x[4], (unsigned long long)st.__x[5],
                         (unsigned long long)st.__x[19], (unsigned long long)st.__x[20], (unsigned long long)st.__x[21], (unsigned long long)st.__x[22] );
         {   /* Madeira [spin]: is this spin tied to a compare-and-swap on an anonymous alias? (signal_arm64_ios.c ios_anon_cas_note) */
@@ -6713,8 +6748,11 @@ void ios_hw_registry_publish(void)
     OBJECT_ATTRIBUTES attr;
     HANDLE key;
     int mode;
-    /* [cpu-identity] (hw_registry_ios.h): the FEX side reads the same variable */
-    const int identity = hwreg_identity_on( getenv( "MADEIRA_CPU_IDENTITY" ) );
+    /* [cpu-identity] (hw_registry_ios.h): the FEX side reads the same three variables */
+    const unsigned int identity = hwreg_identity_parts( getenv( "MADEIRA_CPU_IDENTITY" ),
+                                                        getenv( "MADEIRA_CPU_IDENTITY_BRAND" ),
+                                                        getenv( "MADEIRA_FEX_CPU_COUNT" ),
+                                                        getenv( "MADEIRA_CPU_X64_IDENTITY" ) );
     unsigned long processors;
 
     /* Default 1: wineboot's volatile HKLM\HARDWARE\DESCRIPTION\System keys. 0: none
@@ -6726,16 +6764,20 @@ void ios_hw_registry_publish(void)
         return;
     }
 
-    wine_log_write( "[cpu-identity] rev=cpu-identity-1 %s", identity ? "on" : "off (MADEIRA_CPU_IDENTITY=0)" );
-    processors = hwreg_processors( peb->NumberOfProcessors,
-                                   madeira_peb_cpu_count ? madeira_peb_cpu_count : cpu_count, identity );
+    processors = hwreg_processors( peb->NumberOfProcessors, madeira_reported_cpu_count(), identity );
     count = hwreg_cpu_count( processors );
+    wine_log_write( "[cpu-identity] rev=cpu-identity-2 registry x64=%s brand=%s count=%s: %u CentralProcessor key(s), "
+                    "the CPUID count (processors told to Windows code: %lu)",
+                    (identity & HWREG_IDENTITY_X64) ? "on" : "off",
+                    (identity & HWREG_IDENTITY_BRAND) ? "on" : "off", (identity & HWREG_IDENTITY_COUNT) ? "on" : "off",
+                    count, (unsigned long)madeira_reported_cpu_count() );
     /* AVX exists only in FEX's ARM64EC module; a 32-bit main image runs the WOW64
      * module, which has no AVX. */
     /* as FEX reads it: "1..." AVX and AVX2; exactly "2" AVX without AVX2 */
     hwreg_fex_cpu( &cpu, (!avx || ios_main_image_i386) ? 0 : avx[0] == '1' ? 1 :
                          (avx[0] == '2' && !avx[1]) ? 2 : 0, ios_hw_cntfrq() );
-    if (identity) hwreg_brand_ghz( &cpu, ios_hw_cntfrq() );   /* [cpu-identity]: CPUID's brand string */
+    if (identity & HWREG_IDENTITY_X64) hwreg_x64_identity( &cpu );   /* [cpu-x64-identity]: FEX's Intel name */
+    else if (identity & HWREG_IDENTITY_BRAND) hwreg_brand_ghz( &cpu, ios_hw_cntfrq() );   /* [cpu-identity]: CPUID's brand string */
     if (!cpu.mhz) cpu.mhz = ios_hw_power_mhz();
     smbios = ios_hw_smbios( &smbios_len );
     hwreg_bios_values( &bios, smbios, smbios_len, PACKAGE_VERSION );
