@@ -1245,6 +1245,153 @@ static void ios_thread_sampler_pass(int burst)
     vm_deallocate(mach_task_self(), (vm_address_t)tlist, tcount * sizeof(*tlist));
 }
 
+/* iOS-Madeira bo3-ring-follow (Nov 23 2026), LOG ONLY.
+ * Black Ops III's check thread reads blackops3.exe (106 MB, one NtReadFile), runs ~10-15 s on one
+ * core with no syscalls, then quits itself. The ring at the quit holds only the quit routine, so
+ * the compare itself is lost. When MADEIRA_RING_FOLLOW = <count> (unset/0 = off; needs
+ * MADEIRA_BLOCK_RING = 1), the FIRST thread to finish a single read of at least
+ * MADEIRA_RING_FOLLOW_MB (default 32) MB from a file ending in ".exe" is followed by a helper
+ * pthread: every MADEIRA_RING_FOLLOW_MS (default 500) ms it suspends that thread, copies its block
+ * ring (MADEIRA_RING_FOLLOW_N entries, default 1024), guest rip, guest rsp and 1 KB of stack,
+ * resumes it at once (the copy takes microseconds, the formatting is done after resume), then logs
+ * them as [ring-follow] lines. Stops after <count> snapshots or when the thread is gone.
+ * Checked reads throughout; it writes nothing in the game. */
+static struct {
+    volatile int armed;            /* 0 = not yet, 1 = following (only one thread per process) */
+    mach_port_t port;              /* the followed thread (send right we own) */
+    uint64_t teb;
+    struct timespec t0;
+    int count, every_ms; unsigned n;
+} ios_rf;
+
+static void ios_rf_log_hex( const char *tag, uint64_t base, const unsigned char *b, unsigned len )
+{
+    unsigned o, i; char hx[32 * 2 + 1];
+    for (o = 0; o < len; o += 32)
+    {
+        for (i = 0; i < 32 && o + i < len; i++) snprintf( hx + i * 2, 3, "%02x", b[o + i] );
+        hx[i * 2] = 0;
+        dprintf( 2, "[ring-follow] %s %llx: %s\n", tag, (unsigned long long)(base + o), hx );
+    }
+}
+
+static void *ios_rf_main( void *arg )
+{
+    extern uint64_t ios_native_rip_from_hostpc( uint64_t, uint64_t, const char ** );
+    enum { RING_N = 4096, STK = 1024 };
+    uint64_t *ents = malloc( RING_N * sizeof(uint64_t) );
+    unsigned char *stk = malloc( STK );
+    int k;
+    sigset_t all;
+    (void)arg;
+    sigfillset( &all );                               /* no TEB here: never take a process signal on this thread */
+    pthread_sigmask( SIG_BLOCK, &all, NULL );
+    if (!ents || !stk) { free( ents ); free( stk ); return NULL; }
+    for (k = 1; k <= ios_rf.count; k++)
+    {
+        thread_basic_info_data_t bi; mach_msg_type_number_t bic = THREAD_BASIC_INFO_COUNT;
+        arm_thread_state64_t st; mach_msg_type_number_t cnt = ARM_THREAD_STATE64_COUNT;
+        uint64_t ring = 0, idx = 0, bb = 0, pc, rsp, rip = 0;
+        int have_ring, have_stk, have_bb;
+        struct timespec now; double secs;
+        const char *why = "";
+        unsigned n, i, start;
+
+        usleep( (useconds_t)ios_rf.every_ms * 1000 );
+        if (thread_info( ios_rf.port, THREAD_BASIC_INFO, (thread_info_t)&bi, &bic ) != KERN_SUCCESS)
+        {
+            dprintf( 2, "[ring-follow] #%d: the followed thread is gone; stopping\n", k );
+            break;
+        }
+        if (thread_suspend( ios_rf.port ) != KERN_SUCCESS) continue;
+        if (thread_get_state( ios_rf.port, ARM_THREAD_STATE64, (thread_state_t)&st, &cnt ) != KERN_SUCCESS)
+        {
+            thread_resume( ios_rf.port );
+            continue;
+        }
+        /* copy only, while suspended: a few reads, microseconds */
+        have_ring = ios_ts_read( ios_rf.teb + 0x1710, &ring, 8 ) && ring
+                    && ios_ts_read( ring, &idx, 8 ) && ios_ts_read( ring + 8, ents, RING_N * sizeof(uint64_t) );
+        rsp = st.__x[23];
+        have_stk = !(rsp & 7) && ios_ts_read( rsp, stk, STK );
+        have_bb = ios_ts_read( st.__x[28], &bb, 8 ) && bb > 0x10000;
+        pc = arm_thread_state64_get_pc( st );
+        thread_resume( ios_rf.port );
+
+        if (have_bb) rip = ios_native_rip_from_hostpc( bb, pc, &why );
+        clock_gettime( CLOCK_MONOTONIC, &now );
+        secs = (double)(now.tv_sec - ios_rf.t0.tv_sec) + (now.tv_nsec - ios_rf.t0.tv_nsec) / 1e9;
+        dprintf( 2, "[ring-follow] #%d of %d t=+%.3fs after the read: cpu=%d%% %s guest rip=0x%llx rsp=0x%llx%s%s%s\n",
+                 k, ios_rf.count, secs, bi.cpu_usage / 10, bi.run_state == TH_STATE_RUNNING ? "RUN" : "wait",
+                 (unsigned long long)rip, (unsigned long long)rsp, rip ? "" : " (no guest rip: ", rip ? "" : why, rip ? "" : ")" );
+        if (have_stk) ios_rf_log_hex( "stack", rsp, stk, STK );
+        if (!have_ring) { dprintf( 2, "[ring-follow] #%d: no ring on this thread (MADEIRA_BLOCK_RING unset?)\n", k ); continue; }
+
+        idx &= RING_N - 1;
+        n = RING_N;
+        while (n && !ents[(idx + RING_N - n) & (RING_N - 1)]) n--;
+        if (n > ios_rf.n) n = ios_rf.n;
+        start = (idx + RING_N - n) & (RING_N - 1);
+        dprintf( 2, "[ring-follow] #%d ring: last %u block entries, oldest first:\n", k, n );
+        for (i = 0; i < n; i++)
+        {
+            const uint64_t ent = ents[(start + i) & (RING_N - 1)];
+            const uint64_t brip = ent & 0xffffffffffffULL;
+            unsigned len = (unsigned)(ent >> 48), b;
+            unsigned char xb[96]; char hx[96 * 3 + 1] = "?";
+            if (!len || len > 96) len = len ? 96 : 16;
+            if (ios_ts_read( brip, xb, len ))   /* translated code bytes do not change; safe after resume */
+                for (b = 0; b < len; b++) snprintf( hx + b * 3, 4, "%02x ", xb[b] );
+            dprintf( 2, "[block-ring] -%-4u %llx: %s\n", n - i, (unsigned long long)brip, hx );
+        }
+    }
+    dprintf( 2, "[ring-follow] done\n" );
+    free( ents ); free( stk );
+    return NULL;
+}
+
+/* called from NtReadFile's done: choke point (file.c, WINE_IOS) on the reading thread */
+void ios_ring_follow_note( int unix_fd, unsigned int total )
+{
+    static int count = -1, mb, every_ms, n;           /* count is stored last (release) so the others are seen set */
+    extern pthread_key_t ios_teb_tls_key;
+    char path[1024];                                  /* MAXPATHLEN, what F_GETPATH needs */
+    size_t len;
+    pthread_t th;
+    pthread_attr_t at;
+
+    if (__atomic_load_n( &count, __ATOMIC_ACQUIRE ) < 0)
+    {
+        const char *e = getenv( "MADEIRA_RING_FOLLOW" ), *b = getenv( "MADEIRA_BLOCK_RING" );
+        const char *m = getenv( "MADEIRA_RING_FOLLOW_MB" ), *s = getenv( "MADEIRA_RING_FOLLOW_MS" ), *c = getenv( "MADEIRA_RING_FOLLOW_N" );
+        int v = e && *e >= '0' && *e <= '9' ? atoi( e ) : 0;
+        mb = m && atoi( m ) > 0 ? atoi( m ) : 32;
+        if (mb < 16) mb = 16;                         /* file.c only calls us for reads >= 16 MB */
+        if (mb > 4095) mb = 4095;                     /* mb << 20 must fit 32 bits */
+        every_ms = s && atoi( s ) >= 50 ? atoi( s ) : 500;
+        n = c && atoi( c ) > 0 && atoi( c ) <= 4096 ? atoi( c ) : 1024;
+        if (v > 1000) v = 1000;
+        __atomic_store_n( &count, (b && b[0] == '1') ? v : 0, __ATOMIC_RELEASE );
+    }
+    if (!count || total < ((unsigned int)mb << 20) || ios_rf.armed) return;
+    if (unix_fd < 0 || fcntl( unix_fd, F_GETPATH, path ) == -1) return;
+    len = strlen( path );
+    if (len < 4 || path[len - 4] != '.' || (path[len - 3] | 0x20) != 'e' || (path[len - 2] | 0x20) != 'x' || (path[len - 1] | 0x20) != 'e') return;
+    if (!__sync_bool_compare_and_swap( &ios_rf.armed, 0, 1 )) return;
+
+    ios_rf.port = mach_thread_self();                 /* our own send right, kept for the helper */
+    ios_rf.teb = (uint64_t)(uintptr_t)(ios_teb_tls_key ? pthread_getspecific( ios_teb_tls_key ) : NULL);
+    ios_rf.count = count; ios_rf.every_ms = every_ms; ios_rf.n = (unsigned)n;
+    clock_gettime( CLOCK_MONOTONIC, &ios_rf.t0 );
+    dprintf( 2, "[ring-follow] rev=ring-follow-1 following tid port 0x%x teb=0x%llx after a %u-byte read of %s: %d snapshots every %d ms, %d entries each\n",
+             ios_rf.port, (unsigned long long)ios_rf.teb, total, path, count, every_ms, n );
+    if (!ios_rf.teb) { dprintf( 2, "[ring-follow] no TEB for this thread; off\n" ); return; }
+    pthread_attr_init( &at );
+    pthread_attr_setdetachstate( &at, PTHREAD_CREATE_DETACHED );
+    if (pthread_create( &th, &at, ios_rf_main, NULL )) dprintf( 2, "[ring-follow] could not start the helper thread; off\n" );
+    pthread_attr_destroy( &at );
+}
+
 /* madeira-bcd ml1112b: NAME what a hot IAT call calls.
  *
  * ml1112 printed `call [slot] -> target` as two numbers, and the God of War
