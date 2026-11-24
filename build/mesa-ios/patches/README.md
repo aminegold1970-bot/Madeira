@@ -43,4 +43,14 @@ licence (MIT).
 - `kosmickrisp-ios-0006-no-mach-vm-header-on-ios.patch`: a build fix. The iOS SDK refuses
   `<mach/mach_vm.h>`, which 26.3.1's `kk_bo.c` includes; on iOS the same calls go through
   `vm_remap`, `vm_map` and `vm_deallocate` from `<mach/vm_map.h>`.
+- `kosmickrisp-ios-0007-disk-shader-cache.patch` (0.2.98): KosmicKrisp creates Mesa's disk shader
+  cache, the way Asahi's driver does (upstream frees it but never creates it). On iOS it defaults
+  `MESA_SHADER_CACHE_DIR` to `$HOME/Library/Caches` and the cap to 4G, only when unset, and logs
+  one `[kk-disk-cache]` line. Needs `-Dshader-cache=enabled` (build-kosmickrisp.sh).
+  `MADEIRA_KK_DISK_CACHE=0` turns it off. Metal still compiles the pipelines each run.
+- Build (0.2.98, kk-linkedit-align): build-kosmickrisp.sh no longer runs `install_name_tool` or
+  `strip` on the driver (LLVM 21's tools wrote the LINKEDIT string table 4 bytes off 8-byte
+  alignment and dyld refused 0.2.97's driver); `check-linkedit-align.py` fails the build on such a
+  file. Build-only, no runtime switch; fallback per game is
+  `vulkan = gl/libvulkan_kosmickrisp-26.2.4.dylib`.
 - `0010-zink-moltenvk-int-vertex-attribs.patch`: Metal refuses a pipeline whose vertex shader reads an int or uint input from a float, normalized or scaled vertex format ("Cannot convert attribute from MTLAttributeFormatFloat to int1"), and Zink then skips those draws (Vintage Story). On MoltenVK, such attributes get the same-size SINT/UINT format. `MADEIRA_ZINK_INT_ATTRIBS=0` turns this off, and `=1` turns it on for other drivers.

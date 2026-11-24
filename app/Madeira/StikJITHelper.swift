@@ -255,13 +255,34 @@ enum StikJITHelper {
     /// the 128MB window. Only the first 4KB of each exe are read. nil when none
     /// needs more than 128MB.
     static func fixedBaseWindowMB(in folder: URL) -> (mb: Int, exe: String)? {
+        fixedBaseWindowWalk(in: folder, limited: false).need
+    }
+
+    /// [start-scan] The same walk, with what it did (`summary`, for the log). `limited`
+    /// (env.MADEIRA_START_SCAN_BG, on by default): it stops after 200000 entries or 3
+    /// seconds, whichever comes first, and says so; the exes read up to then still count.
+    /// Known limit: one file-system call that never returns still holds the walk (the
+    /// UI stays live; the log's last line is then "exe-window walk starting").
+    /// Touches no shared state, so it may run off the main thread.
+    static func fixedBaseWindowWalk(in folder: URL, limited: Bool) -> (need: (mb: Int, exe: String)?, summary: String) {
         let winBase: UInt64 = 0x140000000, ceiling: UInt64 = 0x180000000
         guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil,
-                                                          options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return nil }
+                                                          options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
+            return (need: nil, summary: "folder could not be opened")
+        }
         var best: (end: UInt64, exe: String)? = nil
         var seen = 0
+        var entries = 0
+        var stopped = "end of folder"
+        let started = Date()
         for case let url as URL in walker {
+            entries += 1
+            if limited {
+                if entries > 200_000 { stopped = "entry limit 200000"; break }
+                if entries % 256 == 0, Date().timeIntervalSince(started) > 3 { stopped = "time limit 3 s"; break }
+            }
             guard url.pathExtension.lowercased() == "exe" else { continue }
+            if limited, Date().timeIntervalSince(started) > 3 { stopped = "time limit 3 s"; break }
             seen += 1
             if seen > 256 { break }
             guard let fh = try? FileHandle(forReadingFrom: url) else { continue }
@@ -287,9 +308,11 @@ enum StikJITHelper {
                 best = (end: end, exe: url.lastPathComponent)
             }
         }
-        guard let found = best else { return nil }
+        let summary = "entries=\(entries) exes=\(min(seen, 256)) stopped=\(seen > 256 ? "exe limit 256" : stopped)"
+            + (best == nil && stopped != "end of folder" ? " (stopped early: a fixed-base exe after this point is not seen; set exe-window-mb by hand if the game needs it)" : "")
+        guard let found = best else { return (need: nil, summary: summary) }
         let mb = Int((found.end - winBase + (16 << 20) - 1) >> 24) * 16
-        return (mb: mb, exe: found.exe)
+        return (need: (mb: mb, exe: found.exe), summary: summary)
     }
 
     /// Allocate a JIT memory pool via BRK #0xf00d WITHOUT detaching the debugger.

@@ -3721,13 +3721,42 @@ struct ContentView: View {
             // Without a choice (no configuration to be had, or no entry whose .exe is on disk:
             // a launcher started through a .bat, say) it is key 0, which every Dock start
             // used before; Dock stops at once if Steam names that entry missing.
+            // [start-scan] (Left 4 Dead 2, 0.2.96): three starts stopped after the cloud check
+            // with no "launch option" line and a frozen start counter. Each step below is now
+            // logged with its time, and the exe-window walk (every file of the install folder,
+            // on the main thread) runs off the main thread with a file and time limit.
+            // Off switch: env.MADEIRA_START_SCAN_BG = 0 (the old main-thread walk, no limits).
+            let startScanBG = MadeiraConfig.flag("MADEIRA_START_SCAN_BG")
+            var stepClock = Date()
+            func stepMS() -> Int { let ms = Int(Date().timeIntervalSince(stepClock) * 1000); stepClock = Date(); return ms }
+            if startScanBG { LogStore.shared.log("[start-scan] app=\(game.id) launch configuration: asking") }
             let options = await SteamOwnedLibrary.shared.launchOptions(appID: game.id)
+            if startScanBG { LogStore.shared.log("[start-scan] app=\(game.id) launch configuration: \(options.map { "\($0.count) entries" } ?? "none") in \(stepMS()) ms") }
             let installFolder = MadeiraDock.drive.appendingPathComponent(game.library + "/common/" + game.installDir)
             let steamEntry = options.flatMap { SteamDirectStart.choose($0, installFolder: installFolder) }
             let chosen = steamEntry?.launchIndex
+            if startScanBG {
+                var entryText = "none"
+                if let entry = steamEntry {
+                    var index = "-"
+                    if let launchIndex = entry.launchIndex { index = String(launchIndex) }
+                    entryText = entry.program + " index=" + index
+                }
+                LogStore.shared.log("[start-scan] app=\(game.id) entry: \(entryText) in \(stepMS()) ms; exe-window walk starting")
+            }
             // madeira-bcd exe-window-mb: measure the game's own fixed-base exe now, so the
             // JIT pool is placed above it (StikJITHelper.allocatePool reads this once).
-            if let need = StikJITHelper.fixedBaseWindowMB(in: installFolder) {
+            let windowNeed: (mb: Int, exe: String)?
+            if startScanBG {
+                let walk = await Task.detached(priority: .userInitiated) {
+                    StikJITHelper.fixedBaseWindowWalk(in: installFolder, limited: true)
+                }.value
+                windowNeed = walk.need
+                LogStore.shared.log("[start-scan] app=\(game.id) exe-window walk: \(walk.summary) in \(stepMS()) ms")
+            } else {
+                windowNeed = StikJITHelper.fixedBaseWindowMB(in: installFolder)
+            }
+            if let need = windowNeed {
                 StikJITHelper.exeWindowAutoMB = need.mb
                 LogStore.shared.log("[exe-window] \(need.exe) is a fixed-base image ending \(need.mb)MB above 0x140000000: "
                     + "the executable window is widened to \(need.mb)MB for this session (exe-window-mb in the game's file overrides)")

@@ -2144,13 +2144,24 @@ extension GameRecommendations {
     /// PartitionAlloc reserve was refused ("[jumbo] kernel-pick reserve failed ... top window is full"), then
     /// CefSharp.Core.Runtime failed to load and .NET threw e0434352 (Sentry GET-HELP-LOGS-KX/KY). So the launcher
     /// gets Social Club's CEF address space, the same switch BeamNG.drive uses. Not device-tested.
+    /// v2 (Nov 23 2026, 0.2.96 iPhone log): LariLauncher.exe is a .NET 6 apphost; the prefix has only .NET 10.0.9
+    /// (Settings > Runtimes), so hostfxr refused it ("Framework: 'Microsoft.NETCore.App', version '6.0.0' (x64)",
+    /// "The following frameworks were found: 10.0.9", exit 0x80008096). DOTNET_ROLL_FORWARD = LatestMajor lets the
+    /// apphost run it on 10.0.9 (Microsoft "Select the .NET version to use"). Not device-tested.
+    /// The same version adds the CoreCLR lines GOALS and Slay the Spire 2 use: with roll-forward alone the 0.2.97 iPad
+    /// sweep (LariLauncher log 2026-11-24_01-00-08) stopped on "CLR: Assert failure ... m_pRegionToGenTableImmediate",
+    /// NtTerminateProcess exit_code=0xc0000602, the signature GOALS v2 fixed. Not device-tested on BG3.
+    /// Off switch: delete the DOTNET_ lines from the game's config.
     static let baldursGate3 = GameRecommendation(
-        id: "baldurs-gate-3", title: "Baldur's Gate 3", version: 1,
+        id: "baldurs-gate-3", title: "Baldur's Gate 3", version: 2,
         config: """
         # Madeira's recommended settings for Baldur's Gate 3.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_CEF_PA_EXES = LariLauncher.exe
+        env.DOTNET_ROLL_FORWARD = LatestMajor
+        env.DOTNET_GCRegionRange = 400000000
+        env.DOTNET_EnableWriteXorExecute = 0
         """)
 
     /// Dying Light 2 (Steam): DyingLightGame_x64_rwdi.exe stopped ~40 s in with c000001d (illegal instruction)

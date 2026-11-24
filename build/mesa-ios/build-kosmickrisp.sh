@@ -93,7 +93,7 @@ if [ ! -f "$B/build.ninja" ]; then
         -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
         -Dglx=disabled -Degl=disabled -Dgbm=disabled \
         -Dllvm=disabled -Dmesa-clc=system -Dprecomp-compiler=system \
-        -Dshader-cache=disabled -Dxmlconfig=disabled \
+        -Dshader-cache=enabled -Dxmlconfig=disabled \
         -Dzstd=disabled -Dlibunwind=disabled -Dvalgrind=disabled -Dlmsensors=disabled \
         -Dexpat=disabled -Dbuild-tests=false -Dvideo-codecs= \
         -Dvulkan-icd-dir=share/vulkan/icd.d
@@ -102,7 +102,10 @@ ninja -C "$B" src/kosmickrisp/vulkan/libvulkan_kosmickrisp.dylib
 
 mkdir -p "$OUT"
 cp "$B/src/kosmickrisp/vulkan/libvulkan_kosmickrisp.dylib" "$OUT/libvulkan_kosmickrisp.dylib"
-install_name_tool -id @rpath/libvulkan_kosmickrisp.dylib "$OUT/libvulkan_kosmickrisp.dylib"
-xcrun -sdk iphoneos strip -x "$OUT/libvulkan_kosmickrisp.dylib"
+# No install_name_tool / strip afterwards: the link already sets the @rpath id (local symbols stay;
+# about 0.5 MB). llvm-install-name-tool and llvm-strip (LLVM 21) rewrite
+# __LINKEDIT without padding the string table to 8 bytes; dyld refuses such a dylib ("mis-aligned
+# LINKEDIT string pool"), which broke 0.2.97's driver. Refuse any output dyld would refuse.
+python3 "$HERE/check-linkedit-align.py" "$OUT/libvulkan_kosmickrisp.dylib"
 echo "$(basename "$SRC")" > "$OUT/libvulkan_kosmickrisp.version"
 ls -l "$OUT"
