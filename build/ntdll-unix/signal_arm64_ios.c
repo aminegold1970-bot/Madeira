@@ -12378,6 +12378,8 @@ static int ios_guest_ctx_is_call( uint64_t ret )
     return 0;
 }
 
+static int ios_tls_probe_on_sig( void );   /* ml-tls-probe, below */
+
 /* rsp is the live SRA RSP (x23); gregs_rsp, the saved one, is used when it cannot be read. */
 static void ios_guest_fault_context( uint64_t rip, uint64_t rsp, uint64_t gregs_rsp )
 {
@@ -12414,8 +12416,63 @@ static void ios_guest_fault_context( uint64_t rip, uint64_t rsp, uint64_t gregs_
         found++;
         ERR("  [guest-ctx] ret #%d [rsp+%#x]=%p image=%p rva=%#llx\n", found, i * 8, (void *)q, (void *)b,
             (unsigned long long)(q - b));
-        ios_guest_ctx_hex( "ret", b, q - 0x60, 0x80 );
+        /* ml-tls-probe: the first two callers get 0x200 bytes before the return
+         * address (Raft: where r13 comes from before mono+0x201848's
+         * lea rcx,[r13+0x10]); MADEIRA_TLS_PROBE=0 keeps the old 0x60. */
+        if (found <= 2 && ios_tls_probe_on_sig()) ios_guest_ctx_hex( "ret", b, q - 0x200, 0x220 );
+        else ios_guest_ctx_hex( "ret", b, q - 0x60, 0x80 );
     }
+}
+
+/* ml-tls-probe: the faulting thread's TLS slots at a fatal guest fault (TEB in x18;
+ * x64 layout: TlsSlots[64] at +0x1480, TlsExpansionSlots pointer at +0x1780, the
+ * offsets Raft's Mono reads just before its crash). Non-zero entries only, read
+ * through Mach. The first 4 faults. LOG ONLY. Off: MADEIRA_TLS_PROBE=0. */
+static int ios_tls_probe_on_sig( void )
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_TLS_PROBE" );
+        on = (e && *e == '0') ? 0 : 1;
+    }
+    return on;
+}
+
+static void ios_tls_probe_dump( uint64_t teb )
+{
+    static int count;
+    uint64_t slots[64], exp_ptr = 0, exp[256];   /* 2.5 KB: this runs on the signal stack */
+    uint32_t tid = 0;
+    char line[8 * 32 + 1];
+    int i, len, shown;
+
+    if (!ios_tls_probe_on_sig() || count >= 4 || !teb) return;
+    count++;
+    if (!ios_guest_ctx_read( teb + 0x1480, slots, sizeof(slots) ))
+    {
+        ERR("  [tls-probe] teb=%p TlsSlots unreadable rev=ml-tls-probe\n", (void *)teb);
+        return;
+    }
+    ios_guest_ctx_read( teb + 0x1780, &exp_ptr, sizeof(exp_ptr) );
+    ios_guest_ctx_read( teb + 0x48, &tid, sizeof(tid) );   /* ClientId.UniqueThread */
+    ERR("  [tls-probe] teb=%p tid=%04x TlsExpansionSlots=%p rev=ml-tls-probe\n", (void *)teb,
+        (unsigned)tid, (void *)exp_ptr);
+    for (i = 0, len = 0, shown = 0; i < 64; i++)
+    {
+        if (!slots[i]) continue;
+        len += snprintf( line + len, sizeof(line) - len, " [%d]=%p", i, (void *)slots[i] );
+        if (++shown % 6 == 0) { ERR("  [tls-probe]   slots%s\n", line); len = 0; }
+    }
+    if (len) ERR("  [tls-probe]   slots%s\n", line);
+    if (!exp_ptr || !ios_guest_ctx_read( exp_ptr, exp, sizeof(exp) )) return;
+    for (i = 0, len = 0, shown = 0; i < 256; i++)
+    {
+        if (!exp[i]) continue;
+        len += snprintf( line + len, sizeof(line) - len, " [%d]=%p", 64 + i, (void *)exp[i] );
+        if (++shown % 6 == 0) { ERR("  [tls-probe]   expansion%s\n", line); len = 0; }
+    }
+    if (len) ERR("  [tls-probe]   expansion%s\n", line);
 }
 
 static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
@@ -13010,6 +13067,7 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
                             else
                                 ERR("  [guest-exact] ml885 block=%p rip=%p (bytes unreadable)\n", (void*)bb, (void*)xrip);
                             ios_guest_fault_context( xrip, REGn_sig(23, context), cs[5] );   /* ml1291 */
+                            ios_tls_probe_dump( REGn_sig(18, context) );   /* ml-tls-probe */
                         }
                         else ERR("  [guest-exact] ml885 block=%p unresolved: %s\n", (void*)bb, why);
                     }

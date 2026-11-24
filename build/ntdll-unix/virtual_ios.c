@@ -31156,6 +31156,29 @@ NTSTATUS WINAPI NtSetLdtEntries( ULONG sel1, ULONG entry1_low, ULONG entry1_high
 #endif /* defined(__i386__) || defined(__x86_64__) */
 
 
+#ifdef WINE_IOS
+/* ml-tls-probe (Raft, Nov 24 2026): Raft's main thread dies in Mono's semaphore wait
+ * (mono-2.0-bdwgc.dll+0x8d34a, mono_os_sem_timedwait on &NULL->sem) right after 3-4
+ * Mono worker threads exit, in every log. The caller reads the TEB's TLS slots
+ * (TEB+0x1480 / +0x1780) just before. TlsFree is the one path that writes OTHER
+ * threads' TLS slots, so every clear is logged with the threads whose slot held a
+ * value, and the old values. The values are collected under the virtual lock and
+ * printed after it. LOG ONLY: nothing is changed. Off: MADEIRA_TLS_PROBE=0. The
+ * first 256 clears are logged. */
+static int ios_tls_probe_on( void )
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_TLS_PROBE" );
+        on = (e && *e == '0') ? 0 : 1;
+    }
+    return on;
+}
+#define IOS_TLS_PROBE_MAX 16
+struct ios_tls_probe_hit { DWORD tid; ULONG_PTR old; };
+#endif
+
 /***********************************************************************
  *           virtual_clear_tls_index
  */
@@ -31169,6 +31192,10 @@ NTSTATUS virtual_clear_tls_index( ULONG index )
      * own PEB bitmap, so the same index in another process is unrelated.
      * Clear it only in the calling process's threads, as Windows does. */
     void *caller_peb = NtCurrentTeb()->Peb;
+    struct ios_tls_probe_hit hits[IOS_TLS_PROBE_MAX];
+    int nhits = 0, nthreads = 0, probe = ios_tls_probe_on();
+    ULONG orig_index = index;
+    static LONG probe_logged;
 #endif
 
     if (index < TLS_MINIMUM_AVAILABLE)
@@ -31182,6 +31209,15 @@ NTSTATUS virtual_clear_tls_index( ULONG index )
 #endif
 #ifdef WINE_IOS
             if (teb->Peb != caller_peb) continue;
+#endif
+#ifdef WINE_IOS
+            nthreads++;
+            if (probe && !wow_teb && teb->TlsSlots[index] && nhits < IOS_TLS_PROBE_MAX)
+            {
+                hits[nhits].tid = HandleToULong( teb->ClientId.UniqueThread );
+                hits[nhits].old = (ULONG_PTR)teb->TlsSlots[index];
+                nhits++;
+            }
 #endif
 #ifdef _WIN64
             if (wow_teb) wow_teb->TlsSlots[index] = 0;
@@ -31206,6 +31242,15 @@ NTSTATUS virtual_clear_tls_index( ULONG index )
 #ifdef WINE_IOS
             if (teb->Peb != caller_peb) continue;
 #endif
+#ifdef WINE_IOS
+            nthreads++;
+            if (probe && !wow_teb && teb->TlsExpansionSlots && teb->TlsExpansionSlots[index] && nhits < IOS_TLS_PROBE_MAX)
+            {
+                hits[nhits].tid = HandleToULong( teb->ClientId.UniqueThread );
+                hits[nhits].old = (ULONG_PTR)teb->TlsExpansionSlots[index];
+                nhits++;
+            }
+#endif
 #ifdef _WIN64
             if (wow_teb)
             {
@@ -31227,6 +31272,19 @@ NTSTATUS virtual_clear_tls_index( ULONG index )
         }
         server_leave_uninterrupted_section( &virtual_mutex, &sigset );
     }
+#ifdef WINE_IOS
+    if (probe && InterlockedIncrement( &probe_logged ) <= 256)
+    {
+        char buf[IOS_TLS_PROBE_MAX * 32 + 1];
+        int k, len = 0;
+        buf[0] = 0;
+        for (k = 0; k < nhits && len < (int)sizeof(buf) - 32; k++)
+            len += snprintf( buf + len, sizeof(buf) - len, " %04x=%p", (unsigned)hits[k].tid, (void *)hits[k].old );
+        ERR( "[tls-probe] clear index=%u (%s) by tid=%04x: %d thread(s) of this process, %d held a value:%s rev=ml-tls-probe\n",
+             (unsigned)orig_index, orig_index < TLS_MINIMUM_AVAILABLE ? "slot" : "expansion",
+             (unsigned)HandleToULong( NtCurrentTeb()->ClientId.UniqueThread ), nthreads, nhits, buf );
+    }
+#endif
     return STATUS_SUCCESS;
 }
 
