@@ -12419,7 +12419,10 @@ static void ios_guest_fault_context( uint64_t rip, uint64_t rsp, uint64_t gregs_
         /* ml-tls-probe: the first two callers get 0x200 bytes before the return
          * address (Raft: where r13 comes from before mono+0x201848's
          * lea rcx,[r13+0x10]); MADEIRA_TLS_PROBE=0 keeps the old 0x60. */
-        if (found <= 2 && ios_tls_probe_on_sig()) ios_guest_ctx_hex( "ret", b, q - 0x200, 0x220 );
+        /* ml-tls-probe-3: the second caller gets 0x400 (Raft 0.2.98: mono+0x14087d's
+         * chunk starts after 0x140844, so 0x200 did not show where rbx is set). */
+        if (found == 2 && ios_tls_probe_on_sig()) ios_guest_ctx_hex( "ret", b, q - 0x400, 0x420 );
+        else if (found <= 2 && ios_tls_probe_on_sig()) ios_guest_ctx_hex( "ret", b, q - 0x200, 0x220 );
         else ios_guest_ctx_hex( "ret", b, q - 0x60, 0x80 );
     }
 }
@@ -12465,6 +12468,29 @@ static void ios_tls_probe_dump( uint64_t teb )
         if (++shown % 6 == 0) { ERR("  [tls-probe]   slots%s\n", line); len = 0; }
     }
     if (len) ERR("  [tls-probe]   slots%s\n", line);
+    /* ml-tls-probe-3 (Raft 0.2.98): no TlsFree ran before the crash (0 "clear" lines), and
+     * Mono reads its OWN implicit TLS: gs:0x58 = ThreadLocalStoragePointer, index at
+     * mono+0x7574cc, field +0x28 (mono+0x201720). So log that vector (32 entries, as
+     * alloc_thread_tls makes it) and the first 0x40 bytes of each block. */
+    {
+        uint64_t vec_ptr = 0, vec[32], blk[8];
+        if (ios_guest_ctx_read( teb + 0x58, &vec_ptr, sizeof(vec_ptr) ) && vec_ptr
+            && ios_guest_ctx_read( vec_ptr, vec, sizeof(vec) ))
+        {
+            ERR("  [tls-probe] ThreadLocalStoragePointer=%p rev=ml-tls-probe-3\n", (void *)vec_ptr);
+            for (i = 0; i < 32; i++)
+            {
+                if (!vec[i]) continue;
+                if (ios_guest_ctx_read( vec[i], blk, sizeof(blk) ))
+                    ERR("  [tls-probe]   implicit[%d]=%p: %llx %llx %llx %llx %llx %llx %llx %llx\n", i, (void *)vec[i],
+                        (unsigned long long)blk[0], (unsigned long long)blk[1], (unsigned long long)blk[2],
+                        (unsigned long long)blk[3], (unsigned long long)blk[4], (unsigned long long)blk[5],
+                        (unsigned long long)blk[6], (unsigned long long)blk[7]);
+                else ERR("  [tls-probe]   implicit[%d]=%p (unreadable)\n", i, (void *)vec[i]);
+            }
+        }
+        else ERR("  [tls-probe] ThreadLocalStoragePointer=%p (vector unreadable) rev=ml-tls-probe-3\n", (void *)vec_ptr);
+    }
     if (!exp_ptr || !ios_guest_ctx_read( exp_ptr, exp, sizeof(exp) )) return;
     for (i = 0, len = 0, shown = 0; i < 256; i++)
     {

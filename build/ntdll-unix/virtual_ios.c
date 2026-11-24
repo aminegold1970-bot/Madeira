@@ -34590,7 +34590,10 @@ static int ios_sc_grant_release( void *base, SIZE_T *size, int *rehold )
     pthread_mutex_lock( &ios_sc_grant_lock );
     for (i = 0; i < ios_sc_grant_n; i++)
     {
+        /* sc2-pa16: an Oilpan slot lent to an older Chromium's 16 GB pool is
+         * reported at its own base and released like the other slots, below. */
         if (ios_sc_grants[i].kind == IOS_SC2_OILPAN && ios_sc_grants[i].report == b
+            && ios_sc_grants[i].report != ios_sc_grants[i].view
             && ios_sc_grants[i].peb == peb && !ios_sc_grants[i].dead)
         {
             oil_view = ios_sc_grants[i].view;
@@ -34620,6 +34623,45 @@ static int ios_sc_grant_release( void *base, SIZE_T *size, int *rehold )
     return 1;
 }
 
+/* Layout 2, older Chromium (env.MADEIRA_SC2_PA16, default on; 0 turns it off).
+ *
+ * Baldur's Gate 3's LariLauncher.exe (CefSharp) runs a CEF whose
+ * PartitionAlloc reserves each pool on its own: 16 GB on a 16 GB boundary,
+ * three random 16 GB-aligned hints, then 32 GB - 64 KB unhinted to trim
+ * (iPad 0.2.98 log, BG3 run 4: jumbo#2-4 size=0x400000000 hint=0x18a000000000
+ * / 0x6fc800000000 / 0x28c400000000, jumbo#5-6 size=0x7ffff0000 hint=0, all
+ * from chrome_elf.dll). ios_sc2_classify knows only Chromium 128+'s 32 GB
+ * blocks, so every ask went to the generic path, which has no 16 GB gap, and
+ * chrome_elf stopped on its BackupRefPtr int3 ([brp-contain]). Such an ask
+ * gets a slot whose base is 16 GB aligned and whose real part is the first
+ * 4-8 GB (pools are handed out from the bottom): E, then J2, then L, then
+ * the Oilpan slot (an older Chromium asks no 32 GB Oilpan block; reported at
+ * its own base, not E's). Two PartitionAlloc copies (chrome_elf.dll and
+ * libcef.dll) with a regular and a BackupRefPtr pool each make four. The
+ * metadata rule above needs a hint whose low 32 bits are not zero, so the two
+ * never take the same ask. A fifth 16 GB pool is left to the generic path,
+ * as before, and logged. */
+static int ios_sc2_pa16_on(void)
+{
+    static int cached = -1;
+    if (cached < 0)
+    {
+        const char *e = getenv( "MADEIRA_SC2_PA16" );
+        cached = !(e && e[0] == '0' && !e[1]);
+    }
+    return cached;
+}
+
+static int ios_sc2_classify16( uint64_t size, uint64_t hint, unsigned held )
+{
+    if (size != 0x400000000ULL || !hint || (hint & (0x400000000ULL - 1))) return IOS_SC2_NONE;
+    if (held & (1u << IOS_SC2_E)) return IOS_SC2_E;
+    if (held & (1u << IOS_SC2_J2)) return IOS_SC2_J2;
+    if (held & (1u << IOS_SC2_L)) return IOS_SC2_L;
+    if (held & (1u << IOS_SC2_OILPAN)) return IOS_SC2_OILPAN;
+    return IOS_SC2_NONE;
+}
+
 /* Layout 2: serve a CEF host's (SocialClubHelper.exe or env.MADEIRA_CEF_PA_EXES) jumbo request from its slot. Returns 0
  * when the request is not one of the layout's (the generic path takes it), 1
  * with *st (and *pick / *sz on success) when it was decided here. */
@@ -34632,7 +34674,21 @@ static int ios_sc2_route( void *hint, SIZE_T size, ULONG type, ULONG protect, vo
     void *p;
     SIZE_T s;
     char hn[64];
+    int pa16 = 0;
 
+    if (k == IOS_SC2_NONE && ios_sc2_pa16_on())
+    {
+        static unsigned pa16_logged;
+        k = ios_sc2_classify16( size, (uint64_t)(ULONG_PTR)hint, ios_sc2_held );
+        if (pa16_logged < 8 && size == 0x400000000ULL && hint && !((uint64_t)(ULONG_PTR)hint & (0x400000000ULL - 1)))
+        {
+            pa16_logged++;
+            dprintf( 2, "[sc-cef] layout 2: 16 GB pool at a 16 GB boundary (hint %p, held 0x%x) -> %s "
+                        "(env.MADEIRA_SC2_PA16 = 0 turns this off) rev=sc2-pa16\n", hint, ios_sc2_held,
+                     k == IOS_SC2_NONE ? "no slot left, the generic path" : ios_sc2_slots[k].what );
+        }
+        pa16 = k != IOS_SC2_NONE;
+    }
     if (k == IOS_SC2_NONE) return 0;
     if (k == IOS_SC2_REFUSE)
     {
@@ -34658,7 +34714,7 @@ static int ios_sc2_route( void *hint, SIZE_T size, ULONG type, ULONG protect, vo
         if (!*st) *st = STATUS_NO_MEMORY;
         return 1;
     }
-    report = (k == IOS_SC2_OILPAN) ? IOS_SC2_E_BASE : base;
+    report = (k == IOS_SC2_OILPAN && !pa16) ? IOS_SC2_E_BASE : base;
     ios_sc_grant_add( base, report, s, size, k, peb );
     *pick = (void *)(ULONG_PTR)report;
     *sz = size;

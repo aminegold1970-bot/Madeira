@@ -410,6 +410,7 @@ final class MetalBackedView: UIView {
         tmResolved = true
         tmDragTouch = t
         let (x, y) = mapPoint(tmGestureDownPoint)
+        flushTapUp()
         postSurfaceTouchDown(x, y)
     }
 
@@ -417,8 +418,57 @@ final class MetalBackedView: UIView {
     /// left-button only, so these go through winios_pointer with ABSOLUTE.
     private func tmAbsoluteClick(down: UInt32, up: UInt32, at p: CGPoint) {
         let (x, y) = mapPoint(p)
-        postSurfacePointer(x, y, down | F_ABS)
-        postSurfacePointer(x, y, up | F_ABS)
+        tapClick(down: { $0.postSurfacePointer(x, y, down | $0.F_ABS) },
+                 up: { $0.postSurfacePointer(x, y, up | $0.F_ABS) })
+    }
+
+    // tap-click-hold: a tap click (Touch mode tap, trackpad tap, two- and
+    // three-finger taps, Pencil squeeze) sent its press and release back to
+    // back, in the same microsecond. A game that samples the mouse once per
+    // frame never sees the button down: in Dave the Diver (Unity, reads the
+    // mouse by raw input) a Touch-mode tap moved the pointer onto "Settings"
+    // and highlighted it, but nothing opened (0.2.97 log 2026-11-24 10:00:
+    // `post_touch_down x=576 y=556` and `post_touch_up x=576 y=556` on
+    // adjacent lines). The release is now held back for the same minimum
+    // hold the on-screen keys use (env.MADEIRA_TOUCH_KEY_MIN_HOLD_MS, 60 ms
+    // by default). Off: `env.MADEIRA_TAP_CLICK_HOLD = 0` (game config or
+    // madeira.cfg) sends the release at once, as before.
+    private var pendingTapUp: ((MetalBackedView) -> Void)?
+    private var tapUpToken = 0
+    private static var tapHoldLogged = 0
+
+    private static func tapClickHold() -> Double {
+        let on = MadeiraConfig.gameValue("env.MADEIRA_TAP_CLICK_HOLD").map { $0 != "0" }
+            ?? MadeiraConfig.flag("MADEIRA_TAP_CLICK_HOLD")
+        return on ? TouchControlButton.minimumHold : 0
+    }
+
+    /// Press now, release after the minimum hold. A release still held back
+    /// is sent first, so presses and releases never interleave.
+    private func tapClick(down: (MetalBackedView) -> Void, up: @escaping (MetalBackedView) -> Void) {
+        flushTapUp()
+        down(self)
+        let hold = Self.tapClickHold()
+        if Self.tapHoldLogged < 5 {
+            Self.tapHoldLogged += 1
+            fputs("[tap-click-hold] release after \(Int(hold * 1000)) ms\n", stderr)
+        }
+        guard hold > 0 else { up(self); return }
+        pendingTapUp = up
+        tapUpToken &+= 1
+        let token = tapUpToken
+        // Strong self: the release must be sent even if the view goes away.
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [self] in
+            guard tapUpToken == token else { return }
+            flushTapUp()
+        }
+    }
+
+    private func flushTapUp() {
+        guard let up = pendingTapUp else { return }
+        pendingTapUp = nil
+        tapUpToken &+= 1
+        up(self)
     }
 
     // ==================================================================
@@ -563,8 +613,7 @@ final class MetalBackedView: UIView {
         switch peak {
         case 1:
             let (x, y) = mapPoint(mid)
-            postSurfaceTouchDown(x, y)
-            postSurfaceTouchUp(x, y)
+            tapClick(down: { $0.postSurfaceTouchDown(x, y) }, up: { $0.postSurfaceTouchUp(x, y) })
         case 2: tmAbsoluteClick(down: F_RDOWN, up: F_RUP, at: mid)
         case 3: tmAbsoluteClick(down: F_MDOWN, up: F_MUP, at: mid)
         default: break
@@ -630,7 +679,31 @@ final class MetalBackedView: UIView {
         guard let v = getenv(name), let i = Int(String(cString: v)) else { return def }
         return i
     }
+    /// trackpad-click-sync: a trackpad press (tap click, long-press drag,
+    /// two-finger right click) carried no position, so Wine pressed at ITS
+    /// cursor, which nothing had moved yet: the first taps of a Dock session
+    /// clicked at (0,0) while the drawn trackpad cursor sat at the centre
+    /// (0.2.97 logs Megabonk 21-51-09 / DaveTheDiver 22-04-07:
+    /// `drv_post_mouse hwnd=0x0 flags=0x2 x=576 y=400` then
+    /// `[srv-input] btn msg=0x201 at (0,0)`). Each press is now preceded by one
+    /// absolute move to `Self.cursor`, so it lands where the cursor is drawn.
+    /// Off: `env.MADEIRA_TRACKPAD_CLICK_SYNC = 0` (game config or madeira.cfg).
+    /// Read at each press (presses are rare), so a game's own line applies
+    /// to that game without restarting Madeira.
+    private static func trackpadClickSync() -> Bool {
+        MadeiraConfig.gameValue("env.MADEIRA_TRACKPAD_CLICK_SYNC").map { $0 != "0" }
+            ?? MadeiraConfig.flag("MADEIRA_TRACKPAD_CLICK_SYNC")
+    }
+    private static var trackpadClickSyncLogged = 0
+
     private func postPointer(_ flags: UInt32, data: Int32 = 0) {
+        if flags & (F_LDOWN | F_RDOWN) != 0, Self.trackpadClickSync() {
+            if Self.trackpadClickSyncLogged < 5 {
+                Self.trackpadClickSyncLogged += 1
+                fputs("[trackpad-click-sync] press at cursor \(Int32(Self.cursor.x)),\(Int32(Self.cursor.y))\n", stderr)
+            }
+            postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), F_MOVE | F_ABS)
+        }
         // The touch pad's clicks follow the game's "swap left and right buttons".
         postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), MouseTuning.current.swapped(flags), data: UInt32(bitPattern: data))
     }
@@ -698,6 +771,7 @@ final class MetalBackedView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        flushTapUp()   // tap-click-hold: a new finger never moves a held click
         if HardwareInput.shared.interceptTouches(touches, event, .began) { return }
         guard let touches = tmgFilter(touches, .began) else { return }
         if touchPointerMode { touchModeBegan(touches); return }
@@ -738,6 +812,7 @@ final class MetalBackedView: UIView {
                   !InputSettings.shared.relative else { return }
             self.dragActive = true
             self.dragTouch = t
+            self.flushTapUp()
             self.postPointer(self.F_LDOWN)
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             fputs("[trackpad] long-press drag armed\n", stderr)
@@ -842,8 +917,7 @@ final class MetalBackedView: UIView {
             if activeTouches(event).isEmpty {
                 if !twoFingerMoved && now - twoFingerStartTime < 0.40
                     && !InputSettings.shared.relative {   // ml643: see touchesBegan
-                    postPointer(F_RDOWN)
-                    postPointer(F_RUP)
+                    tapClick(down: { $0.postPointer($0.F_RDOWN) }, up: { $0.postPointer($0.F_RUP) })
                 }
                 twoFingerActive = false
             }
@@ -866,8 +940,7 @@ final class MetalBackedView: UIView {
         // weapon. Left/right click are on-screen buttons there instead.
         if !movedBeyondSlop && now - touchStartTime < 0.5 && !InputSettings.shared.relative {
             fputs("[trackpad] ended: click\n", stderr)
-            postPointer(F_LDOWN)
-            postPointer(F_LUP)
+            tapClick(down: { $0.postPointer($0.F_LDOWN) }, up: { $0.postPointer($0.F_LUP) })
         }
     }
 

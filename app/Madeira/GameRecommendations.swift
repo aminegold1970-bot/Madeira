@@ -2151,17 +2151,33 @@ extension GameRecommendations {
     /// The same version adds the CoreCLR lines GOALS and Slay the Spire 2 use: with roll-forward alone the 0.2.97 iPad
     /// sweep (LariLauncher log 2026-11-24_01-00-08) stopped on "CLR: Assert failure ... m_pRegionToGenTableImmediate",
     /// NtTerminateProcess exit_code=0xc0000602, the signature GOALS v2 fixed. Not device-tested on BG3.
-    /// Off switch: delete the DOTNET_ lines from the game's config.
+    /// v3 (0.2.99; v2 shipped in 0.2.98 with the three DOTNET_ lines, so the bump re-applies the new lines):
+    /// adds MADEIRA_X64_IMAGE_NOCOPY (the GTA IV/V lists' switch): with the three DOTNET_ lines the
+    /// iPad retest (LariLauncher log 2026-11-24) stopped on "[jit-pool] EXHAUSTED ... want=0xc884000 ... FAILING the
+    /// load", libcef.dll "no JIT-pool copy for executable section .text", [dll-missing] native\libcef.dll c0000017,
+    /// then CefSharp's load failure and e0434352 (0x8007007E). libcef.dll is pure x64, so it needs no pool copy.
+    /// Not device-tested on BG3. (iPad run 2, 09:16: Madeira's own [jit-pool-auto] had added it, and libcef.dll loaded.)
+    /// The same version adds MADEIRA_SC_PA_POOLS = 2, which BeamNG's list pairs with MADEIRA_CEF_PA_EXES: without it
+    /// libcef's PartitionAlloc reserves failed ("[jumbo#3..7] ... st=0xc0000018/0xc0000017", "kernel-pick reserve
+    /// failed ... top window is full"), Chromium stopped on its BackupRefPtr int3 ("[brp-contain] ... needs
+    /// env.MADEIRA_SC_PA_POOLS = 2 and env.MADEIRA_CEF_PA_EXES = <its exe>"), the libcef load failed, and
+    /// CefSharp.Core.Runtime.dll's import of it gave "libcef.dll status=c0000135" -> FileNotFoundException. Not device-tested.
+    /// GCRegionRange is hex (0x80000000 = 2 GB), not GOALS' 400000000 (16 GB): with layout 2 holding the 64 GB band the
+    /// iPad run 3 launcher died at 0.7 s on "GC: Reserving 17179869184 bytes (16 GiB) for the regions range failed",
+    /// "Failed to create CoreCLR, HRESULT: 0x8007000E". A launcher's managed heap fits 2 GB. Not device-tested.
+    /// Off switch: delete the DOTNET_ lines (and MADEIRA_X64_IMAGE_NOCOPY, MADEIRA_SC_PA_POOLS) from the game's config.
     static let baldursGate3 = GameRecommendation(
-        id: "baldurs-gate-3", title: "Baldur's Gate 3", version: 2,
+        id: "baldurs-gate-3", title: "Baldur's Gate 3", version: 3,
         config: """
         # Madeira's recommended settings for Baldur's Gate 3.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_SC_PA_POOLS = 2
         env.MADEIRA_CEF_PA_EXES = LariLauncher.exe
         env.DOTNET_ROLL_FORWARD = LatestMajor
-        env.DOTNET_GCRegionRange = 400000000
+        env.DOTNET_GCRegionRange = 80000000
         env.DOTNET_EnableWriteXorExecute = 0
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
         """)
 
     /// Dying Light 2 (Steam): DyingLightGame_x64_rwdi.exe stopped ~40 s in with c000001d (illegal instruction)

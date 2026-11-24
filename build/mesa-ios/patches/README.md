@@ -54,3 +54,8 @@ licence (MIT).
   file. Build-only, no runtime switch; fallback per game is
   `vulkan = gl/libvulkan_kosmickrisp-26.2.4.dylib`.
 - `0010-zink-moltenvk-int-vertex-attribs.patch`: Metal refuses a pipeline whose vertex shader reads an int or uint input from a float, normalized or scaled vertex format ("Cannot convert attribute from MTLAttributeFormatFloat to int1"), and Zink then skips those draws (Vintage Story). On MoltenVK, such attributes get the same-size SINT/UINT format. `MADEIRA_ZINK_INT_ATTRIBS=0` turns this off, and `=1` turns it on for other drivers.
+- `kosmickrisp-ios-0008-compile-timing-probe.patch` (0.2.99, kk-compile-timing): log only. Times
+  `kk_compile_shaders` (new pipelines) and `kk_deserialize_shader` (cache hits), the share spent in
+  Metal's library/pipeline calls, and how many pipelines are built at once; at most one
+  `[kk-compile]` line every 10 s while pipelines are made. Touches only `kk_shader.c`.
+  `MADEIRA_KK_COMPILE_TIMING=0` turns it off.

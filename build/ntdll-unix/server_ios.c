@@ -1292,6 +1292,22 @@ emit:
     ios_rf_log_hex( "deref", v, b, sizeof(b) );
 }
 
+/* ring-follow-4: bigger dumps of the tables the check reads. Once per address (first call wins). Checked reads. */
+static int ios_rf_big( int k, const char *tag, uint64_t v, unsigned len )   /* 1 = dumped now (ring-follow-4-2) */
+{
+    static uint64_t done[64];
+    static unsigned ndone;
+    unsigned char b[1024]; unsigned i;
+    if (len > sizeof(b) || v < 0x10000 || v >= 0x800000000000ULL) return 0;
+    for (i = 0; i < ndone; i++) if (done[i] == v) return 0;
+    if (ndone >= 64) return 0;
+    if (!ios_ts_read( v, b, len )) return 0;
+    done[ndone++] = v;
+    dprintf( 2, "[ring-follow] #%d big %s=%llx len=%u\n", k, tag, (unsigned long long)v, len );
+    ios_rf_log_hex( "big", v, b, len );
+    return 1;
+}
+
 static void *ios_rf_main( void *arg )
 {
     extern uint64_t ios_native_rip_from_hostpc( uint64_t, uint64_t, const char ** );
@@ -1381,9 +1397,19 @@ static void *ios_rf_main( void *arg )
         if (!getenv( "MADEIRA_RING_FOLLOW_DEREF_OFF" ))
         {
             static const int rr[] = { 8, 0, 1, 27, 25, 26, 3, 5, 19, 20, 21, 22 }; /* rax rcx rdx rbx rsi rdi r9 r11 r12-r15 */
-            unsigned q; char nm[16]; uint64_t v;
+            unsigned q; char nm[16]; uint64_t v; const char *boff = getenv( "MADEIRA_RING_FOLLOW_BIG_OFF" );
             for (q = 0; q < sizeof(rr)/sizeof(rr[0]); q++) { snprintf( nm, sizeof(nm), "x%d", rr[q] ); ios_rf_deref( k, nm, st.__x[rr[q]] ); }
             ios_rf_deref( k, "rbp", arm_thread_state64_get_fp( st ) );
+            if (!boff || boff[0] != '1')   /* ring-follow-4-2: only "1" turns it off ("0" left it off in -1) */
+            {   /* ring-follow-4: 1 KB at rsi (the table the 7 searches read), 256 B at stack qwords pointing into the exe image */
+                unsigned nb = 0;
+                ios_rf_big( k, "rsi", st.__x[25], 1024 );
+                if (have_stk) for (q = 0; q + 8 <= STK && nb < 8; q += 8)
+                {
+                    memcpy( &v, stk + q, 8 );
+                    if (v >= 0x140000000ULL && v < 0x160000000ULL) { snprintf( nm, sizeof(nm), "rsp+%x", q ); nb += ios_rf_big( k, nm, v, 256 ); }   /* ring-follow-4-2: count only new dumps */
+                }
+            }
             if (have_stk) for (q = 0; q + 8 <= STK; q += 8)
             {
                 memcpy( &v, stk + q, 8 ); snprintf( nm, sizeof(nm), "rsp+%x", q );
@@ -1448,7 +1474,7 @@ void ios_ring_follow_note( int unix_fd, unsigned int total )
     ios_rf.teb = (uint64_t)(uintptr_t)(ios_teb_tls_key ? pthread_getspecific( ios_teb_tls_key ) : NULL);
     ios_rf.count = count; ios_rf.every_ms = every_ms; ios_rf.n = (unsigned)n;
     clock_gettime( CLOCK_MONOTONIC, &ios_rf.t0 );
-    dprintf( 2, "[ring-follow] rev=ring-follow-3 following tid port 0x%x teb=0x%llx after a %u-byte read of %s: %d snapshots every %d ms, %d entries each\n",
+    dprintf( 2, "[ring-follow] rev=ring-follow-4-2 following tid port 0x%x teb=0x%llx after a %u-byte read of %s: %d snapshots every %d ms, %d entries each\n",
              ios_rf.port, (unsigned long long)ios_rf.teb, total, path, count, every_ms, n );
     if (!ios_rf.teb) { dprintf( 2, "[ring-follow] no TEB for this thread; off\n" ); return; }
     pthread_attr_init( &at );
