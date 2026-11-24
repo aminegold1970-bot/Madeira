@@ -1275,6 +1275,23 @@ static void ios_rf_log_hex( const char *tag, uint64_t base, const unsigned char 
     }
 }
 
+/* ring-follow-3: log what guest registers and stack qwords point to (needles, strings), once per
+ * address while its first 96 bytes do not change. Checked reads, after the thread is resumed. */
+static void ios_rf_deref( int k, const char *tag, uint64_t v )
+{
+    static struct { uint64_t a, h; } seen[512];
+    static unsigned nseen;
+    unsigned char b[96]; unsigned i; uint64_t h = 1469598103934665603ULL;
+    if (v < 0x10000 || v >= 0x800000000000ULL) return;
+    if (!ios_ts_read( v, b, sizeof(b) )) return;
+    for (i = 0; i < sizeof(b); i++) h = (h ^ b[i]) * 1099511628211ULL;
+    for (i = 0; i < nseen; i++) if (seen[i].a == v) { if (seen[i].h == h) return; seen[i].h = h; goto emit; }
+    if (nseen < 512) { seen[nseen].a = v; seen[nseen].h = h; nseen++; }
+emit:
+    dprintf( 2, "[ring-follow] #%d deref %s=%llx\n", k, tag, (unsigned long long)v );
+    ios_rf_log_hex( "deref", v, b, sizeof(b) );
+}
+
 static void *ios_rf_main( void *arg )
 {
     extern uint64_t ios_native_rip_from_hostpc( uint64_t, uint64_t, const char ** );
@@ -1360,6 +1377,19 @@ static void *ios_rf_main( void *arg )
                          a > want ? " (not mapped: next region shown)" : "" );
         }
         if (have_stk) ios_rf_log_hex( "stack", rsp, stk, STK );
+        /* ring-follow-3: pointees of the registers and of every stack qword (needle bytes, strings) */
+        if (!getenv( "MADEIRA_RING_FOLLOW_DEREF_OFF" ))
+        {
+            static const int rr[] = { 8, 0, 1, 27, 25, 26, 3, 5, 19, 20, 21, 22 }; /* rax rcx rdx rbx rsi rdi r9 r11 r12-r15 */
+            unsigned q; char nm[16]; uint64_t v;
+            for (q = 0; q < sizeof(rr)/sizeof(rr[0]); q++) { snprintf( nm, sizeof(nm), "x%d", rr[q] ); ios_rf_deref( k, nm, st.__x[rr[q]] ); }
+            ios_rf_deref( k, "rbp", arm_thread_state64_get_fp( st ) );
+            if (have_stk) for (q = 0; q + 8 <= STK; q += 8)
+            {
+                memcpy( &v, stk + q, 8 ); snprintf( nm, sizeof(nm), "rsp+%x", q );
+                ios_rf_deref( k, nm, v );
+            }
+        }
         if (!have_ring) { dprintf( 2, "[ring-follow] #%d: no ring on this thread (MADEIRA_BLOCK_RING unset?)\n", k ); continue; }
 
         idx &= RING_N - 1;
@@ -1418,7 +1448,7 @@ void ios_ring_follow_note( int unix_fd, unsigned int total )
     ios_rf.teb = (uint64_t)(uintptr_t)(ios_teb_tls_key ? pthread_getspecific( ios_teb_tls_key ) : NULL);
     ios_rf.count = count; ios_rf.every_ms = every_ms; ios_rf.n = (unsigned)n;
     clock_gettime( CLOCK_MONOTONIC, &ios_rf.t0 );
-    dprintf( 2, "[ring-follow] rev=ring-follow-2 following tid port 0x%x teb=0x%llx after a %u-byte read of %s: %d snapshots every %d ms, %d entries each\n",
+    dprintf( 2, "[ring-follow] rev=ring-follow-3 following tid port 0x%x teb=0x%llx after a %u-byte read of %s: %d snapshots every %d ms, %d entries each\n",
              ios_rf.port, (unsigned long long)ios_rf.teb, total, path, count, every_ms, n );
     if (!ios_rf.teb) { dprintf( 2, "[ring-follow] no TEB for this thread; off\n" ); return; }
     pthread_attr_init( &at );

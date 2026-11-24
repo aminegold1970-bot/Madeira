@@ -83,7 +83,7 @@ enum ClaudeHelp {
 
         let guide = bestGuide()
         let log = logFor(title: entry?.title, in: docs).map(HelpReport.read)
-        let cfg = try? String(contentsOf: docs.appendingPathComponent(MadeiraConfig.fileName), encoding: .utf8)
+        let cfg = MadeiraConfig.readText(docs.appendingPathComponent(MadeiraConfig.fileName))  // [cfg-lossy-help] upstream PR 629
         let report = HelpReport.text(build: BuildStamp.text, device: device, log: log,
                                      game: game, cfg: cfg, title: entry?.title)
         let header = """

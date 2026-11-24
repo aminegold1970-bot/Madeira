@@ -105,7 +105,7 @@ enum GetHelp {
         let fm = FileManager.default
         guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return ("", false) }
         let log = ClaudeHelp.logFor(title: title, in: docs).map(HelpReport.read)
-        let cfg = try? String(contentsOf: docs.appendingPathComponent(MadeiraConfig.fileName), encoding: .utf8)
+        let cfg = MadeiraConfig.readText(docs.appendingPathComponent(MadeiraConfig.fileName))  // [cfg-lossy-help] upstream PR 629
         var text = HelpReport.text(build: BuildStamp.text, device: device, log: log, game: game, cfg: cfg, title: title)
         if let shown, !shown.isEmpty {
             text = "## What Madeira showed the player\n" + PrivacyScrub.text(shown) + "\n\n" + text
@@ -1140,7 +1140,8 @@ enum GetHelpUpload {
                                        ("madeira-log.txt", docs.appendingPathComponent("madeira-log.txt"))]
         var texts: [(String, String)] = [("report.txt", report), ("device.txt", device)]
         if let gameText { texts.append(("game-config.txt", PrivacyScrub.text(gameText))) }
-        if let cfg = try? String(contentsOf: docs.appendingPathComponent(MadeiraConfig.fileName), encoding: .utf8) {
+        // [cfg-lossy-help] upstream PR 629: lossy, so a non-UTF-8 byte does not leave madeira.cfg out of the help files
+        if let cfg = MadeiraConfig.readText(docs.appendingPathComponent(MadeiraConfig.fileName)) {
             texts.append(("madeira.cfg.txt", PrivacyScrub.text(cfg)))
         }
         texts.append(("files.txt", fileList(windowsPath)))
