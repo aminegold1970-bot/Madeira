@@ -1308,6 +1308,69 @@ static int ios_rf_big( int k, const char *tag, uint64_t v, unsigned len )   /* 1
     return 1;
 }
 
+/* search-stop (ring-follow-5): between snapshots, poll the followed thread's registers every
+ * MADEIRA_RING_FOLLOW_STOP_US (default 1000, min 200) us. While it is inside one of the file
+ * searches (r10 == r14 + r15 - r11, the end bound seen in ring-follow-2..4) remember the search
+ * (r11 = length, r9 low byte = first byte) and the furthest r8. When it leaves that search, log
+ * how far r8 got: a stop well before the end means a match (the search found its bytes), a stop
+ * at the end means not found. Only thread_suspend / thread_get_state / thread_resume between
+ * suspend and resume; logging after resume. Off: MADEIRA_RING_FOLLOW_STOP_OFF = 1. */
+static struct { int on; uint64_t len, first, base, size, end, r8max, r8min; unsigned polls, out; double t0; } ios_rf_ss;
+
+static double ios_rf_now( void )
+{
+    struct timespec t; clock_gettime( CLOCK_MONOTONIC, &t );
+    return (double)(t.tv_sec - ios_rf.t0.tv_sec) + (double)(t.tv_nsec - ios_rf.t0.tv_nsec) / 1e9;
+}
+
+static void ios_rf_ss_close( const char *why )
+{
+    if (!ios_rf_ss.on) return;
+    dprintf( 2, "[search-stop] end len=0x%llx first=0x%02llx base=%llx size=0x%llx furthest-r8-off=0x%llx first-seen-r8-off=0x%llx end-off=0x%llx left=0x%llx polls=%u t=+%.3f..+%.3fs (%s)%s\n",
+             (unsigned long long)ios_rf_ss.len, (unsigned long long)ios_rf_ss.first, (unsigned long long)ios_rf_ss.base,
+             (unsigned long long)ios_rf_ss.size, (unsigned long long)(ios_rf_ss.r8max - ios_rf_ss.base),
+             (unsigned long long)(ios_rf_ss.r8min - ios_rf_ss.base), (unsigned long long)(ios_rf_ss.end - ios_rf_ss.base),
+             (unsigned long long)(ios_rf_ss.end - ios_rf_ss.r8max), ios_rf_ss.polls, ios_rf_ss.t0, ios_rf_now(), why,
+             ios_rf_ss.end - ios_rf_ss.r8max < 0x200000 ? " = reached the end (likely NOT found)" : " = stopped early (likely FOUND, or the sample missed the end)" );
+    ios_rf_ss.on = 0;
+}
+
+static void ios_rf_wait( int ms )
+{
+    static int us = -1, off = -1;
+    double until;
+    if (off < 0) { const char *o = getenv( "MADEIRA_RING_FOLLOW_STOP_OFF" ), *u = getenv( "MADEIRA_RING_FOLLOW_STOP_US" );
+                   off = o && *o == '1'; us = u && atoi( u ) >= 200 ? atoi( u ) : 1000; if (us > 100000) us = 100000;
+                   dprintf( 2, "[search-stop] rev=search-stop-1 %s, poll every %d us\n", off ? "OFF (MADEIRA_RING_FOLLOW_STOP_OFF=1)" : "on", us ); }
+    if (off) { usleep( (useconds_t)ms * 1000 ); return; }
+    until = ios_rf_now() + ms / 1000.0;
+    while (ios_rf_now() < until)
+    {
+        arm_thread_state64_t st; mach_msg_type_number_t cnt = ARM_THREAD_STATE64_COUNT;
+        int got;
+        usleep( (useconds_t)us );
+        if (thread_suspend( ios_rf.port ) != KERN_SUCCESS) { ios_rf_ss_close( "thread gone" ); return; }
+        got = thread_get_state( ios_rf.port, ARM_THREAD_STATE64, (thread_state_t)&st, &cnt ) == KERN_SUCCESS;
+        thread_resume( ios_rf.port );
+        if (!got) continue;
+        {   /* EC map: x2=r8 x3=r9 x4=r10 x5=r11 x21=r14 x22=r15 */
+            uint64_t r8 = st.__x[2], r9 = st.__x[3], r10 = st.__x[4], r11 = st.__x[5], r14 = st.__x[21], r15 = st.__x[22];
+            int in = r11 && r11 < 0x1000 && r15 > 0x100000 && r15 < 0x40000000 && r10 == r14 + r15 - r11 && r8 >= r14 && r8 <= r10;
+            if (in && ios_rf_ss.on && (ios_rf_ss.len != r11 || ios_rf_ss.first != (r9 & 0xff) || ios_rf_ss.base != r14)) ios_rf_ss_close( "next search" );
+            if (in && !ios_rf_ss.on)
+            {
+                ios_rf_ss.on = 1; ios_rf_ss.len = r11; ios_rf_ss.first = r9 & 0xff; ios_rf_ss.base = r14; ios_rf_ss.size = r15;
+                ios_rf_ss.end = r10; ios_rf_ss.r8max = ios_rf_ss.r8min = r8; ios_rf_ss.polls = 0; ios_rf_ss.out = 0; ios_rf_ss.t0 = ios_rf_now();
+                dprintf( 2, "[search-stop] begin len=0x%llx first=0x%02llx base=%llx size=0x%llx first-seen-r8-off=0x%llx t=+%.3fs\n",
+                         (unsigned long long)r11, (unsigned long long)(r9 & 0xff), (unsigned long long)r14, (unsigned long long)r15,
+                         (unsigned long long)(r8 - r14), ios_rf_ss.t0 );
+            }
+            if (in) { ios_rf_ss.polls++; ios_rf_ss.out = 0; if (r8 > ios_rf_ss.r8max) ios_rf_ss.r8max = r8; }
+            else if (ios_rf_ss.on && ++ios_rf_ss.out >= 50) ios_rf_ss_close( "left the search for 50 polls" ); /* short exits (byte match, hash step) do not count */
+        }
+    }
+}
+
 static void *ios_rf_main( void *arg )
 {
     extern uint64_t ios_native_rip_from_hostpc( uint64_t, uint64_t, const char ** );
@@ -1331,7 +1394,7 @@ static void *ios_rf_main( void *arg )
         const char *why = "";
         unsigned n, i, start;
 
-        usleep( (useconds_t)ios_rf.every_ms * 1000 );
+        ios_rf_wait( ios_rf.every_ms );                /* search-stop: polls between snapshots */
         if (thread_info( ios_rf.port, THREAD_BASIC_INFO, (thread_info_t)&bi, &bic ) != KERN_SUCCESS)
         {
             dprintf( 2, "[ring-follow] #%d: the followed thread is gone; stopping\n", k );
@@ -1436,6 +1499,7 @@ static void *ios_rf_main( void *arg )
             dprintf( 2, "[block-ring] -%-4u %llx: %s\n", n - i, (unsigned long long)brip, hx );
         }
     }
+    ios_rf_ss_close( "follow ended" );
     dprintf( 2, "[ring-follow] done\n" );
     free( ents ); free( stk );
     return NULL;
@@ -1474,7 +1538,7 @@ void ios_ring_follow_note( int unix_fd, unsigned int total )
     ios_rf.teb = (uint64_t)(uintptr_t)(ios_teb_tls_key ? pthread_getspecific( ios_teb_tls_key ) : NULL);
     ios_rf.count = count; ios_rf.every_ms = every_ms; ios_rf.n = (unsigned)n;
     clock_gettime( CLOCK_MONOTONIC, &ios_rf.t0 );
-    dprintf( 2, "[ring-follow] rev=ring-follow-4-2 following tid port 0x%x teb=0x%llx after a %u-byte read of %s: %d snapshots every %d ms, %d entries each\n",
+    dprintf( 2, "[ring-follow] rev=ring-follow-5 (4-2 + search-stop) following tid port 0x%x teb=0x%llx after a %u-byte read of %s: %d snapshots every %d ms, %d entries each\n",
              ios_rf.port, (unsigned long long)ios_rf.teb, total, path, count, every_ms, n );
     if (!ios_rf.teb) { dprintf( 2, "[ring-follow] no TEB for this thread; off\n" ); return; }
     pthread_attr_init( &at );

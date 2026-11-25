@@ -798,6 +798,20 @@ struct OnboardingView: View {
 
     private func partRow(_ title: String, done: Bool, on: Bool, toggle: @escaping () -> Void) -> some View {
         Button(action: toggle) {
+            if StockApple.stage4 {
+                // (stock-apple-stage4) Apple's multiple choice in a list: the name, and a checkmark on the
+                // right when picked (Settings' style), not a square checkbox.
+                HStack(spacing: 12) {
+                    Text(LocalizedStringKey(title)).foregroundStyle(Color.primary)
+                    Spacer(minLength: 0)
+                    if done {
+                        Text("Installed").foregroundStyle(.secondary)
+                    } else if on {
+                        Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    }
+                }
+                .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle())
+            } else {
             HStack(spacing: 12) {
                 Image(systemName: done ? "checkmark.circle.fill" : (on ? "checkmark.square.fill" : "square"))
                     .font(.title3).foregroundStyle(done ? Color.green : Color.accentColor)
@@ -806,6 +820,7 @@ struct OnboardingView: View {
                 if done { Text("Installed").font(.footnote).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain).disabled(done)
         .accessibilityValue(done ? "Installed" : (on ? "Selected" : "Not selected"))

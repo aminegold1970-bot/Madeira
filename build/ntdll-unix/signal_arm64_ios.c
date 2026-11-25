@@ -12425,6 +12425,29 @@ static void ios_guest_fault_context( uint64_t rip, uint64_t rsp, uint64_t gregs_
         else if (found <= 2 && ios_tls_probe_on_sig()) ios_guest_ctx_hex( "ret", b, q - 0x200, 0x220 );
         else ios_guest_ctx_hex( "ret", b, q - 0x60, 0x80 );
     }
+    /* ml-tls-probe-4 (Raft 0.2.99): probe 3 showed Mono's own TLS slot is populated for the faulting thread
+     * (implicit[5]+0x28 non-null), so TLS is not the null. The null is rbx = [r15+0x18] loaded at mono+0x14067c
+     * and passed as the wait object to mono+0x201750; r15 is the caller's value, saved in 0x201750's frame at
+     * [fault rsp+0x80] (r14 +0x88, r13 +0x90, r12 +0x98, rdi +0xa0). Log the first 0x30 stack qwords and 0x60
+     * bytes behind each of those saved registers that is a user pointer. Same switch (MADEIRA_TLS_PROBE=0). */
+    if (ios_tls_probe_on_sig())
+    {
+        char line[6 * 20 + 1];
+        int len = 0;
+
+        for (i = 0; i < 0x30; i++)
+        {
+            len += snprintf( line + len, sizeof(line) - len, " %llx", (unsigned long long)stack[i] );
+            if (i % 6 == 5 || i == 0x2f) { ERR("  [tls-probe-4] stack[+%#x]%s\n", (i / 6) * 0x30, line); len = 0; }
+        }
+        for (i = 0x10; i < 0x15; i++)
+        {
+            uint64_t q = stack[i];
+            if (q < 0x10000 || q >= 0x8000000000ull) continue;
+            ERR("  [tls-probe-4] saved reg at rsp+%#x = %p\n", i * 8, (void *)q);
+            ios_guest_ctx_hex( "saved", 0, q, 0x60 );
+        }
+    }
 }
 
 /* ml-tls-probe: the faulting thread's TLS slots at a fatal guest fault (TEB in x18;

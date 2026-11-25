@@ -751,7 +751,10 @@ extension View {
 /// bottom (Cameron, Wave 10, after the window's claim). While a controller is connected the
 /// Form's list takes no system focus; touch, and Madeira's own commands, work as before.
 struct PadNoSystemFocus: UIViewRepresentable {
-    func makeUIView(context: Context) -> Probe { Probe() }
+    /// (pad-focus-hold) The app-wide one (every tab's stack, every sheet): it only holds the focus,
+    /// it leaves the lists' own focus alone (a keyboard still walks them with no controller).
+    var app = false
+    func makeUIView(context: Context) -> Probe { let probe = Probe(); probe.app = app; return probe }
     func updateUIView(_ view: Probe, context: Context) {}
 
     /// Wave 12 (Cameron's log): the list's cells took the system focus even with allowsFocus
@@ -760,7 +763,12 @@ struct PadNoSystemFocus: UIViewRepresentable {
     /// focus whenever it lands elsewhere in its window, and does not let a direction move it
     /// away. Touch hides the highlight and lets focus go.
     final class Probe: UIView {
+        var app = false
         private var watch: NSObjectProtocol?
+        /// (pad-focus-hold) A controller connected, or the highlight shown again, after this view was
+        /// laid out: hold the focus then too, not only when the system's focus moves.
+        private var connectWatch: NSObjectProtocol?
+        private var shownSink: AnyCancellable?
         private static var appliedLogged = false
         private static var heldLogged = false
         override init(frame: CGRect) {
@@ -770,17 +778,25 @@ struct PadNoSystemFocus: UIViewRepresentable {
             focusEffect = nil
         }
         required init?(coder: NSCoder) { nil }
-        deinit { if let watch { NotificationCenter.default.removeObserver(watch) } }
+        deinit {
+            if let watch { NotificationCenter.default.removeObserver(watch) }
+            if let connectWatch { NotificationCenter.default.removeObserver(connectWatch) }
+        }
         private var holding: Bool {
             PadHighlight.enabled && PadHighlight.shared.shown && window != nil && !GCController.controllers().isEmpty
         }
         override var canBecomeFocused: Bool { holding }
         override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+            // (pad-focus-hold) A text field may always take the focus (Search's Type a Name, a sign-in
+            // code): the keyboard must not drop because the holder keeps the focus.
+            if PadFocusHold.on, context.nextFocusedItem is UITextInput { return super.shouldUpdateFocus(in: context) }
             if context.previouslyFocusedItem === self, holding { return false }
             return super.shouldUpdateFocus(in: context)
         }
         private func hold() {
             guard holding, let system = UIFocusSystem.focusSystem(for: self), system.focusedItem !== self else { return }
+            // (pad-focus-hold) Not from a text field that has the focus (it is being typed in).
+            if PadFocusHold.on, system.focusedItem is UITextInput { return }
             system.requestFocusUpdate(to: self)
             system.updateFocusIfNeeded()
             if !Self.heldLogged {
@@ -791,9 +807,27 @@ struct PadNoSystemFocus: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if let watch { NotificationCenter.default.removeObserver(watch); self.watch = nil }
+            if let connectWatch { NotificationCenter.default.removeObserver(connectWatch); self.connectWatch = nil }
+            shownSink = nil
             guard window != nil else { return }
             watch = NotificationCenter.default.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.hold() }
+            }
+            if PadFocusHold.on {
+                connectWatch = NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        if !self.app { self.apply() }
+                        self.hold()
+                    }
+                }
+                shownSink = PadHighlight.shared.$shown.removeDuplicates().filter { $0 }
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] _ in MainActor.assumeIsolated { self?.hold() } }
+            }
+            if app {
+                DispatchQueue.main.async { [weak self] in self?.hold() }
+                return
             }
             // The list is in the hierarchy once the Form's first layout ran.
             DispatchQueue.main.async { [weak self] in self?.apply(); self?.hold() }
@@ -804,6 +838,9 @@ struct PadNoSystemFocus: UIViewRepresentable {
             LogStore.shared.log("[pad-highlight] a page's list takes no system focus (\(count))")
         }
         private func apply() {
+            // (pad-focus-hold) Now that this view is there with no controller too: a keyboard alone
+            // keeps walking the list; the list stops taking the focus once a controller connects.
+            if PadFocusHold.on, GCController.controllers().isEmpty { return }
             // Inside a row: the list is an ancestor.
             var up = superview
             while let view = up {
@@ -841,6 +878,7 @@ struct PadSheet: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     func body(content: Content) -> some View {
         content
+            .padFocusHold()
             .modifier(ClaimGamepadEvents())
             .padLayer("sheet", back: { dismiss() }, accept: accept)
             .onAppear { PadHighlight.shared.sheets += 1 }
@@ -865,13 +903,25 @@ extension View {
     /// A Form the system's focus must not walk while a controller is connected
     /// (PadNoSystemFocus): the game's pages.
     @ViewBuilder func padNoSystemFocus() -> some View {
-        if PadHighlight.enabled, GamepadInput.enabled, !GCController.controllers().isEmpty {
+        // (pad-focus-hold) Also when the controller connects after the page was built: the view only
+        // holds while a controller is connected (Probe.holding), so it can always be there.
+        if PadHighlight.enabled, GamepadInput.enabled, PadFocusHold.on || !GCController.controllers().isEmpty {
             background(PadNoSystemFocus().frame(width: 1, height: 1).allowsHitTesting(false))
         } else { self }
     }
 
     /// A sheet over the tabs: B closes it and A runs `accept` (PadSheet).
     func padSheet(accept: (() -> Void)? = nil) -> some View { modifier(PadSheet(accept: accept)) }
+    /// (pad-focus-hold) iPadOS's own focus off every screen while Madeira's highlight shows: on iPad
+    /// the controller also walks the system's focus, whose blue fill and ring moved apart from
+    /// Madeira's white ring and gray row (Matrix, Nov 24: "one menu is selected Grey and the other
+    /// is selected highlighted in Blue"). The page blocker (padNoSystemFocus) was on a few pages only.
+    /// One holder per tab stack and per sheet (a sheet's focus is its own). env.MADEIRA_PAD_FOCUS_HOLD = 0: as before.
+    @ViewBuilder func padFocusHold() -> some View {
+        if PadFocusHold.on, PadHighlight.enabled, GamepadInput.enabled {
+            background(PadNoSystemFocus(app: true).frame(width: 1, height: 1).allowsHitTesting(false))
+        } else { self }
+    }
 }
 
 // MARK: - Settings rows (settings-pad-rows)
@@ -912,6 +962,11 @@ enum PadPopKeep {
     static let on = MadeiraConfig.flag("MADEIRA_PAD_POP_KEEP")
 }
 
+/// (pad-focus-hold) See View.padFocusHold. Read once.
+enum PadFocusHold {
+    static let on = MadeiraConfig.flag("MADEIRA_PAD_FOCUS_HOLD")
+}
+
 enum StockApple {
     static let on = MadeiraConfig.flag("MADEIRA_STOCK_APPLE")
     /// Stage 2 (Nov 22 2026, Cameron's yes): the game page's rating as a list row, and the Stores,
@@ -924,6 +979,11 @@ enum StockApple {
     /// stays reachable by touch and controller. env.MADEIRA_STOCK_APPLE_3 = 0: all of it off, as in
     /// 0.2.88. Needs stage 1 on. Read once. Each part below has its own switch too.
     static let stage3 = on && MadeiraConfig.flag("MADEIRA_STOCK_APPLE_3")
+    /// Stage 4 (Nov 24 2026, Cameron: "for the stock Apple look, we never finished that?"): the starting
+    /// screen, the store pages, first-time setup, Get Help, the rate card and the last custom pills as
+    /// Apple's grouped lists and buttons. Only the look changes. env.MADEIRA_STOCK_APPLE_4 = 0: as in
+    /// 0.2.99. Needs stage 1 on. Read once.
+    static let stage4 = on && MadeiraConfig.flag("MADEIRA_STOCK_APPLE_4")
     /// env.MADEIRA_ART_HEADER = 0: no game art behind the Library and the game page.
     static let artHeader = stage3 && MadeiraConfig.flag("MADEIRA_ART_HEADER")
     /// env.MADEIRA_JIT_BOLT = 0: the Library keeps its two JIT and Memory+ pills.

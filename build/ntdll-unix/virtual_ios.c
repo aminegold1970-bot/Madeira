@@ -34578,7 +34578,7 @@ static void ios_sc_grant_note( void *ret, SIZE_T size )
  * 1 when it released an Oilpan grant of layout 2 (given as chrome_elf's base,
  * so the free names that) and *size is set; otherwise 0, with *rehold the kind
  * to hold again once a grant's own view at `base` is gone. */
-static int ios_sc_grant_release( void *base, SIZE_T *size, int *rehold )
+static int ios_sc_grant_release( void *base, SIZE_T *size, int *rehold, void **real )
 {
     uint64_t b = (uint64_t)(ULONG_PTR)base, oil_view = 0;
     void *peb;
@@ -34602,14 +34602,22 @@ static int ios_sc_grant_release( void *base, SIZE_T *size, int *rehold )
         }
     }
     if (!oil_view)
-        for (i = 0; i < ios_sc_grant_n; i++)
-        {
-            if (ios_sc_grants[i].view != b) continue;
-            *rehold = ios_sc_grants[i].kind;
-            if (ios_sc_grants[i].dead) ios_sc_grant_dead_n--;
-            ios_sc_grants[i] = ios_sc_grants[--ios_sc_grant_n];
-            break;
-        }
+    {
+        int pass;
+        /* sc2-pa16-3: a view match first; only then a guard-form grant, which its owner releases by the REPORTED address
+         * (view - 64 KB), and whose real view is handed back so the caller frees that. */
+        for (pass = 0; pass < 2 && !*rehold; pass++)
+            for (i = 0; i < ios_sc_grant_n; i++)
+            {
+                if (pass == 0 ? ios_sc_grants[i].view != b : (ios_sc_grants[i].report != b || ios_sc_grants[i].view == b))
+                    continue;
+                *rehold = ios_sc_grants[i].kind;
+                if (pass == 1 && real) *real = (void *)(ULONG_PTR)ios_sc_grants[i].view;
+                if (ios_sc_grants[i].dead) ios_sc_grant_dead_n--;
+                ios_sc_grants[i] = ios_sc_grants[--ios_sc_grant_n];
+                break;
+            }
+    }
     pthread_mutex_unlock( &ios_sc_grant_lock );
     if (!oil_view) return 0;
     {
@@ -34652,13 +34660,28 @@ static int ios_sc2_pa16_on(void)
     return cached;
 }
 
+/* sc2-pa16-2 (BG3 0.2.99 log): the first pool is the aligned ask above and was served; the next pool is asked in the
+ * guard form PartitionAlloc uses for an offset pool: 16 GB + 64 KB at (16 GB boundary - 64 KB), e.g.
+ * "[jumbo#3] size=0x400010000 hint=0x717ffff0000". It gets the next slot too, reported 64 KB below the slot's base
+ * (the 64 KB is the pool's unused head), and released by that reported address. */
+#define IOS_SC2_PA16_GUARD_SIZE 0x400010000ULL
+#define IOS_SC2_PA16_GUARD_OFF  0x10000ULL
+static int ios_sc2_pa16_is_guard( uint64_t size, uint64_t hint )
+{
+    return size == IOS_SC2_PA16_GUARD_SIZE && hint &&
+           (hint & (0x400000000ULL - 1)) == 0x400000000ULL - IOS_SC2_PA16_GUARD_OFF;
+}
+
 static int ios_sc2_classify16( uint64_t size, uint64_t hint, unsigned held )
 {
-    if (size != 0x400000000ULL || !hint || (hint & (0x400000000ULL - 1))) return IOS_SC2_NONE;
+    int aligned = size == 0x400000000ULL && hint && !(hint & (0x400000000ULL - 1));
+
+    if (!aligned && !ios_sc2_pa16_is_guard( size, hint )) return IOS_SC2_NONE;
     if (held & (1u << IOS_SC2_E)) return IOS_SC2_E;
     if (held & (1u << IOS_SC2_J2)) return IOS_SC2_J2;
     if (held & (1u << IOS_SC2_L)) return IOS_SC2_L;
-    if (held & (1u << IOS_SC2_OILPAN)) return IOS_SC2_OILPAN;
+    /* not for the guard form: its report (slot - 64 KB) would meet ios_sc_grant_release's Oilpan special case */
+    if (aligned && (held & (1u << IOS_SC2_OILPAN))) return IOS_SC2_OILPAN;
     return IOS_SC2_NONE;
 }
 
@@ -34680,7 +34703,8 @@ static int ios_sc2_route( void *hint, SIZE_T size, ULONG type, ULONG protect, vo
     {
         static unsigned pa16_logged;
         k = ios_sc2_classify16( size, (uint64_t)(ULONG_PTR)hint, ios_sc2_held );
-        if (pa16_logged < 8 && size == 0x400000000ULL && hint && !((uint64_t)(ULONG_PTR)hint & (0x400000000ULL - 1)))
+        if (pa16_logged < 8 && ((size == 0x400000000ULL && hint && !((uint64_t)(ULONG_PTR)hint & (0x400000000ULL - 1)))
+                                || ios_sc2_pa16_is_guard( size, (uint64_t)(ULONG_PTR)hint )))
         {
             pa16_logged++;
             dprintf( 2, "[sc-cef] layout 2: 16 GB pool at a 16 GB boundary (hint %p, held 0x%x) -> %s "
@@ -34715,6 +34739,7 @@ static int ios_sc2_route( void *hint, SIZE_T size, ULONG type, ULONG protect, vo
         return 1;
     }
     report = (k == IOS_SC2_OILPAN && !pa16) ? IOS_SC2_E_BASE : base;
+    if (pa16 && ios_sc2_pa16_is_guard( size, (uint64_t)(ULONG_PTR)hint )) report = base - IOS_SC2_PA16_GUARD_OFF;
     ios_sc_grant_add( base, report, s, size, k, peb );
     *pick = (void *)(ULONG_PTR)report;
     *sz = size;
@@ -38329,12 +38354,14 @@ NTSTATUS WINAPI NtFreeVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T *si
     if (type == MEM_RELEASE && !size)
     {
         SIZE_T served = 0;
-        if (ios_sc_grant_release( base, &served, &sc_rehold ))
+        void *real = NULL;
+        if (ios_sc_grant_release( base, &served, &sc_rehold, &real ))
         {
             *addr_ptr = base;
             *size_ptr = served;
             return STATUS_SUCCESS;
         }
+        if (real) base = real;   /* sc2-pa16-3: a guard-form grant: free its real view, not the reported address */
     }
 #endif
 

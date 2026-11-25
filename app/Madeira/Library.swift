@@ -507,7 +507,14 @@ struct LibraryEntry: Codable, Identifiable {
     /// else the entry's Launch arguments; an Epic game's sign-in arguments come first
     /// while its launch is being prepared.
     var programArguments: String {
-        let own = startsSteamGameDirectly ? (steamProgramArguments ?? "") : arguments
+        var own = startsSteamGameDirectly ? (steamProgramArguments ?? "") : arguments
+        // (steam-direct-user-args) "The game" ignored the Launch arguments field, so a program
+        // that needs its own arguments (tModLoader: dotnet.exe tModLoader.dll -nosteam) started
+        // with none. The field's text now follows Steam's. Off: env.MADEIRA_STEAM_DIRECT_USER_ARGS = 0.
+        if startsSteamGameDirectly, MadeiraConfig.flag("MADEIRA_STEAM_DIRECT_USER_ARGS") {
+            let mine = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !mine.isEmpty { own = own.isEmpty ? mine : own + " " + mine }
+        }
         guard epicAppName != nil, let transient = Self.transientArguments(for: id), !transient.isEmpty else { return own }
         return own.isEmpty ? transient : transient + " " + own
     }
@@ -5015,8 +5022,9 @@ struct LibraryHUD: View {
                     Color.black.ignoresSafeArea().opacity(curtained || launchVisible ? 1 : 0)
                         .animation(.easeOut(duration: 0.12), value: launchVisible)
                         .opacity(curtain.hidesStartingScreen ? 0 : 1)
-                    // The Madeira island behind the starting screen.
-                    NewLookBackground()
+                    // The Madeira island behind the starting screen. (stock-apple-stage4) Apple's plain
+                    // grouped background instead.
+                    StockStartBackground()
                         .scaleEffect(launchVisible || reduceMotion ? 1 : 1.12)
                         .ignoresSafeArea()
                         .opacity(launchVisible ? 1 : 0)
@@ -6851,6 +6859,7 @@ extension LibraryView {
             }
         }
         .modifier(NewLookTabChrome(tab: item))
+        .padFocusHold()
     }
 
     /// A tab, from the controller (LB/RB, Y) or a button on a page.
@@ -7360,6 +7369,30 @@ extension LibraryDetail {
 
 // MARK: - New look: the starting screen
 
+/// (stock-apple-stage4) The starting screen's cards: Apple's grouped-list cell color, not frosted
+/// glass. Off (env.MADEIRA_STOCK_APPLE_4 = 0): ultra thin (the steps) or regular (a failure) material, as in 0.2.99.
+struct StockStartCard: ViewModifier {
+    let thin: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous)
+        if StockApple.stage4 {
+            content.background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+        } else if thin {
+            content.background(.ultraThinMaterial, in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
+        }
+    }
+}
+
+/// (stock-apple-stage4) Behind the starting screen: Apple's grouped background; off, the Madeira island.
+struct StockStartBackground: View {
+    var body: some View {
+        // Dark like the screen over it (newLookLaunch sets dark and white text), also in light mode.
+        if StockApple.stage4 { Color(uiColor: .systemGroupedBackground).environment(\.colorScheme, .dark) } else { NewLookBackground() }
+    }
+}
+
 extension LibraryHUD {
     /// (new-look) The starting screen: the Madeira island behind it (LibraryHUD's body), the
     /// cover and "Starting <game>", one tile per step of the start, and Stop. A start that
@@ -7393,12 +7426,25 @@ extension LibraryHUD {
                 }
                 // The steps, read again once a second (the Dock's report has no change signal).
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    VStack(spacing: 8) {
-                        ForEach(lookSteps(entry)) { NewLookStepTile(step: $0) }
+                    if StockApple.stage4 {
+                        // (stock-apple-stage4) The steps as rows of one grouped list section.
+                        let steps = lookSteps(entry)
+                        VStack(spacing: 0) {
+                            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                                NewLookStepTile(step: step, plain: true)
+                                    .padding(.horizontal, 16).padding(.vertical, 11)
+                                    .frame(minHeight: 52)
+                                if index < steps.count - 1 { Divider().padding(.leading, 60) }
+                            }
+                        }
+                    } else {
+                        VStack(spacing: 8) {
+                            ForEach(lookSteps(entry)) { NewLookStepTile(step: $0) }
+                        }
                     }
                 }
-                .padding(6)   // step tiles (16) 6 pt inside the card (22): concentric
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous))
+                .padding(StockApple.stage4 ? 0 : 6)   // step tiles (16) 6 pt inside the card (22): concentric
+                .modifier(StockStartCard(thin: true))
                 .modifier(LaunchEntrance(visible: launchVisible, step: 2, still: curtained))
                 if failed { lookFailure(entry) } else { lookControls }
                 if showLogs {
@@ -7494,7 +7540,7 @@ extension LibraryHUD {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous))
+        .modifier(StockStartCard(thin: false))
     }
 
     /// The start's steps from what Madeira knows: getting ready (JIT), then for a Madeira Dock

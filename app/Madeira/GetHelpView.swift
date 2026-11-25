@@ -567,6 +567,15 @@ struct GetHelpTarget: Identifiable, Equatable {
 
 /// (rate-after-run) "How did <game> go?": Worked / Problems / Skip, then optional chips. Never blocks:
 /// no alert, gone by itself after 20 s. Controller: A = Worked (or Send), X = Problems, B = Skip.
+/// (stock-apple-stage4) The rate card's buttons: Apple's .borderedProminent tinted, or .bordered.
+struct StockRateButton: ViewModifier {
+    let prominent: Bool
+    let color: Color
+    @ViewBuilder func body(content: Content) -> some View {
+        if prominent { content.buttonStyle(.borderedProminent).tint(color) } else { content.buttonStyle(.bordered) }
+    }
+}
+
 struct RateCard: View {
     let ask: GetHelpCenter.RateAsk
     @State private var choosing = false
@@ -578,20 +587,32 @@ struct RateCard: View {
             if choosing {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], alignment: .leading, spacing: 8) {
                     ForEach(Self.chips, id: \.self) { chip in
+                        if StockApple.stage4 {
+                            // (stock-apple-stage4) Apple's bordered capsule; a picked one is filled.
+                            let on = picked.contains(chip)
+                            Button { if on { picked.remove(chip) } else { picked.insert(chip) } } label: {
+                                Text(L(chip)).font(.subheadline)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .modifier(StockRateButton(prominent: on, color: .orange))
+                            .buttonBorderShape(.capsule)
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                        } else {
                         Button { if picked.contains(chip) { picked.remove(chip) } else { picked.insert(chip) } } label: {
                             Text(L(chip)).font(.subheadline).padding(.horizontal, 12).padding(.vertical, 7)
                                 .background(picked.contains(chip) ? Color.orange : Color.gray.opacity(0.35), in: Capsule())
                         }.buttonStyle(.plain)
+                        }
                     }
                 }
                 HStack(spacing: 8) {
-                    button(L("Send"), .orange) { send("problems") }
+                    button(L("Send"), .orange, prominent: true) { send("problems") }
                     button(L("Skip"), .gray) { send(nil) }
                 }
             } else {
                 HStack(spacing: 8) {
-                    button(L("Worked"), .green) { send("worked") }
-                    button(L("Problems"), .orange) { choosing = true }
+                    button(L("Worked"), .green, prominent: true) { send("worked") }
+                    button(L("Problems"), .orange, prominent: true) { choosing = true }
                     button(L("Skip"), .gray) { send(nil) }
                 }
             }
@@ -607,11 +628,20 @@ struct RateCard: View {
                                    play: { if choosing { send("problems") } else { choosing = true } },
                                    accept: { send(choosing ? "problems" : "worked") }))
     }
-    private func button(_ title: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+    @ViewBuilder private func button(_ title: String, _ color: Color, prominent: Bool = false, _ action: @escaping () -> Void) -> some View {
+        if StockApple.stage4 {
+            // (stock-apple-stage4) Apple's buttons: the answer in its color as a prominent button, Skip plain bordered.
+            Button(action: action) {
+                Text(title).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+            }
+            .modifier(StockRateButton(prominent: prominent, color: color))
+            .controlSize(.large)
+        } else {
         Button(action: action) {
             Text(title).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
                 .background(color.opacity(0.85), in: RoundedRectangle(cornerRadius: 14))
         }.buttonStyle(.plain)
+        }
     }
     private func send(_ answer: String?) {
         GetHelpCenter.shared.answerRate(ask, answer: answer, problems: answer == "problems" ? Self.chips.filter(picked.contains) : [])
@@ -1585,15 +1615,17 @@ struct GetHelpSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(lines, id: \.self) { line in
                     if !line.plain.isEmpty { Text(line.plain).font(.body) }
-                    Text(line.line).font(.callout.monospaced()).foregroundStyle(.green)
+                    Text(line.line).font(.callout.monospaced()).foregroundStyle(StockApple.stage4 ? Color.primary : Color.green)
                 }
                 if let program {
                     if let plain = program.plain, !plain.isEmpty { Text(plain).font(.body) }
-                    Text(verbatim: "Steam starts = \(program.program)").font(.callout.monospaced()).foregroundStyle(.green)
+                    Text(verbatim: "Steam starts = \(program.program)").font(.callout.monospaced()).foregroundStyle(StockApple.stage4 ? Color.primary : Color.green)
                 }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 10))
+            // (stock-apple-stage4) The fix lines in a grouped-list cell, not green on black (a terminal's look).
+            .background(StockApple.stage4 ? Color(uiColor: .tertiarySystemGroupedBackground) : Color.black.opacity(0.85),
+                        in: RoundedRectangle(cornerRadius: 10))
             Text(windowsPath.isEmpty
                  ? L("Game details > Advanced > This game's config.")
                  : String(format: L("Only %@ changes. You can undo it any time."), target.title))

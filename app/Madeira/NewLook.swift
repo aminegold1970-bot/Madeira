@@ -1141,6 +1141,27 @@ struct NewLookStorePage: View {
     static let titleOnce = MadeiraConfig.flag("MADEIRA_STORE_TITLE_ONCE")
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if StockApple.stage4 {
+                // (stock-apple-stage4) The store's icon and sign-in state as one grouped-list row, the
+                // size of Settings' rows, not a 60 pt tile. A tap still changes the icon.
+                Button { changeIcon = true } label: {
+                    HStack(spacing: 12) {
+                        NewLookStoreIcon(store: store, size: 30)
+                        // Other games has no sign-in: no words there (the name is the page's title already).
+                        if let signedIn = store.signedIn {
+                            Text(signedIn ? L("Signed in") : L("Not signed in")).foregroundStyle(Color.primary)
+                        }
+                        Spacer(minLength: 8)
+                        Text(L("Change Icon")).foregroundStyle(Color.secondary)
+                    }
+                    .padding(.horizontal, 16).frame(minHeight: 52)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: NewLook.cardRadius, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padItem("sp-icon", cornerRadius: NewLook.cardRadius) { changeIcon = true }
+            } else {
             HStack(alignment: .center, spacing: 12) {
                 Button { changeIcon = true } label: {
                     NewLookStoreIcon(store: store, size: 60)
@@ -1157,6 +1178,7 @@ struct NewLookStorePage: View {
                 if let signedIn = store.signedIn {
                     Text(signedIn ? L("Signed in") : L("Not signed in")).font(.subheadline).foregroundStyle(.secondary)
                 }
+            }
             }
             content
                 // The store's name is already this page's title: its section does not repeat it.

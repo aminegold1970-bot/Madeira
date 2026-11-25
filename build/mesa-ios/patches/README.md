@@ -59,3 +59,8 @@ licence (MIT).
   Metal's library/pipeline calls, and how many pipelines are built at once; at most one
   `[kk-compile]` line every 10 s while pipelines are made. Touches only `kk_shader.c`.
   `MADEIRA_KK_COMPILE_TIMING=0` turns it off.
+- `kosmickrisp-ios-0009-metal-archive.patch` (0.2.100, kk-metal-archive): opt-in. With
+  `MADEIRA_KK_METAL_ARCHIVE=1` each compiling thread captures Apple's compiled pipelines (Metal 4
+  pipeline data set serializer) into `$MESA_SHADER_CACHE_DIR/kk-metal-archive/*.mtl4a` and later runs
+  pass them as lookup archives; `[kk-archive]` lines. Unset or anything but 1: as upstream.
+  Touches only `bridge/mtl_compiler.m`.

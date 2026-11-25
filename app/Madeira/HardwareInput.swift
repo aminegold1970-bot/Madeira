@@ -2473,7 +2473,7 @@ enum PointerLock {
     /// iPadOS grants or refuses it, and a refusal is what the notice is for.
     private static var retryCount = 0
     private static var lockedSince: CFTimeInterval?
-    static func resetRetries() { retryCount = 0; lockedSince = nil }
+    static func resetRetries() { retryCount = 0; lockedSince = nil; slowTries = 0 }
 
     /// iPadOS dropped a lock we still want (log: "requested=1 actual=0 ... active=true"
     /// and nothing asked again, because `refresh` skips an unchanged request).
@@ -2498,6 +2498,7 @@ enum PointerLock {
         guard wanted else { return }   // panel open or app away: keep what we show
         if scene.activationState == .foregroundActive, retryCount >= 4 {
             HardwareInput.shared.setLockDropped(true)
+            slowRetry()   // lock-slow-retry: keep asking quietly; the player's Esc + app switch is the same ask
             return
         }
         guard scene.activationState == .foregroundActive else { return }
@@ -2512,6 +2513,32 @@ enum PointerLock {
             }
             fputs("[hwinput] pointer lock re-requested (\(why), try \(n))\n", stderr)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { retryIfDropped("retry") }
+        }
+    }
+
+    /// MADEIRA_LOCK_SLOW_RETRY=0 turns this off. After the four quick tries iPadOS may still
+    /// refuse (log: "requested=1 actual=0 ... active=true", Arma 3 on iPad, 0.2.95, ~16 refusals vs
+    /// 10 grants). The player got the lock back only by Esc + leaving and returning to the app, i.e.
+    /// a fresh foreground activation. Ask again every 4 s (up to 30 times) while the lock is wanted
+    /// and the app is in front, so the lock lands without that round trip. Unproven on device.
+    private static var slowTries = 0
+    private static var slowArmed = false
+    private static func slowRetry() {
+        guard (MadeiraConfig.gameValue("env.MADEIRA_LOCK_SLOW_RETRY").map { $0 != "0" } ?? MadeiraConfig.flag("MADEIRA_LOCK_SLOW_RETRY")), !slowArmed, slowTries < 30 else { return }
+        slowArmed = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            slowArmed = false
+            guard wanted, let scene = MetalBackedView.keyboardTarget?.window?.windowScene ?? lastScene,
+                  scene.activationState == .foregroundActive else { slowTries = 0; return }
+            if scene.pointerLockState?.isLocked == true { slowTries = 0; return }
+            slowTries += 1
+            lastWanted = nil
+            for root in roots.compactMap(\.controller) { root.setNeedsUpdateOfPrefersPointerLocked() }
+            refresh()
+            if slowTries <= 3 || slowTries % 10 == 0 {
+                fputs("[hwinput] pointer lock slow retry \(slowTries)\n", stderr)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { retryIfDropped("slow") }
         }
     }
 

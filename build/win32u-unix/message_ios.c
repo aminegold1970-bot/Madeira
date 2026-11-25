@@ -2986,7 +2986,23 @@ static BOOL process_hardware_message( MSG *msg, UINT hw_id, const struct hardwar
     msg->pt.y = rect.top;
 
     if (msg->message == WM_INPUT || msg->message == WM_INPUT_DEVICE_CHANGE)
+    {
+        /* rawinput-probe: log what a raw MOUSE packet carries (first 60 per process).
+         * Off: MADEIRA_RAWINPUT_PROBE=0. Reporting only; nothing is changed. */
+        static int probe_count, probe_state;
+        if (msg->message == WM_INPUT && msg_data->rawinput.type == 0 /* RIM_TYPEMOUSE */ && probe_count < 60)
+        {
+            if (!probe_state) { const char *e = getenv( "MADEIRA_RAWINPUT_PROBE" ); probe_state = (e && e[0] == '0') ? -1 : 1; }
+            if (probe_state > 0)
+            {
+                const RAWMOUSE *m = (const RAWMOUSE *)(msg_data + 1);
+                probe_count++;
+                fprintf( stderr, "[rawinput-probe] mouse packet #%d usFlags=%#x usButtonFlags=%#x lLastX=%d lLastY=%d wparam=%ld\n",
+                         probe_count, m->usFlags, m->usButtonFlags, (int)m->lLastX, (int)m->lLastY, (long)msg->wParam );
+            }
+        }
         ret = process_rawinput_message( msg, hw_id, msg_data );
+    }
     else if (is_keyboard_message( msg->message ))
         ret = process_keyboard_message( msg, hw_id, hwnd_filter, first, last, remove );
     else if (is_mouse_message( msg->message ))
