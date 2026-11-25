@@ -666,7 +666,7 @@ final class GamepadInput: @unchecked Sendable {
                 // No controller for the game: gyro aim can still move the mouse
                 // (with nothing to hold, only "Always" does).
                 if i == 0, active, let assist, gyroMouse(physical: false, touch: false) {
-                    gyroToMouse(assist, held: assist.when == .always)
+                    gyroToMouse(assist, held: GyroAim.heldWithoutPad(assist.when))
                 }
                 winios_gamepad_set_state(Int32(i), nil)
                 clearBattery(i)

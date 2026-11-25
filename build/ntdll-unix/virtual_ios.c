@@ -34593,7 +34593,7 @@ static int ios_sc_grant_release( void *base, SIZE_T *size, int *rehold, void **r
         /* sc2-pa16: an Oilpan slot lent to an older Chromium's 16 GB pool is
          * reported at its own base and released like the other slots, below. */
         if (ios_sc_grants[i].kind == IOS_SC2_OILPAN && ios_sc_grants[i].report == b
-            && ios_sc_grants[i].report != ios_sc_grants[i].view
+            && ios_sc_grants[i].report == IOS_SC2_E_BASE && ios_sc_grants[i].view != IOS_SC2_E_BASE
             && ios_sc_grants[i].peb == peb && !ios_sc_grants[i].dead)
         {
             oil_view = ios_sc_grants[i].view;
@@ -34680,8 +34680,11 @@ static int ios_sc2_classify16( uint64_t size, uint64_t hint, unsigned held )
     if (held & (1u << IOS_SC2_E)) return IOS_SC2_E;
     if (held & (1u << IOS_SC2_J2)) return IOS_SC2_J2;
     if (held & (1u << IOS_SC2_L)) return IOS_SC2_L;
-    /* not for the guard form: its report (slot - 64 KB) would meet ios_sc_grant_release's Oilpan special case */
-    if (aligned && (held & (1u << IOS_SC2_OILPAN))) return IOS_SC2_OILPAN;
+    /* sc2-pa16-4 (BG3 0.2.100 log): the 4th pool (libcef's second) is a guard-form ask too ("[jumbo#5] size=0x400010000
+     * hint=0x9afffff0000 -> no slot left", held 0x30 = J2L + Oilpan). J2L's base (0x7600000000) is only 8 GB aligned, so it
+     * cannot take a 16 GB pool; Oilpan's (0x7c00000000) is 16 GB aligned, so the guard form takes Oilpan like the aligned
+     * form. ios_sc_grant_release's Oilpan special case now applies only to the 32 GB-era grants (report == IOS_SC2_E_BASE). */
+    if (held & (1u << IOS_SC2_OILPAN)) return IOS_SC2_OILPAN;
     return IOS_SC2_NONE;
 }
 

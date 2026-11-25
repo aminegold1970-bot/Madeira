@@ -445,8 +445,45 @@ final class MetalBackedView: UIView {
 
     /// Press now, release after the minimum hold. A release still held back
     /// is sent first, so presses and releases never interleave.
-    private func tapClick(down: (MetalBackedView) -> Void, up: @escaping (MetalBackedView) -> Void) {
+    private func tapClick(pre: ((MetalBackedView) -> Void)? = nil,
+                          down: @escaping (MetalBackedView) -> Void, up: @escaping (MetalBackedView) -> Void) {
         flushTapUp()
+        let lead = pre == nil ? 0 : Self.tapPremove()
+        guard lead > 0, let pre else { pressAndRelease(down: down, up: up); return }
+        // tap-premove: the pointer arrives first, the press follows after `lead` seconds.
+        pre(self)
+        pendingTapDown = down
+        pendingTapUp = up
+        tapUpToken &+= 1
+        let token = tapUpToken
+        if Self.tapPremoveLogged < 5 {
+            Self.tapPremoveLogged += 1
+            fputs("[tap-premove] move first, press after \(Int(lead * 1000)) ms\n", stderr)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + lead) { [self] in
+            guard tapUpToken == token, let dn = pendingTapDown, let release = pendingTapUp else { return }
+            pendingTapDown = nil
+            pendingTapUp = nil
+            tapUpToken &+= 1
+            pressAndRelease(down: dn, up: release)
+        }
+    }
+
+    /// tap-premove: a Touch-mode tap sent the pointer jump and the press in ONE event
+    /// (`winios_post_touch_down`: MOVE|LEFTDOWN|ABSOLUTE; Dave the Diver 0.2.100 log:
+    /// `[rawinput-probe] mouse packet #1 usButtonFlags=0x1 lLastX=576 lLastY=556`), and a
+    /// 0.35 s hold on the same spot opened Settings (packet #3: lLastX=0, pointer already
+    /// there). Cause unproven; the game may need to see the pointer arrive before the press.
+    /// The tap now moves first and presses `env.MADEIRA_TAP_PREMOVE_MS` later (default 80).
+    /// Off: `env.MADEIRA_TAP_PREMOVE_MS = 0`.
+    private static var tapPremoveLogged = 0
+    private static func tapPremove() -> Double {
+        let raw = MadeiraConfig.gameValue("env.MADEIRA_TAP_PREMOVE_MS") ?? MadeiraConfig.get("env.MADEIRA_TAP_PREMOVE_MS")
+        let ms = raw.flatMap(Double.init) ?? 80
+        return max(0, min(ms, 500)) / 1000
+    }
+
+    private func pressAndRelease(down: (MetalBackedView) -> Void, up: @escaping (MetalBackedView) -> Void) {
         down(self)
         let hold = Self.tapClickHold()
         if Self.tapHoldLogged < 5 {
@@ -464,7 +501,10 @@ final class MetalBackedView: UIView {
         }
     }
 
+    private var pendingTapDown: ((MetalBackedView) -> Void)?
+
     private func flushTapUp() {
+        if let dn = pendingTapDown { pendingTapDown = nil; dn(self) }   // a waiting press goes out before its release
         guard let up = pendingTapUp else { return }
         pendingTapUp = nil
         tapUpToken &+= 1
@@ -613,7 +653,8 @@ final class MetalBackedView: UIView {
         switch peak {
         case 1:
             let (x, y) = mapPoint(mid)
-            tapClick(down: { $0.postSurfaceTouchDown(x, y) }, up: { $0.postSurfaceTouchUp(x, y) })
+            tapClick(pre: { $0.postSurfaceTouchMove(x, y) },
+                     down: { $0.postSurfaceTouchDown(x, y) }, up: { $0.postSurfaceTouchUp(x, y) })
         case 2: tmAbsoluteClick(down: F_RDOWN, up: F_RUP, at: mid)
         case 3: tmAbsoluteClick(down: F_MDOWN, up: F_MUP, at: mid)
         default: break
@@ -3845,7 +3886,17 @@ struct ContentView: View {
             if startScanBG { LogStore.shared.log("[start-scan] app=\(game.id) launch configuration: \(options.map { "\($0.count) entries" } ?? "none") in \(stepMS()) ms") }
             let installFolder = MadeiraDock.drive.appendingPathComponent(game.library + "/common/" + game.installDir)
             let steamEntry = options.flatMap { SteamDirectStart.choose($0, installFolder: installFolder) }
-            let chosen = steamEntry?.launchIndex
+            var chosen = steamEntry?.launchIndex
+            // (dock-launch-entry-fallback) With no entry that is an .exe on disk (tModLoader: its only
+            // non-beta Windows entry is start-tModLoader.bat), the default was entry 0, which can be a
+            // beta-branch entry whose program is not installed (Steam: "missing executable ...
+            // tModLoader.exe", launch-client-error=28). Take the best Windows entry outside beta
+            // branches instead. Off: env.MADEIRA_DOCK_LAUNCH_FALLBACK = 0.
+            if chosen == nil, MadeiraConfig.flag("MADEIRA_DOCK_LAUNCH_FALLBACK"),
+               let list = options, let alternative = SteamDirectStart.dockFallbackIndex(list) {
+                chosen = alternative
+                LogStore.shared.log("[dock-launch-fallback] app=\(game.id) no entry was an .exe on disk: launch option \(alternative) (Windows, not a beta branch)")
+            }
             if startScanBG {
                 var entryText = "none"
                 if let entry = steamEntry {
@@ -3890,6 +3941,54 @@ struct ContentView: View {
                         LogStore.shared.log("[stale-start] could not remove blackops3.start: \(error.localizedDescription)", level: .error)
                     }
                 }
+            }
+            // [l4d2-workshop-sync] Left 4 Dead 2 (550): Steam downloads new Workshop add-ons to
+            // <library>/workshop/content/550/<id>/*.vpk, but the game only lists vpks in
+            // left4dead2/addons/workshop/<id>.vpk, and the game's own copy step writes 0 bytes here
+            // (0.2.100 iPad: 0-byte ugc\download\*.vpk.download.z; a hand-copied vpk showed up ticked in
+            // Add-ons). Copy each missing vpk across before the game starts. Skips a file that already
+            // has the source's size. Off switch: env.MADEIRA_L4D2_WORKSHOP_SYNC = 0 in madeira.cfg.
+            if game.id == 550, MadeiraConfig.flag("MADEIRA_L4D2_WORKSHOP_SYNC") {
+                let content = MadeiraDock.drive.appendingPathComponent(game.library + "/workshop/content/550")
+                let target = installFolder.appendingPathComponent("left4dead2/addons/workshop")
+                // Off the main actor: a vpk can be 200 MB. Each file is copied to a .madeira-tmp name and
+                // then moved, so a killed copy never leaves a truncated .vpk that counts as present.
+                let result = await Task.detached(priority: .userInitiated) { () -> (copied: Int, present: Int, failed: Int, errors: [String]) in
+                    let fm = FileManager.default
+                    var copied = 0, present = 0, failed = 0
+                    var errors: [String] = []
+                    func size(_ url: URL) -> Int64? {
+                        ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value
+                    }
+                    guard let ids = try? fm.contentsOfDirectory(atPath: content.path) else { return (0, 0, 0, []) }
+                    try? fm.createDirectory(at: target, withIntermediateDirectories: true)
+                    for id in ids where !id.isEmpty && id.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                        let folder = content.appendingPathComponent(id)
+                        guard let files = try? fm.contentsOfDirectory(atPath: folder.path) else { continue }
+                        // One vpk per item is the normal case; with several, number the extras.
+                        for (i, name) in files.filter({ $0.lowercased().hasSuffix(".vpk") }).sorted().enumerated() {
+                            let source = folder.appendingPathComponent(name)
+                            let dest = target.appendingPathComponent(i == 0 ? "\(id).vpk" : "\(id)_\(i).vpk")
+                            let tmp = target.appendingPathComponent(dest.lastPathComponent + ".madeira-tmp")
+                            // Present = same size as the source; a 0-byte or older/smaller copy is replaced.
+                            if let have = size(dest), have > 0, have == size(source) { present += 1; continue }
+                            do {
+                                try? fm.removeItem(at: tmp)
+                                try fm.copyItem(at: source, to: tmp)
+                                if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+                                try fm.moveItem(at: tmp, to: dest)
+                                copied += 1
+                            } catch {
+                                failed += 1
+                                try? fm.removeItem(at: tmp)
+                                errors.append("could not copy \(id)/\(name): \(error.localizedDescription)")
+                            }
+                        }
+                    }
+                    return (copied, present, failed, errors)
+                }.value
+                for message in result.errors { LogStore.shared.log("[l4d2-workshop-sync] \(message)", level: .error) }
+                LogStore.shared.log("[l4d2-workshop-sync] workshop content folder \(content.path): copied \(result.copied), already present \(result.present), failed \(result.failed)")
             }
             let launchOption = chosen ?? 0
             LogStore.shared.log("[madeira-dock] launch option \(launchOption)\(chosen == nil ? " (none chosen: the default)" : "")")
@@ -4505,6 +4604,31 @@ struct TouchControl: Codable, Identifiable, Equatable {
     var padBinding: String?
     /// Locked in place: the editor selects it but will not move or resize it.
     var locked: Bool?
+    /// Holding this button turns gyro aim on (gyro "Active" = a touch Gyro button).
+    /// Key, mouse or None actions only. nil = off; old layouts decode.
+    var gyroHold: Bool?
+    /// Latch: a tap holds the key or mouse button down, the next tap lets go
+    /// (sprint, crouch, aim). nil = off; old layouts decode.
+    var latch: Bool?
+    /// A second key or mouse button pressed and released together with `action`
+    /// (Shift+Click, Ctrl+Space). nil = none.
+    var extra: ControlAction?
+    /// How see-through the button is, 0.2...1 (nil = 1). env.MADEIRA_BUTTON_STYLE = 0 ignores it.
+    var opacity: Double?
+    /// Button colour as "RRGGBB" (nil = the usual look). Same switch.
+    var tint: String?
+}
+
+enum ButtonStyleOptions {
+    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_BUTTON_STYLE") }
+    static let swatches: [(name: String, hex: String)] = [
+        ("Red", "E0473E"), ("Orange", "F08A24"), ("Yellow", "F5C32C"), ("Green", "5CC24D"),
+        ("Blue", "3D87EB"), ("Purple", "8E5BD6"), ("Pink", "E86AA6"), ("White", "F2F2F7"),
+    ]
+    static func color(_ hex: String?) -> Color? {
+        guard enabled, let h = hex, h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        return Color(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
+    }
 }
 
 final class TouchControlsModel: ObservableObject {
@@ -5039,11 +5163,33 @@ struct TouchControlButton: View {
     /// held back to the minimum hold (TouchControlButton.minimumHold).
     @State private var downAt: CFTimeInterval = 0
     @State private var heldAction: ControlAction?
+    /// Latch buttons: held until the next tap.
+    @State private var latched = false
+    /// env.MADEIRA_BUTTON_LATCH = 0: Latch and the second action are ignored and not offered.
+    static var latchEnabled: Bool { MadeiraConfig.flag("MADEIRA_BUTTON_LATCH") }
+    private var extraAction: ControlAction? {
+        guard Self.latchEnabled, let e = control.extra else { return nil }
+        switch e { case .key, .mouseLeft, .mouseRight, .mouseMiddle: return e; default: return nil }
+    }
+    private var canLatch: Bool {
+        switch control.action { case .key, .mouseLeft, .mouseRight, .mouseMiddle: return Self.latchEnabled; default: return false }
+    }
+    private func sendAll(down: Bool) {
+        send(control.action, down: down)
+        if let e = extraAction { send(e, down: down) }
+    }
     @State private var holdToken = 0
     /// A held scroll button repeats while this token is current (a release or a removed control bumps it).
     @State private var scrollToken = 0
 
     private var solid: Bool { TouchControlStyle.isSolid(style) }
+    private var customTint: Color? { ButtonStyleOptions.color(control.tint) }
+    /// Resting opacity; in edit mode never below 0.5 so a faint button can still be found and grabbed.
+    private var restOpacity: Double {
+        guard ButtonStyleOptions.enabled, let o = control.opacity else { return 1 }
+        let v = min(1, max(0.2, o))
+        return m.editing ? max(0.5, v) : v
+    }
     private var diameter: CGFloat { TouchControlsModel.diameter(control) }
     private var size: CGSize { TouchControlsModel.size(control) }
     private var isStick: Bool { control.action.stickKeys != nil || control.action.isPadStick }
@@ -5077,19 +5223,19 @@ struct TouchControlButton: View {
                 }
             }
             .frame(width: size.width, height: size.height)
-            .glassFace(GlassShape(circle: true, tint: a.padTint, solid: solid))
+            .glassFace(GlassShape(circle: true, tint: customTint ?? a.padTint, solid: solid))
         case .small:
             Text(a.padFaceLabel)
                 .font(.system(size: size.height * 0.36, weight: .semibold))
                 .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.85))
                 .frame(width: size.width, height: size.height)
-                .glassFace(GlassShape(circle: true, solid: solid))
+                .glassFace(GlassShape(circle: true, tint: customTint, solid: solid))
         case .wide:
             Text(a.padFaceLabel)
                 .font(.system(size: size.height * 0.42, weight: .semibold))
                 .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.88))
                 .frame(width: size.width, height: size.height)
-                .glassFace(GlassShape(cornerRadius: size.height * 0.30, solid: solid))
+                .glassFace(GlassShape(cornerRadius: size.height * 0.30, tint: customTint, solid: solid))
         case .capsule:
             Text(a.padFaceLabel)
                 .font(.system(size: size.height * 0.40, weight: .semibold))
@@ -5099,7 +5245,7 @@ struct TouchControlButton: View {
                 .padding(.horizontal, 6)
                 .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.85))
                 .frame(width: size.width, height: size.height)
-                .glassFace(GlassShape(capsule: true, solid: solid))
+                .glassFace(GlassShape(capsule: true, tint: customTint, solid: solid))
         }
     }
 
@@ -5134,12 +5280,14 @@ struct TouchControlButton: View {
                 Text(control.action.label)
                     .font(.system(size: diameter * (control.action.label.count > 2 ? 0.22 : 0.34),
                                   weight: .medium))
-                    .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.85))
+                    .foregroundStyle(.white.opacity(isDown || latched ? 1.0 : 0.85))
                     .frame(width: size.width, height: size.height)
-                    .glassFace(GlassShape(circle: true, solid: solid))
+                    .glassFace(GlassShape(circle: true, tint: customTint, solid: solid))
+                    .overlay(Circle().stroke(.white.opacity(latched ? 0.9 : 0), lineWidth: 2.5))
             }
         }
         .frame(width: size.width, height: size.height)
+        .opacity(restOpacity)
         .overlay(outline.stroke(.white.opacity(isSelected ? 0.95
                                                : (isStick ? 0 : 0.28)),
                                 lineWidth: isSelected ? 2 : 1))
@@ -5177,14 +5325,23 @@ struct TouchControlButton: View {
         }
         .onDisappear {
             if control.action.isPad { padVector = .zero; isDown = false }
+            GyroTouchGate.shared.set(control.id, false)
+            releaseLatch()
             releaseHeldNow()             // never leave a key down behind a removed control
             scrollToken &+= 1            // nor a scroll repeating
         }
-        .onChange(of: m.editing) { _, _ in if control.action.isPad { padVector = .zero; isDown = false } }
+        // The app leaving the foreground or the screen changing must not leave a latched key down.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in releaseLatch() }
+        .onChange(of: screen) { _, _ in releaseLatch() }
+        .onChange(of: m.editing) { _, _ in releaseLatch(); if control.action.isPad { padVector = .zero; isDown = false } }
         .onChange(of: screen) { _, _ in if control.action.isPad { padVector = .zero; isDown = false } }
         .onChange(of: control.action) { old, new in
+            if latched { latched = false; send(old, down: false); if let e = extraAction { send(e, down: false) } }
             if old.isPad || new.isPad { padVector = .zero; isDown = false }
         }
+        // A gyro button never stays on behind edit mode or a changed action.
+        .onChange(of: m.editing) { _, _ in GyroTouchGate.shared.set(control.id, false) }
+        .onChange(of: control.action) { _, _ in GyroTouchGate.shared.set(control.id, false) }
         .position(x: CGFloat(control.nx) * screen.width,
                   y: CGFloat(control.ny) * screen.height)
         .gesture(
@@ -5274,6 +5431,9 @@ struct TouchControlButton: View {
     /// device state, many engines' input polling) never saw the key down: the tap
     /// buzzed but did nothing, and only a long hold registered (0.2.0 reports).
     private func press(_ down: Bool) {
+        if control.gyroHold == true, MadeiraConfig.flag("MADEIRA_GYRO_BUTTONS") {
+            GyroTouchGate.shared.set(control.id, down)
+        }
         if down && TouchControlsModel.shared.hapticsEnabled {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
@@ -5285,14 +5445,21 @@ struct TouchControlButton: View {
                 scrollRepeat(scrollToken, after: 0.4)
             }
         case .key, .mouseLeft, .mouseRight, .mouseMiddle:
+            if canLatch, control.latch == true {
+                guard down else { return }         // the lift does nothing; the next tap lets go
+                latched.toggle()
+                sendAll(down: latched)
+                LogStore.shared.log("[ctl-latch] \(latched ? "on" : "off") action=\(control.action.label)")
+                return
+            }
             if down {
                 releaseHeldNow()         // a new tap while the last one is held back: release it first
                 downAt = CACurrentMediaTime()
-                send(control.action, down: true)
+                sendAll(down: true)
                 return
             }
             let left = Self.minimumHold - (CACurrentMediaTime() - downAt)
-            guard left > 0 else { send(control.action, down: false); return }
+            guard left > 0 else { sendAll(down: false); return }
             let token = holdToken &+ 1
             holdToken = token; heldAction = control.action
             DispatchQueue.main.asyncAfter(deadline: .now() + left) {
@@ -5300,6 +5467,7 @@ struct TouchControlButton: View {
                 guard holdToken == token, let action = heldAction else { return }
                 heldAction = nil
                 send(action, down: false)
+                if let e = extraAction { send(e, down: false) }
             }
         case .keyboardToggle:
             if down { MetalBackedView.toggleKeyboard() }
@@ -5343,6 +5511,15 @@ struct TouchControlButton: View {
         heldAction = nil
         holdToken &+= 1
         send(action, down: false)
+        if let e = extraAction { send(e, down: false) }
+    }
+
+    /// Lets go of a latched button (removed control, edit mode, layout change).
+    private func releaseLatch() {
+        guard latched else { return }
+        latched = false
+        sendAll(down: false)
+        LogStore.shared.log("[ctl-latch] off (released) action=\(control.action.label)")
     }
 
     /// The shortest press a touch key or mouse button sends:
@@ -5451,8 +5628,11 @@ struct MappingPanel: View {
                     .padding(.horizontal, 10).padding(.vertical, 8)
                 }
                 Divider()
-                (tab == 0 ? AnyView(keyboardTab) : tab == 1 ? AnyView(controllerTab) : AnyView(mouseTab))
-                    .padding(10)
+                VStack(alignment: .leading, spacing: 12) {
+                    optionsSection
+                    (tab == 0 ? AnyView(keyboardTab) : tab == 1 ? AnyView(controllerTab) : AnyView(mouseTab))
+                }
+                .padding(10)
             }
         }
         .foregroundStyle(.white)
@@ -5512,8 +5692,11 @@ struct MappingPanel: View {
                 .padding(.horizontal, 10)
             Rectangle().fill(.white.opacity(0.15)).frame(height: 1)
             ScrollView {
-                (tab == 0 ? AnyView(keyboardTab) : tab == 1 ? AnyView(controllerTab) : AnyView(mouseTab))
-                    .padding(10)
+                VStack(alignment: .leading, spacing: 12) {
+                    optionsSection
+                    (tab == 0 ? AnyView(keyboardTab) : tab == 1 ? AnyView(controllerTab) : AnyView(mouseTab))
+                }
+                .padding(10)
             }
         }
         .frame(width: layout.size.width, height: layout.size.height)
@@ -5616,6 +5799,92 @@ struct MappingPanel: View {
         (0...9).map { ("N\($0)", ControlAction.key(Int32(0x60 + $0))) }
         + [("N*", .key(0x6A)), ("N+", .key(0x6B)), ("N−", .key(0x6D)),
            ("N.", .key(0x6E)), ("N/", .key(0x6F))]
+    }
+
+    /// Per-button options above the action pages. Not for controller-pad buttons (the pad
+    /// surface owns those presses).
+    @ViewBuilder private var optionsSection: some View {
+        if hasButtonOptions {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Button options")
+                    .font(hig ? .footnote.weight(.semibold) : .system(size: 10, weight: .semibold))
+                    .foregroundStyle(captionStyle)
+                if ButtonStyleOptions.enabled, control.action.stickKeys == nil, !control.action.isPadStick {
+                    HStack {
+                        Text("Opacity").font(hig ? .subheadline : .system(size: 12))
+                        Slider(value: Binding(get: { control.opacity ?? 1 },
+                                              set: { v in if let i = m.index(of: control.id) { m.controls[i].opacity = v >= 0.98 ? nil : v } }),
+                               in: 0.2...1)
+                    }
+                    .frame(minHeight: hig ? 44 : 0)
+                    HStack(spacing: 8) {
+                        Text("Colour").font(hig ? .subheadline : .system(size: 12))
+                        Spacer()
+                        Button { if let i = m.index(of: control.id) { m.controls[i].tint = nil } } label: {
+                            Image(systemName: control.tint == nil ? "circle.slash.fill" : "circle.slash")
+                                .frame(width: 26, height: 26)
+                        }.buttonStyle(.plain).accessibilityLabel("Default colour")
+                        ForEach(ButtonStyleOptions.swatches, id: \.hex) { sw in
+                            Button { if let i = m.index(of: control.id) { m.controls[i].tint = sw.hex } } label: {
+                                Circle().fill(ButtonStyleOptions.color(sw.hex) ?? .gray)
+                                    .frame(width: 22, height: 22)
+                                    .overlay(Circle().stroke(.white, lineWidth: control.tint == sw.hex ? 2 : 0))
+                                    .frame(width: 26, height: 26)
+                            }.buttonStyle(.plain).accessibilityLabel(sw.name)
+                        }
+                    }
+                    .frame(minHeight: hig ? 44 : 0)
+                }
+                if TouchControlButton.latchEnabled {
+                    switch control.action {
+                    case .key, .mouseLeft, .mouseRight, .mouseMiddle:
+                        optionToggle("Latch (tap on, tap off)", control.latch ?? false) { on in
+                            if let i = m.index(of: control.id) { m.controls[i].latch = on ? true : nil }
+                        }
+                        HStack {
+                            Text("Also press").font(hig ? .subheadline : .system(size: 12))
+                            Spacer()
+                            Menu {
+                                Button("None") { if let i = m.index(of: control.id) { m.controls[i].extra = nil } }
+                                ForEach([("Shift", ControlAction.key(0x10)), ("Ctrl", .key(0x11)), ("Alt", .key(0x12)),
+                                         ("Space", .key(0x20)), ("L click", .mouseLeft), ("R click", .mouseRight)], id: \.0) { item in
+                                    Button(item.0) { if let i = m.index(of: control.id) { m.controls[i].extra = item.1 } }
+                                }
+                            } label: {
+                                Text(control.extra.map { $0.label } ?? "None").font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(Capsule().fill(.white.opacity(0.15)))
+                            }
+                        }
+                        .frame(minHeight: hig ? 44 : 0)
+                    default: EmptyView()
+                    }
+                }
+                if MadeiraConfig.flag("MADEIRA_GYRO_BUTTONS"), !control.action.isPad, !control.action.isPadStick,
+                   control.action.stickKeys == nil {
+                    optionToggle("Gyro button (hold to aim)", control.gyroHold ?? false) { on in
+                        if let i = m.index(of: control.id) { m.controls[i].gyroHold = on ? true : nil }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether any option below would show (no empty header when every switch is off).
+    private var hasButtonOptions: Bool {
+        let a = control.action
+        if a == .keyboardToggle { return false }
+        let style = ButtonStyleOptions.enabled && a.stickKeys == nil && !a.isPadStick
+        var latch = false
+        switch a { case .key, .mouseLeft, .mouseRight, .mouseMiddle: latch = TouchControlButton.latchEnabled; default: break }
+        let gyro = MadeiraConfig.flag("MADEIRA_GYRO_BUTTONS") && !a.isPad && !a.isPadStick && a.stickKeys == nil
+        return style || latch || gyro
+    }
+
+    private func optionToggle(_ title: String, _ on: Bool, _ set: @escaping (Bool) -> Void) -> some View {
+        Toggle(title, isOn: Binding(get: { on }, set: set))
+            .font(hig ? .subheadline : .system(size: 12))
+            .frame(minHeight: hig ? 44 : 0)
     }
 
     private var keyboardTab: some View {

@@ -51,7 +51,7 @@ project = (app.parent / 'Madeira.xcodeproj/project.pbxproj').read_text(encoding=
 start = content[content.index('    private func startDock('):]
 start = start[:start.index('MadeiraDock.requestLaunch(')]
 check('let steamEntry = options.flatMap { SteamDirectStart.choose($0, installFolder: installFolder) }' in start and
-      'let chosen = steamEntry?.launchIndex' in start, "the Dock start keeps Steam's launch entry, not only its index")
+      'var chosen = steamEntry?.launchIndex' in start, "the Dock start keeps Steam's launch entry, not only its index")
 check(start.index('guard StikJITHelper.ready, wine_process_is_running() == 0') <
       start.index('DockStartProgram.apply(launcher: launcher, program: program, folder: installFolder,') <
       start.index('DockInstallers.prepare('),
