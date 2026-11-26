@@ -869,6 +869,8 @@ struct SteamSettingsSection: View {
     @State private var status = SteamOnlineStatus.current
     /// Settings › Steam › Game language (SteamLanguage); "" follows the device.
     @State private var language = SteamLanguage.chosen ?? ""
+    /// Settings › Steam › Download server (SteamDownloadRegion); 0 is Automatic.
+    @State private var region = SteamDownloadRegion.chosen
     /// Settings › Steam › Downloads from PCs on this network (SteamLANSetting).
     @State private var lanOn = SteamLANSetting.enabled
     /// A fixed PC address; "" finds the PC through Steam.
@@ -899,6 +901,15 @@ struct SteamSettingsSection: View {
             .pickerStyle(.navigationLink)
             .onChange(of: language) { _, value in SteamLanguage.choose(value.isEmpty ? nil : value) }
             .padPicker("steam-language", $language, [""] + SteamLanguage.all.map { $0.code })
+            // (download-region-picker) Off: env.MADEIRA_DOWNLOAD_REGION_PICKER = 0.
+            if SteamDownloadRegion.enabled {
+                Picker("Download server", selection: $region) {
+                    ForEach(SteamDownloadRegion.choices(including: region), id: \.self) { Text(SteamDownloadRegion.title($0)).tag($0) }
+                }
+                .pickerStyle(.navigationLink)
+                .onChange(of: region) { _, value in SteamDownloadRegion.choose(value) }
+                .padPicker("steam-download-region", $region, SteamDownloadRegion.choices(including: region))
+            }
             // Off: no Steam Cloud checks, transfers or prompts before Play (docs/STEAM_CLOUD.md).
             if SteamOwnedLibrary.enabled {
                 Toggle("Steam Cloud saves", isOn: $cloud.on).padToggle("steam-cloud", $cloud.on)
@@ -937,7 +948,7 @@ struct SteamSettingsSection: View {
         } footer: {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Status: what Steam friends see while a game runs through Madeira Dock. Offline, the default, leaves Friends off, as before: no friends list or invites in the game. Online, Away or Invisible signs in to Friends for the game the way desktop Steam's Friends window does, with the same status messages to Steam, and the Madeira menu then has a Friends page where the status can also be changed.")
-                Text("Game language: the language Steam downloads install, and the one Steam tells the game to use. A game without it gets English. Installed games keep their language until you choose Download in their page.\n\nDownloads from PCs on this network: a game's download comes first from a PC on the same network whose Steam has it installed and up to date, through Steam's local network game transfers (Steam on the PC: same account, Settings › Downloads › Game file transfer over local network on, no download or game running). Anything the PC does not have comes from Steam's servers. Madeira finds the PC through Steam and shows up in the account's devices as \"Madeira\". PC address: only when the PC is not found; its IP address on this network.\n\nMadeira keeps a Steam sign-in token in this device's Keychain, for this device only. Signing out removes it.")
+                Text("Game language: the language Steam downloads install, and the one Steam tells the game to use. A game without it gets English. Installed games keep their language until you choose Download in their page.\n\nDownload server: where Steam downloads come from. Automatic lets Steam pick the closest; choose a city if downloads are slow. It applies to the next download and is the same list of regions Steam's own cell ids use.\n\nDownloads from PCs on this network: a game's download comes first from a PC on the same network whose Steam has it installed and up to date, through Steam's local network game transfers (Steam on the PC: same account, Settings › Downloads › Game file transfer over local network on, no download or game running). Anything the PC does not have comes from Steam's servers. Madeira finds the PC through Steam and shows up in the account's devices as \"Madeira\". PC address: only when the PC is not found; its IP address on this network.\n\nMadeira keeps a Steam sign-in token in this device's Keychain, for this device only. Signing out removes it.")
             }
         }
         .confirmationDialog("Sign out of Steam?", isPresented: $confirmSignOut, titleVisibility: .visible) {
