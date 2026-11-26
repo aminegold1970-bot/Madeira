@@ -341,7 +341,7 @@ struct DefaultResolutionSection: View {
                 tick += 1
             }
         } footer: {
-            Text("Used by every game that has not been given its own Resolution in its Display settings. Applies at the next launch.")
+            Text("Used by every game that has not been given its own Resolution in its Display settings, including games added later. Applies at the next launch.")
         }
     }
 }

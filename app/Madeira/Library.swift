@@ -3330,7 +3330,7 @@ struct LibraryDetail: View {
             Picker("Resolution", selection: $entry.resolution) {
                 ForEach(groups, id: \.title) { group in
                     Section(group.title) {
-                        ForEach(group.choices, id: \.value) { Text($0.label).tag($0.value) }
+                        ForEach(group.choices, id: \.value) { Text(ResolutionChoices.gameLabel($0)).tag($0.value) }
                     }
                 }
                 // The screen's shape at 480 lines, which MetalFX 1.5× brings to 720.
