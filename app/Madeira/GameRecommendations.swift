@@ -82,6 +82,8 @@ struct GameRecommendation: Equatable {
     var launchMode: String? = nil
     /// Game details › Launch › Start Windows services first (LibraryEntry.startServices).
     var startServices: Bool? = nil
+    /// Game details › Launch › Arguments (LibraryEntry.arguments, which Dock passes on: ContentView startDock). nil keeps the entry's own.
+    var programArguments: String? = nil
 
     /// Lines only a device with less than 12 GB of RAM gets, after `config`
     /// (GameRecommendations.smallRAMDevice). nil: every device gets the same list.
@@ -2649,10 +2651,18 @@ extension GameRecommendations {
     /// Subnautica 2 (Steam App ID 1962700). Ported on 2026-10-26 from the tested list for it in thebcd69's BCD (its version
     /// 1); not device-tested here.
     static let subnautica2 = GameRecommendation(
-        id: "subnautica-2", title: "Subnautica 2", version: 1,
+        id: "subnautica-2", title: "Subnautica 2", version: 2,
         config: """
         # Madeira's recommended settings for Subnautica 2.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        # Memory: the split pool, the swap file and a 1 GB video-memory budget (device run, Nov 7-12).
+        pool = 896
+        pool-split = 1
+        vram-mb = 1024
+        swap-mb = 8192
+        swap-mode = 2
+        swap-images = 1
+        env.MADEIRA_SWAP_MIN_KB = 64
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         # The defaults this list was tested with (upstream's differ).
@@ -2660,7 +2670,11 @@ extension GameRecommendations {
         env.MADEIRA_CTX_CPU_AREA = 2
         env.MADEIRA_WAIT_CHILDREN = 1
         env.MADEIRA_JIT_DUMP = 0
-        """)
+        """,
+        // Unreal's "Transient allocator failed" FATAL (RHICoreTransientResourceAllocator) came whenever Engine.ini
+        // was missing, and the game deletes it while running. These four are set on the command line instead.
+        // Proven on an iPad (0.2.101): the game log shows "Set CVar ... MinimumHeapSize:256", no FATAL.
+        programArguments: "-dpcvars=RHI.TransientAllocator.MinimumHeapSize=256,r.RDG.TransientAllocator=0,r.Nanite.MaxCandidateClusters=4194304,r.Nanite.MaxVisibleClusters=1048576")
 
     /// Grounded (Steam App ID 962130, Unreal Engine 4; Maine-Win64-Shipping.exe). From the owner's device-tested
     /// game config of the old build line (it got Grounded in game with the controller working, 2026-10-31/11-01):

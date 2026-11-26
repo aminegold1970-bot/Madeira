@@ -268,6 +268,7 @@ extension GameRecommendations {
         if let mode = rec.display { entry.display = mode == DisplayMode.fit.rawValue ? nil : mode }
         if let mode = rec.launchMode { entry.launchMode = mode == "desktop" ? mode : nil }
         if let on = rec.startServices { entry.startServices = on ? true : nil }
+        if let args = rec.programArguments { entry.arguments = args }
     }
 
     private static var marks: [String: String] {
