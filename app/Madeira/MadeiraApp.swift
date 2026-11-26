@@ -24,6 +24,8 @@ struct MadeiraApp: App {
     init() {
         // (kill-list) switches the team turned off for this build, from the signed kept file; before anything reads a switch.
         KillList.apply()
+        // (dock-eac-offline-2) the Dock "Steam starts" default for Easy Anti-Cheat games; off: env.MADEIRA_DOCK_START_EAC_OFFLINE = 0.
+        DockStartProgram.eacOfflineEnabled = { MadeiraConfig.flag("MADEIRA_DOCK_START_EAC_OFFLINE") }
         // (stock-apple-stage3) Its log line, and a new install's Library defaults (never over a set value).
         StockApple.stage3Start()
         // [main-stack-move] crash guard (JITAllocator.c): still alive a few seconds after opening, so the
