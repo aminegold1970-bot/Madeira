@@ -1666,6 +1666,7 @@ struct ContentView: View {
             // A Home Screen shortcut (madeira://play?exe=...) starts its library entry,
             // now or, from a cold start, once the library is up.
             .onReceive(ShortcutRouter.shared.$pendingExe) { _ in launchPendingShortcut() }
+            .onReceive(ShortcutRouter.shared.$pendingSteam) { _ in launchPendingShortcut() }   // (ipad-test-hooks)
             .onChange(of: library.enabled) { _, _ in launchPendingShortcut() }
             // (auto-test) The Test Run pill over a test game and the countdown before the next one (AutoTest.swift).
             .modifier(AutoTestOverlay())
@@ -2834,6 +2835,16 @@ struct ContentView: View {
     /// game whose Play the last run held for a restart (NextLibraryGame).
     private func launchPendingShortcut() {
         guard library.enabled, library.current == nil else { return }
+        // (ipad-test-hooks) madeira://launch?steam=<appid>: only ever set on the iPad test build (IPadTestHooks.handle).
+        if let appID = ShortcutRouter.shared.pendingSteam {
+            ShortcutRouter.shared.pendingSteam = nil
+            _ = NextSteamApp.take(); _ = NextLibraryGame.take()
+            guard let entry = library.entries.first(where: { $0.steamAppID == appID }) else {
+                LogStore.shared.log("[ipad-hooks] launch: Steam app \(appID) is not in the library: not started", level: .error); return
+            }
+            LogStore.shared.log("[ipad-hooks] launch: starting Steam app \(appID) (\(entry.title))")
+            launchLibraryEntry(entry); return
+        }
         if let exe = ShortcutRouter.shared.pendingExe {
             ShortcutRouter.shared.pendingExe = nil
             _ = NextSteamApp.take(); _ = NextLibraryGame.take()
