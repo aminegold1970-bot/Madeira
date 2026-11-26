@@ -1629,6 +1629,8 @@ OVERLAY = {
                         "env.MADEIRA_VCRT_ARM64_KEY = 1, so its bootstrap stops asking for the ARM64 Visual C++ redistributable "
                         "(Satisfactory, Subnautica 2). A MADEIRA_VCRT_ARM64_KEY line in madeira.cfg or the game's config wins. "
                         "0: only such a line sets it. Read at launch."},
+    "env.MADEIRA_VCRT_X64_KEY": {"category": "Wine core (ntdll)", "title": "x64 Visual C++ runtime marker", "kind": "text", "default": "",
+                "note": "Default empty: nothing written, except for an Unreal Engine game, which gets 1 automatically (env.MADEIRA_VCRT_X64_AUTO). 0 turns it off for a game. 1 (or a version): the session has the x64 Visual C++ 2015-2022 Installed marker (volatile keys; one the prefix has is left alone). Read at session start."},
     "env.MADEIRA_VCRT_ARM64_KEY": {"category": "Wine core (ntdll)", "title": "ARM64 Visual C++ runtime marker", "kind": "text", "default": "",
                 "note": "Default empty: nothing written, except for an Unreal Engine game, which gets 1 automatically "
                         "(env.MADEIRA_VCRT_ARM64_AUTO). 0 turns it off for a game. 1 (or a version such as 14.50.35717): the session has the ARM64 Visual "
