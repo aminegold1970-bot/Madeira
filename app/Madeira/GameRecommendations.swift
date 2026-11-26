@@ -84,6 +84,10 @@ struct GameRecommendation: Equatable {
     var startServices: Bool? = nil
     /// Game details › Launch › Arguments (LibraryEntry.arguments, which Dock passes on: ContentView startDock). nil keeps the entry's own.
     var programArguments: String? = nil
+    /// (grounded-direct-start) Game details › Steam › Start with "The game", with this program (relative to
+    /// the install folder). A Steam game's launcher stub can stop at a runtime check Wine cannot meet while the
+    /// game's own program runs. Off: env.MADEIRA_REC_STEAM_DIRECT = 0 in madeira.cfg.
+    var steamDirectProgram: String? = nil
 
     /// Lines only a device with less than 12 GB of RAM gets, after `config`
     /// (GameRecommendations.smallRAMDevice). nil: every device gets the same list.
@@ -115,6 +119,7 @@ struct GameRecommendation: Equatable {
         if let resolution { parts.append(resolution == Self.screen720 ? "this screen's shape at 720 lines" : resolution) }
         if launchMode == "desktop" { parts.append("starts in the Wine desktop") }
         if startServices == true { parts.append("Windows services first") }
+        if let steamDirectProgram { parts.append("starts \(steamDirectProgram.split(separator: "/").last.map(String.init) ?? steamDirectProgram) directly") }
         return parts.joined(separator: ", ")
     }
 }
@@ -2180,18 +2185,19 @@ extension GameRecommendations {
     /// GCRegionRange is hex (0x80000000 = 2 GB), not GOALS' 400000000 (16 GB): with layout 2 holding the 64 GB band the
     /// iPad run 3 launcher died at 0.7 s on "GC: Reserving 17179869184 bytes (16 GiB) for the regions range failed",
     /// "Failed to create CoreCLR, HRESULT: 0x8007000E". A launcher's managed heap fits 2 GB. Not device-tested.
-    /// Off switch: delete the DOTNET_ lines (and MADEIRA_X64_IMAGE_NOCOPY, MADEIRA_SC_PA_POOLS) from the game's config.
+    /// v4 (0.2.102, bg3-dock-bg3dx11): Madeira Dock starts bin/bg3_dx11.exe instead of Larian's launcher
+    /// (DockStartProgram.recommended), which skips LariLauncher and CefSharp. The launcher's lines (CEF layout 2,
+    /// MADEIRA_CEF_PA_EXES, the DOTNET_ lines) are gone: the Dock copies bg3_dx11.exe under the launcher's name,
+    /// so they would give the game the CEF layout (iPad 0.2.101: "[sc-cef] layout 2 is not free"). iPad 0.2.101
+    /// without them: main menu, no [sc-cef] lines, 243 s, 29 fps median. A player on the launcher path keeps the old
+    /// lines already in their config (only missing lines are merged in). Off switch for the Dock part: Game details
+    /// > Steam > "Steam's choice".
     static let baldursGate3 = GameRecommendation(
-        id: "baldurs-gate-3", title: "Baldur's Gate 3", version: 3,
+        id: "baldurs-gate-3", title: "Baldur's Gate 3", version: 4,
         config: """
         # Madeira's recommended settings for Baldur's Gate 3.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
-        env.MADEIRA_SC_PA_POOLS = 2
-        env.MADEIRA_CEF_PA_EXES = LariLauncher.exe
-        env.DOTNET_ROLL_FORWARD = LatestMajor
-        env.DOTNET_GCRegionRange = 80000000
-        env.DOTNET_EnableWriteXorExecute = 0
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         """)
 
@@ -2696,7 +2702,7 @@ extension GameRecommendations {
     /// NVIDIA card. Not device-tested on this build line: the old line's Grounded fixes that are not in this tree
     /// (narration through sapi.dll, a split-pool crash, the FEX free/code-lock freeze) may still stop it.
     static let grounded = GameRecommendation(
-        id: "grounded", title: "Grounded", version: 1,
+        id: "grounded", title: "Grounded", version: 2,
         config: """
         # Madeira's recommended settings for Grounded.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -2716,7 +2722,7 @@ extension GameRecommendations {
         env.MADEIRA_WAIT_CHILDREN = 1
         env.MADEIRA_JIT_DUMP = 0
         """,
-        nvidia: true)
+        nvidia: true, steamDirectProgram: "Maine/Binaries/Win64/Maine-Win64-Shipping.exe")
 
     /// Satisfactory from Steam (App ID 526870, Unreal Engine 5, Direct3D 12). The owner's device-tested list for the
     /// Epic copy (Wave 5, 2026-11-06: past the logo and in game, ~29 FPS on Low): the split JIT pool and uncopied
@@ -2770,6 +2776,8 @@ extension GameRecommendations {
 
     /// Resident Evil Requiem (Steam App ID 3764200). Ported on 2026-10-26 from the tested list for it in thebcd69's BCD (its
     /// version 2); not device-tested here.
+    /// Pool sizing (requiem-pool-low): re9.exe needs 575MB, so 576 (592 wasted 16MB of address space). The 1152MB pool
+    /// cannot fit beside it, so region C takes the free run below the window for FEX's code buffers (pool-low = 0 turns it off).
     static let residentEvilRequiem = GameRecommendation(
         id: "resident-evil-requiem", title: "Resident Evil Requiem", version: 2,
         config: """
@@ -2777,8 +2785,6 @@ extension GameRecommendations {
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         exe-window-mb = 576
-        # Pool sizing (Nov 25 2026): re9.exe needs 575MB, so 576 (592 wasted 16MB of address space). The 1152MB pool
-        # cannot fit beside it, so region C takes the free run below the window for FEX's code buffers (pool-low = 0 turns it off).
         pool-low = 1
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         d3d12-pso-cached-blob = 1

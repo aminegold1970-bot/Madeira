@@ -40,7 +40,12 @@ enum DockStartProgram {
     /// is a .NET launcher (no Wine Mono: exit -1); acs.exe is the game (32-bit). Ideas from a
     /// community fork; not device-tested. A program missing from the folder fails in apply()
     /// and leaves Steam's own in place, as for any choice.
-    static let recommended: [Int: String] = [252490: "RustClient.exe", 244210: "acs.exe"]
+    /// Baldur's Gate 3 (1086940): bin/bg3_dx11.exe starts the game without Larian's launcher
+    /// (LariLauncher.exe, a .NET + CefSharp program that stops at start here); Madeira Dock
+    /// reached the main menu this way on the iPad, 0.2.101 (bg3-dock-bg3dx11). Off switch: pick
+    /// "Steam's choice" in Game details > Steam (stored as the player's own choice).
+    static let recommended: [Int: String] = [252490: "RustClient.exe", 244210: "acs.exe",
+                                             1086940: "bin/bg3_dx11.exe"]
     /// (dock-eac-offline-2) Easy Anti-Cheat games whose own game exe starts without EAC when it is started
     /// directly (offline play only: no online matches). EAC's bootstrapper cannot run here (it asks for memory at
     /// 0x700100000000 and up, which iOS cannot give; Halo run 4 log, DroidDeck #1197). Elden Ring (1245620):

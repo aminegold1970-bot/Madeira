@@ -497,7 +497,7 @@ assert presets['gta4-steam']['version'] == 4 and presets['gta4-steam']['switches
 # variant or app-side switches, and no MADEIRA_SPAWN_SWAP (its engine code is not in this tree).
 for ident in MERGED:
     p = presets[ident]
-    assert p['version'] == (3 if ident == 'baldurs-gate-3' else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'beamng-drive', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'project-zomboid', 'slay-the-spire-2', 'the-escapists-2', 'subnautica-2') else 1), ident
+    assert p['version'] == (4 if ident == 'baldurs-gate-3' else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'beamng-drive', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'project-zomboid', 'slay-the-spire-2', 'the-escapists-2', 'subnautica-2', 'resident-evil-requiem', 'grounded') else 1), ident
     assert not any(line.startswith(('env.MADEIRA_WINTYPES', 'env.MADEIRA_OPTIN_DLLS', 'env.MADEIRA_D3D8 ',
                                     'env.MADEIRA_STEAM_IDENTITY', 'env.MADEIRA_MFC_DOCK', 'pool-split-retry'))
                    for line in p['lines']), (ident, p['lines'])
@@ -739,6 +739,20 @@ struct LibraryEntry {
     var launchMode: String? = nil
     var startServices: Bool? = nil
     var arguments: String? = nil
+    var steamStart: String? = nil
+    var steamProgram: String? = nil
+    var steamProgramSource: String? = nil
+    var steamProgramArguments: String? = nil
+    var steamProgramFolder: String? = nil
+    // (grounded-direct-start) stand-ins: no install folder on the host, so the program is never "on disk".
+    static func hostURL(ofWindowsPath path: String) -> URL? { nil }
+}
+enum SteamSignIn {
+    static func flag(_ name: String, default value: Bool) -> Bool { value }
+}
+enum SteamDirectStart {
+    static let mode = "game"
+    static func onDisk(_ relative: String, in root: URL, directory: Bool) -> String? { nil }
 }
 
 final class PrefStore {
@@ -960,7 +974,7 @@ check(id(steam + #"\The Witcher 3"#, 292030) == "standard" || id(steam + #"\The 
 check(id(steam + #"\Just Cause 2"#, 8190) == "just-cause-2" && id(steam + #"\Just Cause 2"#) == "just-cause-2"
       && id(#"C:\Games\Just Cause 2\JustCause2.exe"#) == "just-cause-2", "Just Cause 2 by App ID, folder and program")
 check(id(steam + #"\\Baldurs Gate 3"#, 1086940) == "baldurs-gate-3"
-      && R.baldursGate3.fileText.contains("\nenv.MADEIRA_CEF_PA_EXES = LariLauncher.exe\n"), "Baldur's Gate 3 by App ID and folder, the launcher gets CEF room")
+      && !R.baldursGate3.fileText.contains("MADEIRA_CEF_PA_EXES") && R.baldursGate3.fileText.contains("\nenv.MADEIRA_X64_IMAGE_NOCOPY = 1\n"), "Baldur's Gate 3 by App ID and folder; the Dock starts bin/bg3_dx11.exe, so no CEF lines (v4)")
 check(id(steam + #"\Dying Light 2"#, 534380) == "dying-light-2" && id(steam + #"\Dying Light"#, 239140) == "dying-light"
       && R.dyingLight2.avx == true, "Dying Light 2 by App ID and folder, AVX on; Dying Light 1 unchanged")
 check(id(steam + #"\Metaphor ReFantazio"#, 2679460) == "metaphor-refantazio" && id(steam + #"\Metaphor ReFantazio"#) == "metaphor-refantazio"
