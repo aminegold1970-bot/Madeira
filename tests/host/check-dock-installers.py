@@ -110,6 +110,10 @@ import Darwin
 enum SteamSignIn {
     static func flag(_ name: String, default fallback: Bool) -> Bool { getenv(name).map { String(cString: $0) != "0" } ?? fallback }
 }
+// rockstar-pipe-timeout: RockstarPipeTimeout.write (not exercised here) reads these
+enum GameProfile { static func parse(_ text: String) -> [String: String] { [:] } }
+func wine_process_is_running() -> Int32 { 0 }
+func wineserver_is_running() -> Int32 { 0 }
 enum MadeiraConfig {
     nonisolated(unsafe) static var values: [String: String] = [:]
     static func get(_ key: String) -> String? { values[key] }

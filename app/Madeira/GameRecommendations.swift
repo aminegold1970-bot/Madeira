@@ -2668,7 +2668,6 @@ extension GameRecommendations {
         config: """
         # Madeira's recommended settings for Subnautica 2.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
-        # Memory: the split pool, the swap file and a 1 GB video-memory budget (device run, Nov 7-12).
         pool = 896
         pool-split = 1
         vram-mb = 1024
