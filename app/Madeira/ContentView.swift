@@ -2476,6 +2476,7 @@ struct ContentView: View {
             case .eaSignIn: EASignInView()
             case .dock: MadeiraDockView { startDock($0, compactPool: $1) }
             case .allSettings: AllSettingsView()
+            case .storageDelete: EmptyView()
             }
         }
     }

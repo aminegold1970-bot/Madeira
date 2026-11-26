@@ -2888,6 +2888,9 @@ struct LibraryDetail: View {
     @State private var bcd = BCDGameValues()
     @State private var findCover = false
     @State private var remove = false
+    /// (storage-screen) The Remove row's switches. Both switches start off.
+    @State private var removeFiles = false
+    @State private var removeSaves = false
     /// madeira-bcd: Madeira's recommended settings for this game, nil for none
     /// (GameRecommendations.swift), and the question before Reset to Recommended.
     @State private var recommended: GameRecommendation?
@@ -3601,8 +3604,22 @@ struct LibraryDetail: View {
     private var removeButton: some View {
         Button("Remove", role: .destructive) {
             LogStore.shared.log("[library] removed \(entry.title) from the library")
-            leaving = true; model.remove(entry.id); closePage()
+            // (storage-screen) The switches under the Remove row: the program's folder and/or its saves go first.
+            // Nothing is removed from the library if that fails (a game is running, the folder is locked).
+            if removeFilesShown && (removeFiles || removeSaves) {
+                let files = removeFiles, saves = removeSaves, gone = entry
+                Task { @MainActor in
+                    if let why = await StorageModel.shared.removeProgramFiles(gone, files: files, saves: saves) { error = why; return }
+                    leaving = true; model.remove(entry.id); closePage()
+                }
+            } else {
+                leaving = true; model.remove(entry.id); closePage()
+            }
         }
+    }
+    /// (storage-screen) The two switches show for a program added by hand (no store record behind it).
+    private var removeFilesShown: Bool {
+        StorageUsage.removeFilesEnabled && entry.steamAppID == nil && entry.gogProductID == nil && entry.itchGameID == nil && entry.epicAppName == nil && entry.eaOfferID == nil
     }
 
     @ViewBuilder private var libraryPage: some View {
@@ -3651,11 +3668,17 @@ struct LibraryDetail: View {
             }()
             if !(storeUninstall && MadeiraConfig.flag("MADEIRA_HIDE_STORE_REMOVE")) {
                 Section {
+                    if removeFilesShown {
+                        Toggle("Also delete the program's folder", isOn: $removeFiles).padToggle("gb-remove-files", $removeFiles)
+                        Toggle("Also delete saves and settings", isOn: $removeSaves).padToggle("gb-remove-saves", $removeSaves)
+                    }
                     Button("Remove from library", role: .destructive) { remove = true }.padItem("gb-remove", cornerRadius: 12, inset: -6) { remove = true }
                         // (remove-dialog-here) The question hangs off the button, on this page.
                         .confirmationDialog(Self.removeQuestion, isPresented: Self.removeHere ? $remove : .constant(false), titleVisibility: .visible) {
                             removeButton
                         }
+                } footer: {
+                    if removeFilesShown { Text("Off: only the library entry goes, and your files and saves stay in drive_c. A folder shared with another game is never deleted.") }
                 }
             }
         }
@@ -4406,6 +4429,8 @@ struct MadeiraCredit: View {
 /// A sheet opened from Settings; LibraryView presents it from the Form itself.
 enum SettingsSheet: String, Identifiable {
     case allSettings, steamSignIn, gogSignIn, epicSignIn, eaSignIn, dock
+    /// (storage-screen) The confirm sheet of Settings > Storage (StorageManager.swift).
+    case storageDelete
     var id: String { rawValue }
 }
 
