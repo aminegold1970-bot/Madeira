@@ -255,7 +255,9 @@ struct SettingsPageView: View {
                 Text("Every option Madeira reads from madeira.cfg, by subsystem.")
             }
         case .logs: LogsSection(padOpen: PadSettingsRows.on ? $padLog : nil)
-        case .credits: SettingsCreditsSection()
+        case .credits:
+            AppVersionSection()           // VersionLine.swift (version-line)
+            SettingsCreditsSection()
         }
     }
 
