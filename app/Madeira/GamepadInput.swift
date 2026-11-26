@@ -284,7 +284,18 @@ final class GamepadInput: @unchecked Sendable {
     static let nintendoPositionOn: Bool = flag("MADEIRA_PAD_NINTENDO_POSITION")
     /// Answer per productCategory string, kept on `queue` (sample() is the only caller).
     private static var nintendoByCategory = [String: Bool]()
+    /// pad-face-swap (Nov 26): env.MADEIRA_PAD_FACE_SWAP = 1 swaps A/B and X/Y for
+    /// EVERY pad (a pad whose A/B come out flipped, e.g. GameSir X5 Lite); = 0 never
+    /// swaps (even Switch Pro). Unset or anything else: the automatic rule below.
+    private static let faceSwapForce: Bool? = {
+        switch MadeiraConfig.get("env.MADEIRA_PAD_FACE_SWAP") ?? ProcessInfo.processInfo.environment["MADEIRA_PAD_FACE_SWAP"] {
+        case "1": LogStore.shared.log("[xinput] face-swap forced ON (env.MADEIRA_PAD_FACE_SWAP = 1)"); return true
+        case "0": LogStore.shared.log("[xinput] face-swap forced OFF (env.MADEIRA_PAD_FACE_SWAP = 0)"); return false
+        default: return nil
+        }
+    }()
     static func nintendoPosition(_ controller: GCController?) -> Bool {
+        if let force = faceSwapForce { return force } // pad-face-swap override wins
         guard nintendoPositionOn, let category = controller?.productCategory else { return false }
         if let known = nintendoByCategory[category] { return known }
         // Switch Pro (and third-party pads in Switch mode) and the Joy-Con pair only:
