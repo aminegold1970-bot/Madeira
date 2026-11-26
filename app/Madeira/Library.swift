@@ -2747,6 +2747,9 @@ struct LibraryView: View {
     @State private var lookTop: [NewLookTab: Int] = [:]
     /// A store's game picked in Search: its sheet opens once the store's page is up (no timer).
     @State private var lookPendingGame: NewLookSearch.StoreGame?
+    /// (list-direct-install) The store sheet the Store list or Search shows over itself (NewLookStoreSheetHost).
+    @State private var lookListSheet: NewLookSearch.StoreGame?
+    @State private var lookSearchSheet: NewLookSearch.StoreGame?
     /// The Downloads tab's % badge.
     @ObservedObject private var lookDownloads = NewLookDownloads.shared
     // The Library and the stores follow Steam's games and sign-in (SteamGames.swift).
@@ -6808,8 +6811,12 @@ extension LibraryView {
                     if StockApple.storeList {
                         // (stock-apple-stage3) One list of every store's games; Accounts pushes the store pages.
                         StockStoreListPage(top: lookTop[.stores, default: 0], open: { selected = $0 },
-                                           install: { game in lookPendingGame = game; storesPath.append(NewLookRoute.store(game.store)) },
+                                           install: { game in
+                                               if StoreListDirect.enabled { lookListSheet = game; return }
+                                               lookPendingGame = game; storesPath.append(NewLookRoute.store(game.store))
+                                           },
                                            accounts: { storesPath.append(NewLookRoute.accounts) })
+                            .modifier(NewLookStoreSheetHost(game: $lookListSheet, open: { selected = $0 }))
                             .modifier(NewLookTabRoot(title: item.title))
                             .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                     } else {
@@ -6848,8 +6855,12 @@ extension LibraryView {
                 NavigationStack(path: $searchPath) {
                     NewLookSearchPage(text: $lookSearch, top: lookTop[.search, default: 0], open: { selected = $0 },
                                       store: { searchPath.append(NewLookRoute.store($0)) },
-                                      storeGame: { game in lookPendingGame = game; searchPath.append(NewLookRoute.store(game.store)) },
+                                      storeGame: { game in
+                                          if StoreListDirect.enabled { lookSearchSheet = game; return }
+                                          lookPendingGame = game; searchPath.append(NewLookRoute.store(game.store))
+                                      },
                                       setting: { searchPath.append(NewLookRoute.settings($0)) })
+                        .modifier(NewLookStoreSheetHost(game: $lookSearchSheet, open: { selected = $0 }))
                         .modifier(NewLookTabRoot(title: item.title))
                         .searchable(text: $lookSearch, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(L("Games, stores and settings")))
                         .autocorrectionDisabled()

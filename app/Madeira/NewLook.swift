@@ -2584,6 +2584,47 @@ final class NewLookBackWatch: UIGestureRecognizer {
     }
 }
 
+/// (list-direct-install, Nov 25 2026) Install and Update in the Store list and Search open the
+/// store's own sheet right over that page. Before, they pushed the store's old page first and the
+/// sheet opened on it, so closing the sheet left you there (Cameron, 0.2.100 iPad: "when you click
+/// install or update, it takes you back to the old stores page"). Update on a Steam row starts the
+/// download straight away (StockStoreListPage.press).
+/// It also ends the sheet that came back after you closed it (same log: "layer sheet closed" then
+/// "layer sheet opened" 30-80 ms later, every time once an earlier Install had left a store page
+/// pushed in another tab). Likely cause, from the log and the code, not proven: each pushed Steam
+/// page took the one LibraryStoreSheets.steamGame request, so two pages each presented the sheet.
+/// Here no store page is pushed and no shared request is sent.
+/// env.MADEIRA_LIST_DIRECT_INSTALL = 0: as 0.2.100.
+enum StoreListDirect {
+    static let enabled = MadeiraConfig.flag("MADEIRA_LIST_DIRECT_INSTALL")
+}
+
+/// The store sheets of StoreListDirect, shown by the page that asked (Store list or Search). Each
+/// sheet is the same one the store's own page shows; Open waits for it to close, as there.
+struct NewLookStoreSheetHost: ViewModifier {
+    @Binding var game: NewLookSearch.StoreGame?
+    let open: (LibraryEntry) -> Void
+    func body(content: Content) -> some View {
+        content.sheet(item: $game) { game in sheet(game) }
+    }
+    private func opened(_ entry: LibraryEntry) {
+        // Let the sheet finish dismissing before presenting the details page.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { open(entry) }
+    }
+    @ViewBuilder private func sheet(_ game: NewLookSearch.StoreGame) -> some View {
+        switch game.store {
+        case .steam:
+            if let id = Int(game.key) { SteamGameSheet(appID: id, open: opened) }
+        case .epic: EpicGameSheet(appName: game.key, open: opened)
+        case .gog: GOGGameSheet(productID: game.key, open: opened)
+        case .itch:
+            if let id = Int(game.key) { ItchGameSheet(gameID: id, open: opened) }
+        case .ea: EAGameSheet(offerID: game.key, open: opened)
+        case .other: EmptyView()
+        }
+    }
+}
+
 /// (stock-apple-stage3) The Store tab's first page: Apple's large title "Store", the search
 /// field, a row of filters (All and each store, with its icon; Show installed), a sort menu, and
 /// one row per game with Install (the store's own sheet, as each store's page opens it: Install,
@@ -2716,9 +2757,22 @@ struct StockStoreListPage: View {
     }
 
     /// Install (a game not installed): the store's own sheet; Open (installed): its page.
+    /// (list-direct-install) Update on a Steam row starts the download right here; the sheet opens
+    /// only when it could not start (signed out, a file operation running...), to say why.
     private func press(_ row: StockStoreList.Row) {
         if let ready = row.ready {
             open(ready.entry)
+        } else if StoreListDirect.enabled, row.store == .steam, row.partial, !row.downloading, let id = Int(row.key),
+                  SteamOwnedLibrary.enabled, SteamOwnedLibrary.shared.signedIn {
+            let steam = SteamOwnedLibrary.shared
+            steam.error = nil
+            steam.install(id)
+            if steam.downloads[id] != nil {
+                LogStore.shared.log("[list-direct-install] store list: update started for \(row.id)")
+            } else {
+                LogStore.shared.log("[list-direct-install] store list: update did not start for \(row.id): \(steam.error ?? "no reason"); sheet")
+                install(row.storeGame)
+            }
         } else if row.store != .other {
             LogStore.shared.log("[stock-apple-3] store list: install sheet for \(row.id)")
             install(row.storeGame)

@@ -262,7 +262,8 @@ check('sheets.epicGame = .init(id: game.key)' in srch and 'sheets.steamGame = .i
       "Search: a store game opens its store's page and its own sheet")
 check('setting: { searchPath.append(NewLookRoute.settings($0)) }' in library and 'store: { searchPath.append(NewLookRoute.store($0)) }' in library,
       'Search: a store or a Settings page opens inside the Search tab')
-check('storeGame: { game in lookPendingGame = game; searchPath.append(NewLookRoute.store(game.store)) }' in library
+check(('storeGame: { game in lookPendingGame = game; searchPath.append(NewLookRoute.store(game.store)) }' in library
+       or 'lookPendingGame = game; searchPath.append(NewLookRoute.store(game.store))' in library)
       and '.task { shown() }' in look and 'asyncAfter' not in srch,
       "Search: a store game's sheet opens once its store's page is up (no timer)")
 
