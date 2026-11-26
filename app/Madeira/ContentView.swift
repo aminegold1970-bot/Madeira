@@ -1716,6 +1716,14 @@ struct ContentView: View {
                     TouchControlsHost.attach()   // re-frame to the new bounds
                 }
         }
+        // The game view's own size changes whenever the scene rotates, including a rotation the app
+        // asked for itself (Landscape when a game starts), which posts no device-orientation
+        // notification while the phone is held upright. Re-frame the controls window then too.
+        .background(GeometryReader { g in
+            Color.clear.onChange(of: g.size) { _, _ in
+                if TouchControlsHost.followsScene { TouchControlsHost.attach() }
+            }
+        })
         .ignoresSafeArea()
         .background(Color.black)
         .statusBarHidden(true)
@@ -4786,8 +4794,31 @@ final class ControlsWindow: UIWindow {
     }
 }
 
+/// The controls window's hosting controller answers orientation questions the way the app
+/// does (GameOrientation.mask), so a second window never allows portrait while a game is locked
+/// to landscape. env.MADEIRA_OVERLAY_FOLLOW_SCENE = 0: the plain hosting controller, as before.
+final class ControlsHostController<Content: View>: UIHostingController<Content> {
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        TouchControlsHost.followsScene ? GameOrientation.mask : super.supportedInterfaceOrientations
+    }
+    /// iOS/iPadOS 26 (TN3192): while a game is locked to landscape, ask the system to keep the
+    /// interface orientation where it is. The system may still not honour it.
+    @available(iOS 26.0, *)
+    override var prefersInterfaceOrientationLocked: Bool {
+        TouchControlsHost.followsScene && GameOrientation.mask == .landscape
+    }
+}
+
 enum TouchControlsHost {
     private static var window: ControlsWindow?
+    /// env.MADEIRA_OVERLAY_FOLLOW_SCENE = 0 turns off the three overlay-follows-rotation changes.
+    static var followsScene: Bool { MadeiraConfig.flag("MADEIRA_OVERLAY_FOLLOW_SCENE") }
+    private static weak var hostController: UIViewController?
+    /// Tells the system the controls window's controller changed its orientation-lock preference.
+    static func refreshOrientationLock() {
+        guard followsScene, #available(iOS 26.0, *) else { return }
+        hostController?.setNeedsUpdateOfPrefersInterfaceOrientationLocked()
+    }
 
     static func attach() {
         let scenes = UIApplication.shared.phoneScenes.compactMap { $0 as? UIWindowScene }
@@ -4804,7 +4835,7 @@ enum TouchControlsHost {
             w.windowLevel = .normal + 101
             w.backgroundColor = .clear
             w.isHidden = false        // deliberately never made key
-            let host = UIHostingController(rootView: TouchControlsOverlay())
+            let host = ControlsHostController(rootView: TouchControlsOverlay())
             host.view.backgroundColor = .clear
             // The controls are white glyphs on glass; in Light Mode the glass turned
             // light and the glyphs vanished. Keep this window dark in either mode.
@@ -4812,6 +4843,7 @@ enum TouchControlsHost {
             w.overrideUserInterfaceStyle = .dark
             w.rootViewController = host
             PointerLock.register(host)
+            hostController = host
             window = w
         }
         window?.frame = scene.coordinateSpace.bounds

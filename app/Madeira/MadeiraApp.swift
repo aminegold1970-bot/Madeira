@@ -333,6 +333,7 @@ enum GameOrientation {
         guard mask != .allButUpsideDown else { return }
         mask = .allButUpsideDown
         apply(.allButUpsideDown)
+        TouchControlsHost.refreshOrientationLock()   // let go of the landscape lock
     }
 
     @MainActor private static func apply(_ target: UIInterfaceOrientationMask) {
@@ -343,6 +344,18 @@ enum GameOrientation {
             guard target == .landscape else { continue }
             ws.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { error in
                 fputs("[orientation] rotation not done: \(error.localizedDescription)\n", stderr)
+            }
+        }
+        // The rotation lands a moment later and may post no device-orientation notification:
+        // re-frame the controls window once it has settled (and again, in case it was slow).
+        if target == .landscape, TouchControlsHost.followsScene {
+            for delay in [0.35, 1.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    guard mask == .landscape else { return }   // the game already ended
+                    TouchControlsHost.attach()
+                    TouchControlsHost.refreshOrientationLock()
+                    fputs("[orientation] controls window re-framed after rotation (\(delay) s)\n", stderr)
+                }
             }
         }
     }
