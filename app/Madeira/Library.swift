@@ -3589,6 +3589,22 @@ struct LibraryDetail: View {
         }
     }
 
+    /// (remove-dialog-here, Nov 25 2026) Remove from library sits on the game's Library details page,
+    /// which is pushed over the game page, but its question was attached to the game page under it.
+    /// SwiftUI shows a confirmation dialog only from a view on screen, so nothing came up: Cameron,
+    /// iPhone 0.2.101 (horizon-launcher), about 20 taps on the row, 22:21:56 to 22:22:10, and no
+    /// question and no removal. The question now hangs off the button itself, as Apply Shared Setup's
+    /// and Reset to Recommended's already do. env.MADEIRA_REMOVE_DIALOG_HERE = 0: as 0.2.101.
+    static let removeHere = MadeiraConfig.flag("MADEIRA_REMOVE_DIALOG_HERE")
+    /// Localized as before (a LocalizedStringKey, as the literal was).
+    static var removeQuestion: LocalizedStringKey { "Remove this library entry? Your executable and saves stay in drive_c." }
+    private var removeButton: some View {
+        Button("Remove", role: .destructive) {
+            LogStore.shared.log("[library] removed \(entry.title) from the library")
+            leaving = true; model.remove(entry.id); closePage()
+        }
+    }
+
     @ViewBuilder private var libraryPage: some View {
         if entry.desktop != true { Section("Library details") {
             TextField("Title", text: $entry.title)
@@ -3634,7 +3650,13 @@ struct LibraryDetail: View {
                 return false
             }()
             if !(storeUninstall && MadeiraConfig.flag("MADEIRA_HIDE_STORE_REMOVE")) {
-                Section { Button("Remove from library", role: .destructive) { remove = true }.padItem("gb-remove", cornerRadius: 12, inset: -6) { remove = true } }
+                Section {
+                    Button("Remove from library", role: .destructive) { remove = true }.padItem("gb-remove", cornerRadius: 12, inset: -6) { remove = true }
+                        // (remove-dialog-here) The question hangs off the button, on this page.
+                        .confirmationDialog(Self.removeQuestion, isPresented: Self.removeHere ? $remove : .constant(false), titleVisibility: .visible) {
+                            removeButton
+                        }
+                }
             }
         }
         if let error { Section { Text(error).foregroundStyle(.red) } }
@@ -3867,8 +3889,8 @@ struct LibraryDetail: View {
                 LibraryCoverCache.Source.coverFileChanged(named: name); entry.coverFile = name; artRevision += 1
             } catch { self.error = error.localizedDescription }
         }
-        .confirmationDialog("Remove this library entry? Your executable and saves stay in drive_c.", isPresented: $remove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { leaving = true; model.remove(entry.id); closePage() }
+        .confirmationDialog(Self.removeQuestion, isPresented: Self.removeHere ? .constant(false) : $remove, titleVisibility: .visible) {
+            removeButton
         }
         .onDisappear { if !leaving { model.save(entry) } }
     }
