@@ -243,7 +243,7 @@ final class GestureZoneView: UIView {
 
     /// env.MADEIRA_MOUSE_STICK = 0: a Mouse stick zone sends nothing and the Output menu
     /// does not offer Mouse.
-    static let mouseStickEnabled = getenv("MADEIRA_MOUSE_STICK").map { String(cString: $0).trimmingCharacters(in: .whitespaces) != "0" } ?? true
+    static var mouseStickEnabled: Bool { MadeiraConfig.flag("MADEIRA_MOUSE_STICK") }
     /// Mouse counts per second at full deflection and speed 1.
     private static let mouseStickRate = 900.0
     private static let deadZone = 0.12
