@@ -444,8 +444,13 @@ enum GameRecommendations {
     /// Madeira Dock reads when Steam starts the game (the service manager and
     /// the programs that keep that session alive), the same switches and the
     /// same 3 GB RAM swap under 12 GB of RAM. Not device-tested here.
+    /// Version 2 (2026-11-26, owner's iPhone log on 0.2.101, Epic copy): it starts in the Wine desktop, as the Enhanced
+    /// copy's version 10 does. In the default session the launcher installer's services.exe was refused (proc-gate ml2280,
+    /// "start this game in the Wine desktop"), the installer exited 1 after 0.34 s and the game showed "Unable to install
+    /// prerequisites". Off switch: Game details > Launch > Start. An already-installed entry keeps its start mode: set
+    /// Start to "Wine desktop" by hand (or Reset to Recommended). Also env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1.
     static let gta5LegacyOther = GameRecommendation(
-        id: "gta5l-other", title: "GTA V Legacy (outside Steam)", version: 1,
+        id: "gta5l-other", title: "GTA V Legacy (outside Steam)", version: 2,
         config: """
         # Madeira's recommended settings for GTA V Legacy (outside Steam).
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -466,6 +471,7 @@ enum GameRecommendations {
         env.MADEIRA_WOW_MIN_FREE_GB = 2
         env.MADEIRA_X64_GRAPHICS_ENTRY = 1
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.DXMT_WSI_MONITOR_IDENTITY = 1
         env.DXMT_WSI_MODE_TABLE = 1
@@ -480,7 +486,7 @@ enum GameRecommendations {
         env.MADEIRA_JIT_DUMP = 0
         """,
         avx: false, nvidia: true, wineVCRT: false, fastSync: true, semaphoreFastPath: true, fpsMode: 4,
-        display: "fit", smallRAMConfig: smallRAMSwapLines)
+        resolution: "1280x720", display: "fit", launchMode: "desktop", smallRAMConfig: smallRAMSwapLines)
 
     /// Grand Theft Auto IV from Steam (App ID 12210, the Complete Edition): a
     /// 32-bit game behind the same publisher launcher as GTA V (PlayGTAIV.exe
@@ -508,8 +514,11 @@ enum GameRecommendations {
     /// publisher launcher's process but not in its service, the launcher cannot
     /// connect to the service (the community GTA V and RDR2 logs). The Social Club
     /// browser's address-space layout (MADEIRA_SC_PA_POOLS = 2) was already here.
+    /// Version 4 (2026-11-26, from the Sikarugir #258 and gta4-macos / highball-db #1400 reports, not device-tested):
+    /// ServicesPipeTimeout = 60000 for the launcher's service (env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT). Off switch: set the line
+    /// to 0 (deleting it only stops new writes; a value already written stays in the Dock prefix's system.reg).
     static let gta4Steam = GameRecommendation(
-        id: "gta4-steam", title: "Grand Theft Auto IV (Steam)", version: 3,
+        id: "gta4-steam", title: "Grand Theft Auto IV (Steam)", version: 4,
         config: """
         # Madeira's recommended settings for Grand Theft Auto IV (Steam).
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -534,6 +543,7 @@ enum GameRecommendations {
         env.MADEIRA_TOUCH_MOUSE = 1
         env.MADEIRA_WOW_MIN_FREE_GB = 2
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe
         # The defaults this list was tested with (upstream's differ).
@@ -569,7 +579,7 @@ enum GameRecommendations {
     /// installer's 32-bit VC++ setup (Redistributables\VCRed\vc_redist.x86.exe) crashed the session, so it is not
     /// started, and the Social Club and launcher processes get small argument rings, as in the launcher's own list.
     static let gta5EnhancedOther = GameRecommendation(
-        id: "gta5e-other", title: "GTA V Enhanced (outside Steam)", version: 11,
+        id: "gta5e-other", title: "GTA V Enhanced (outside Steam)", version: 12,
         config: """
         # Madeira's recommended settings for GTA V Enhanced outside Steam (Rockstar Games Launcher or another store).
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -603,6 +613,7 @@ enum GameRecommendations {
         env.MADEIRA_WOW_MIN_FREE_GB = 2
         env.MADEIRA_X64_GRAPHICS_ENTRY = 1
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1
         env.WINEDLLOVERRIDES = dxcore=;video64=
         env.MADEIRA_DEVICE_STATS = 1
         env.MADEIRA_PAD_MODE = hid
@@ -1222,7 +1233,7 @@ enum GameRecommendations {
     /// chain's lines from the games' lists (Social Club layout 2, the pool lines,
     /// pure-x64 images uncopied, the crash handler and the vc_redist re-run refused).
     static let rockstarLauncher = GameRecommendation(
-        id: "rockstar-launcher", title: "Rockstar Games Launcher", version: 1,
+        id: "rockstar-launcher", title: "Rockstar Games Launcher", version: 2,
         config: """
         # Madeira's recommended settings for the Rockstar Games Launcher outside Steam.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -1233,6 +1244,7 @@ enum GameRecommendations {
         env.FEX_VECTORTSOENABLED = 0
         env.MADEIRA_SC_PA_POOLS = 2
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1
         env.MADEIRA_EXECREQ_LEAVE = 1
         env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
@@ -1257,11 +1269,12 @@ enum GameRecommendations {
     /// needs the service manager, and runs the embedded vc_redist, which the
     /// launcher's list refuses; so the two Launch switches and the standard line only.
     static let rockstarLauncherSetup = GameRecommendation(
-        id: "rockstar-launcher-setup", title: "Rockstar Games Launcher installer", version: 1,
+        id: "rockstar-launcher-setup", title: "Rockstar Games Launcher installer", version: 2,
         config: """
         # Madeira's recommended settings for the Rockstar Games Launcher installer.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2

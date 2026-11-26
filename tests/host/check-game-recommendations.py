@@ -346,7 +346,8 @@ def settings(lines):
 # Version 11 (the old line's device-tested Epic config): dxcore off (SocialClubHelper.exe crashed in DXCore.dll,
 # in-game error 17), the launcher installer's VCRed\\vc_redist not started, small argument rings for the launcher.
 epic_v11 = {'env.WINEDLLOVERRIDES = dxcore=;video64=', 'env.MADEIRA_SPAWN_BLOCK = RockstarErrorHandler;VCRed\\vc_redist;.be\\vc_redist',
-            'env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe'}
+            'env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe',
+            'env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1'}   # version 12: the launcher service's pipe wait (pending-prs/rockstar-pipe-timeout)
 epic_steam_only = {'env.WINEDLLOVERRIDES = video64=', 'env.MADEIRA_SPAWN_BLOCK = RockstarErrorHandler;.be\\vc_redist'}
 assert settings(gta_other['lines']) == ((settings(gta['lines']) - dock_lines - epic_steam_only)
                                         | {'env.SteamDeck = 1', 'env.MADEIRA_EC_HOOK_TRACE = 0'} | epic_v11), \
@@ -367,7 +368,7 @@ for ident in ('gta5e-steam', 'gta5e-other', 'rdr2-steam', 'rdr2-other', 'horizon
 # chunks, and under 12 GB of RAM the video budget's trim starts 3584 MB below the limit.
 # Versions 9 / 8 (logs 103-106): the small-device memory guard; version 8 / 7's semaphore cells and lean
 # diagnostics are gone again (the game's loading stalled with them).
-assert presets['gta5e-steam']['version'] == 10 and presets['gta5e-other']['version'] == 11, \
+assert presets['gta5e-steam']['version'] == 10 and presets['gta5e-other']['version'] == 12, \
     (presets['gta5e-steam']['version'], presets['gta5e-other']['version'])
 for ident in ('gta5e-steam', 'gta5e-other'):
     assert 'pso-async = 1' in presets[ident]['lines'], ident
@@ -488,7 +489,7 @@ assert not any(line.startswith('typed-view-rgb32') for p in presets.values() if 
 assert not any(line.startswith('mip0-full') for ident, p in presets.items() if p not in (hfw, rca) and ident not in MERGED
                for line in p['lines']), 'mip0-full is HFW\'s, Rift Apart\'s and some merged titles\' only'
 # GTA IV, version 3: AVX pinned off (a community list for the same launcher chain).
-assert presets['gta4-steam']['version'] == 3 and presets['gta4-steam']['switches'] == \
+assert presets['gta4-steam']['version'] == 4 and presets['gta4-steam']['switches'] == \
     'avx: false, fastSync: true, semaphoreFastPath: true, display: "fit"', presets['gta4-steam']
 # The merged lists: version 1 (Arkham City 2, with the switch the owner's test found; Counter-Strike 2 2, with
 # mouse-look at the iPad screen edge, MADEIRA_POINTER_RAW_LOOK; BeamNG.drive 2, its device-tested
@@ -593,8 +594,12 @@ assert 'static let smallRAMSwapLines = "swap-mb = 3072"' in lists_src
 assert 'static var smallRAMDevice: Bool { deviceRAMBytes < 10 << 30 }' in lists_src
 assert lists_src.count('smallRAMConfig: smallRAMSwapLines') == 2   # GTA V Legacy inside and outside Steam
 other_legacy = presets['gta5l-other']
-assert other_legacy['tested'] == [line for line in legacy['tested'] if not line.startswith('env.MADEIRA_DOCK_')], other_legacy
-assert other_legacy['switches'] == legacy['switches'] and other_legacy['version'] == 1, other_legacy
+# Version 2: env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1 (pending-prs/rockstar-pipe-timeout), only outside Steam.
+assert [l for l in other_legacy['tested'] if l != 'env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1'] == [line for line in legacy['tested'] if not line.startswith('env.MADEIRA_DOCK_')], other_legacy
+assert 'env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1' in other_legacy['tested'], other_legacy
+# Version 2 also starts in the Wine desktop (owner's Epic log, services.exe refused in the default session), as gta5e-other does.
+assert other_legacy['switches'] == legacy['switches'].replace(
+    'display: "fit"', 'resolution: "1280x720", display: "fit", launchMode: "desktop"') and other_legacy['version'] == 2, other_legacy
 
 # Where the app applies them.
 save = block(library, '    func save(_ entry: LibraryEntry, metadata: Bool = false) {', '\n    }\n')

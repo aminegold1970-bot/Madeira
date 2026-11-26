@@ -2971,6 +2971,8 @@ struct ContentView: View {
         // A GOG game's install-script registry values (The Witcher's launcher needs its
         // InstallFolder), for its own entry or a program added from its folder.
         GOGLibrary.shared.writeInstallScriptRegistry(for: entry)
+        // madeira-rockstar-pipe: the Rockstar launcher's service wait (Epic and other library copies of Rockstar games); off unless the game's list sets it.
+        RockstarPipeTimeout.write(prefix: MadeiraDock.prefix, gameConfig: GameProfile(windowsPath: entry.windowsPath).text, label: "library=\(entry.id)")
         if entry.gogProductID != nil {
             // A GOG game: its redistributable installers still to run, before the game
             // (from the services batch), and GOG's game services while it runs.
@@ -4043,6 +4045,8 @@ struct ContentView: View {
             // session. No session runs yet, so the registry files can be read and written.
             // madeira-bcd: they run in a session of their own (DockInstallers.installsOnly), and
             // a Reset takes out what they installed; the other games share those installs.
+            RockstarPipeTimeout.write(prefix: MadeiraDock.prefix, gameConfig: profile.map { GameProfile(windowsPath: $0.windowsPath).text } ?? "",
+                                      label: "app=\(game.id)")
             DockInstallers.prepare(game, drive: MadeiraDock.drive, prefix: MadeiraDock.prefix,
                                    others: MadeiraDock.games(drive: MadeiraDock.drive))
             if DockInstallers.installsOnly {

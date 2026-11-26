@@ -416,6 +416,27 @@ enum SteamInstallRegistry {
     }
 }
 
+/// madeira-rockstar-pipe: the Rockstar Games Launcher's installer registers "Rockstar Service" and then waits for its
+/// start handshake; with Wine's default service-pipe wait it can stall (Sikarugir #258: ServicesPipeTimeout = 60000 let
+/// the service reach RUNNING). Off unless the game's own config (or madeira.cfg) sets env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT
+/// to anything but 0. A value the prefix already has stays. Called from the Dock start and from a library launch.
+enum RockstarPipeTimeout {
+    /// `gameConfig` is the game's own config text (GameProfile.text): its lines are not in madeira.cfg at this point.
+    @MainActor static func write(prefix: URL, gameConfig: String, label: String) {
+        let own = GameProfile.parse(gameConfig)["env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT"]
+        let on = own.map { $0.trimmingCharacters(in: .whitespaces) != "0" } ?? MadeiraConfig.flag("MADEIRA_ROCKSTAR_PIPE_TIMEOUT", fallback: false)
+        guard on, wine_process_is_running() == 0, wineserver_is_running() == 0 else { return }
+        let value = SteamInstallValue(hive: .machine, key: "System\\ControlSet001\\Control", name: "ServicesPipeTimeout",
+                                      data: .dword(60000), followsInstall: false)
+        do {
+            let written = try SteamInstallRegistry.write([value], prefix: prefix)
+            LogStore.shared.log("[rockstar-pipe] \(label) ServicesPipeTimeout=60000 written=\(written)")
+        } catch {
+            LogStore.shared.log("[rockstar-pipe] \(label) not written: \(error.localizedDescription)", level: .error)
+        }
+    }
+}
+
 // MARK: - Planning, the batch and its results
 
 /// What a Dock start does with one install-script program.
