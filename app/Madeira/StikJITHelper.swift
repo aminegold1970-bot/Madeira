@@ -542,15 +542,6 @@ enum StikJITHelper {
         // [main-stack-move] what the startup stack move did (JITAllocator.c); "off" when not asked for.
         let msmNote = String(cString: madeira_stack_move_note())
         if msmNote != "off" { LogStore.shared.log("[main-stack-move] \(msmNote)", level: msmNote.hasPrefix("moved") ? .success : .error) }
-        // [pool-reserve] give back the exec-time reservation below the window (JITAllocator.c), right
-        // before the census, so the census finds it as one free run. Nothing happens when it was not
-        // obtained (`pool-reserve = 0` / env.MADEIRA_POOL_RESERVE = 0, the default for now).
-        var reserveLo: UInt = 0
-        let reserveBytes = madeira_pool_reserve_release(&reserveLo)
-        if reserveBytes != 0 {
-            LogStore.shared.log(String(format: "[pool-reserve] released 0x%lx+%luMB held since exec for the pool census (pool-reserve = 0 turns this off)",
-                                       Int(reserveLo), Int(reserveBytes >> 20)), level: .success)
-        }
         let goodLow = 0x119000000
         let guestLo = 0x7000000000
         let guestHi = 0x8000000000
