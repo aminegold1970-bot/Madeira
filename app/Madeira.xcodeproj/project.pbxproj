@@ -223,6 +223,12 @@
 		A1000F1A /* FluxLook.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F1A /* FluxLook.swift */; };
 		A1000F1B /* FluxScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F1B /* FluxScreens.swift */; };
 		A1000F2B /* RunStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F2B /* RunStatus.swift */; };
+		A100018100 /* RemoteRunStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200018100 /* RemoteRunStatus.swift */; };
+		A100018101 /* SteamLayoutImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200018101 /* SteamLayoutImport.swift */; };
+		A100018102 /* WCPProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200018102 /* WCPProfile.swift */; };
+		A100018103 /* WCPStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200018103 /* WCPStore.swift */; };
+		A100018104 /* WCPSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200018104 /* WCPSection.swift */; };
+		A100018105 /* SwiftWCP/wcp_untar.c in Sources */ = {isa = PBXBuildFile; fileRef = A200018105 /* wcp_untar.c */; };
 		A1000F90 /* RecommendedMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F90 /* RecommendedMerge.swift */; };
 		A1000F91 /* RecommendedMergeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F91 /* RecommendedMergeView.swift */; };
 		A1000E81 /* GetHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E81 /* GetHelp.swift */; };
@@ -552,6 +558,12 @@
 		A2000F1A /* FluxLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FluxLook.swift"; sourceTree = "<group>"; };
 		A2000F1B /* FluxScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FluxScreens.swift"; sourceTree = "<group>"; };
 		A2000F2B /* RunStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RunStatus.swift"; sourceTree = "<group>"; };
+		A200018100 /* RemoteRunStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "RemoteRunStatus.swift"; path = "RemoteRunStatus.swift"; sourceTree = "<group>"; };
+		A200018101 /* SteamLayoutImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SteamLayoutImport.swift"; path = "SteamLayoutImport.swift"; sourceTree = "<group>"; };
+		A200018102 /* WCPProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WCPProfile.swift"; path = "WCPProfile.swift"; sourceTree = "<group>"; };
+		A200018103 /* WCPStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WCPStore.swift"; path = "WCPStore.swift"; sourceTree = "<group>"; };
+		A200018104 /* WCPSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WCPSection.swift"; path = "WCPSection.swift"; sourceTree = "<group>"; };
+		A200018105 /* wcp_untar.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = "wcp_untar.c"; path = "SwiftWCP/wcp_untar.c"; sourceTree = "<group>"; };
 		A2000F90 /* RecommendedMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecommendedMerge.swift"; sourceTree = "<group>"; };
 		A2000F91 /* RecommendedMergeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecommendedMergeView.swift"; sourceTree = "<group>"; };
 		A2000E81 /* GetHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetHelp.swift"; sourceTree = "<group>"; };
@@ -827,6 +839,12 @@
 				A2000F1A /* FluxLook.swift */,
 				A2000F1B /* FluxScreens.swift */,
 				A2000F2B /* RunStatus.swift */,
+				A200018100 /* RemoteRunStatus.swift */,
+				A200018101 /* SteamLayoutImport.swift */,
+				A200018102 /* WCPProfile.swift */,
+				A200018103 /* WCPStore.swift */,
+				A200018104 /* WCPSection.swift */,
+				A200018105 /* wcp_untar.c */,
 				A2000F90 /* RecommendedMerge.swift */,
 				A2000F91 /* RecommendedMergeView.swift */,
 				A2000E81 /* GetHelp.swift */,
@@ -1328,6 +1346,12 @@
 				A1000F1A /* FluxLook.swift in Sources */,
 				A1000F1B /* FluxScreens.swift in Sources */,
 				A1000F2B /* RunStatus.swift in Sources */,
+				A100018100 /* RemoteRunStatus.swift in Sources */,
+				A100018101 /* SteamLayoutImport.swift in Sources */,
+				A100018102 /* WCPProfile.swift in Sources */,
+				A100018103 /* WCPStore.swift in Sources */,
+				A100018104 /* WCPSection.swift in Sources */,
+				A100018105 /* SwiftWCP/wcp_untar.c in Sources */,
 				A1000F90 /* RecommendedMerge.swift in Sources */,
 				A1000F91 /* RecommendedMergeView.swift in Sources */,
 				A1000E81 /* GetHelp.swift in Sources */,
