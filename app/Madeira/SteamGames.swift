@@ -513,6 +513,9 @@ struct SteamGamesSection: View {
     @State private var addingFree = false
     @State private var freeResult: String?
 
+    /// env.MADEIRA_FREE_GAME_SHEET = 0: Add a Free Game asks in an alert again, as in 0.2.180. Read once.
+    static let freeSheet = MadeiraConfig.flag("MADEIRA_FREE_GAME_SHEET")
+
     /// MADEIRA_LIBRARY_COLLAPSE=0: the section titles do not collapse.
     /// (new-look) Never in the new look: a store's page always shows its games.
     static var collapsible: Bool { false }
@@ -713,7 +716,24 @@ struct SteamGamesSection: View {
             LibraryStoreSheets.shared.steamGame = nil
             selected = SteamGameSelection(id: game.id)
         }
-        .alert(L("Add a Free Game"), isPresented: $askingFree) {
+        // Add a Free Game: Apple's form sheet (Cancel and Add in the bar, the field in a grouped row).
+        // The old alert put a text field in a glass popup that overflowed on iOS 27 (Cameron, Nov 28).
+        // env.MADEIRA_FREE_GAME_SHEET = 0 brings the alert back.
+        .sheet(isPresented: Binding(get: { askingFree && Self.freeSheet }, set: { askingFree = $0 })) {
+            FreeGameSheet(text: $freeText) { text in
+                guard !addingFree else { return }
+                askingFree = false
+                addingFree = true
+                Task { @MainActor in
+                    let answer = await steam.addFreeGame(text)
+                    // Let the sheet finish closing first: an alert shown while it dismisses is dropped.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    freeResult = answer
+                    addingFree = false
+                }
+            }
+        }
+        .alert(L("Add a Free Game"), isPresented: Binding(get: { askingFree && !Self.freeSheet }, set: { askingFree = $0 })) {
             TextField(L("App ID or store link"), text: $freeText)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -778,6 +798,42 @@ struct SteamGamesSection: View {
         } else {
             selected = SteamGameSelection(id: item.id)
         }
+    }
+}
+
+/// Add a Free Game's question: Apple's form in a medium sheet. The field sits in a grouped row with
+/// the explanation under it; Cancel and Add are in the navigation bar, so nothing lines up by hand.
+struct FreeGameSheet: View {
+    @Binding var text: String
+    let add: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(L("App ID or store link"), text: $text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .submitLabel(.done)
+                        .focused($focused)
+                        .onSubmit { if !trimmed.isEmpty { add(text) } }
+                } footer: {
+                    Text(L("A free-to-play Steam game you have never added, such as Team Fortress 2 (440). Steam adds it to your account."))
+                }
+            }
+            .navigationTitle(L("Add a Free Game"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(L("Add")) { add(text) }.disabled(trimmed.isEmpty) }
+            }
+        }
+        .presentationDetents([.medium])
+        .padSheet()
+        .task { try? await Task.sleep(for: .milliseconds(250)); focused = true }
     }
 }
 
@@ -1560,7 +1616,7 @@ struct SteamGameSheet: View {
         return capital.lowercased().hasSuffix("drive") ? capital : capital + " " + L("drive")
     }
 
-    static let downloadNote = "Games download directly from Steam with your account, to this iPhone or to the drive picked under Install on. You can leave Madeira while it downloads: on iOS 26 and later iOS shows the download's progress and keeps it going; on earlier versions it pauses after a short while and continues when you return. A download pauses while a game is running and continues afterwards."
+    static let downloadNote = "Games download directly from Steam with your account, to this device or to the drive picked under Install on. You can leave Madeira while it downloads: on iOS 26 and later iOS shows the download's progress and keeps it going; on earlier versions it pauses after a short while and continues when you return. A download pauses while a game is running and continues afterwards."
 
     /// (sheet-update) An installed game Madeira manages that Steam lists as not fully installed (Steam
     /// wants an update: the Store list's "Update"), or that has a newer build on Steam (the game page's

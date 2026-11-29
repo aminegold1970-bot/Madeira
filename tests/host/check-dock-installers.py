@@ -656,6 +656,11 @@ with tempfile.TemporaryDirectory(prefix='madeira-dock-installers-') as tmp:
     tmp = Path(tmp)
     (tmp / 'stubs.swift').write_text(stubs + launch_src, encoding='utf-8')
     (tmp / 'checks.swift').write_text(checks, encoding='utf-8')
+    # subnautica2-engine-ini: UnrealIniSeed (DockInstallers.swift) reads and writes Engine.ini with
+    # GameConfigFolders / IniDocument / IniFileText, the Foundation-only model part of GameIniFiles.swift
+    ini_src = (app / 'GameIniFiles.swift').read_text(encoding='utf-8')
+    ini_model = ini_src[:ini_src.index('// MARK: Views')].replace('import SwiftUI\n', '').replace('import UniformTypeIdentifiers\n', '')
+    (tmp / 'GameIniFiles.swift').write_text(ini_model, encoding='utf-8')
     exe = tmp / 'check'
     batch_text = ''
     if not Path(SWIFTC).exists() and not shutil.which(SWIFTC):
@@ -669,7 +674,7 @@ with tempfile.TemporaryDirectory(prefix='madeira-dock-installers-') as tmp:
     else:
         build = subprocess.run([SWIFTC, '-parse-as-library', '-swift-version', '5', '-sanitize=address', '-o', str(exe),
                                 str(tmp / 'stubs.swift'), str(tmp / 'checks.swift'), str(app / 'DockInstallers.swift'),
-                                str(app / 'DockReset.swift'), str(app / 'DockGameSession.swift')])
+                                str(app / 'DockReset.swift'), str(app / 'DockGameSession.swift'), str(tmp / 'GameIniFiles.swift')])
         require(build.returncode == 0, 'production installer Swift compiles on the host')
     if build is not None and build.returncode == 0:
         run = subprocess.run([str(exe), str(tmp / 'fixture.cmd')], env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))

@@ -150,6 +150,7 @@ struct SettingsPageView: View {
     @AppStorage(NewLook.zoomHapticsKey) private var zoomHaptics = true
     /// Appearance › Console look (FluxLook.swift).
     @AppStorage(FluxLook.key) private var consoleLook = true
+    @AppStorage(LibraryEntry.bigPictureKey) private var bigPictureShown = false   // ml2260
     @AppStorage(NewLook.coverWidthKey) private var coverWidth: Double = 104
     @AppStorage(StockApple.artKey) private var artBehind = true
     @AppStorage(TouchControlStyle.key) private var controlStyle = "glass"
@@ -272,6 +273,13 @@ struct SettingsPageView: View {
     @ViewBuilder private var appearance: some View {
         // The Library as a rail of covers and the picked game over the whole page (FluxLook.swift).
         // env.MADEIRA_FLUX_LOOK = 0 takes the look and this row away.
+        // ml2260: the Stores tab's Steam Big Picture row; off by default (experimental).
+        Section {
+            Toggle("Steam Big Picture", isOn: $bigPictureShown)
+                .padItem("ap-big-picture", cornerRadius: 12) { bigPictureShown.toggle() }
+        } footer: {
+            Text("Shows Steam Big Picture on the Stores tab, next to Windows Desktop. It runs Valve's Steam client in a Wine window. Experimental: it can be slow or hang.")
+        }
         if FluxLook.allowed {
             Section {
                 Toggle("Console look", isOn: $consoleLook)

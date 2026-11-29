@@ -204,7 +204,6 @@ enum GameRecommendations {
         env.DXMT_WSI_MODE_TABLE = 1
         env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe
         env.MADEIRA_EXECREQ_LEAVE = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_PIN_GRAPHICS_DLLS = 1
         env.MADEIRA_PRELOAD_DLLS = xinput1_4.dll
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
@@ -273,7 +272,6 @@ enum GameRecommendations {
         env.DXMT_WSI_MODE_TABLE = 1
         env.DXMT_SMALL_RINGS = Launcher.exe;SocialClubHelper.exe
         env.MADEIRA_EXECREQ_LEAVE = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_PIN_GRAPHICS_DLLS = 1
         env.MADEIRA_PRELOAD_DLLS = xinput1_4.dll
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
@@ -352,7 +350,6 @@ enum GameRecommendations {
         env.MADEIRA_DOCK_KEEP_ALIVE = Launcher.exe;GTA5_Enhanced.exe
         env.MADEIRA_EXECREQ_LEAVE = 1
         env.MADEIRA_KMT_ADAPTER = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_PIN_GRAPHICS_DLLS = 1
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
         env.MADEIRA_POOL_LOW_IMAGES = 1
@@ -417,7 +414,6 @@ enum GameRecommendations {
         env.MADEIRA_DOCK_KEEP_ALIVE = Launcher.exe;GTA5.exe
         env.MADEIRA_EXECREQ_LEAVE = 1
         env.MADEIRA_KMT_ADAPTER = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
         env.MADEIRA_POOL_LOW_IMAGES = 1
         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
@@ -466,7 +462,6 @@ enum GameRecommendations {
         env.MADEIRA_CHILD_ARGS = PlayGTAV.exe -nobattleye
         env.MADEIRA_EXECREQ_LEAVE = 1
         env.MADEIRA_KMT_ADAPTER = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
         env.MADEIRA_POOL_LOW_IMAGES = 1
         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
@@ -539,7 +534,6 @@ enum GameRecommendations {
         env.MADEIRA_DOCK_GAME_SCM = 1
         env.MADEIRA_DOCK_KEEP_ALIVE = Launcher.exe;GTAIV.exe
         env.MADEIRA_EXECREQ_LEAVE = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
         env.MADEIRA_POOL_LOW_IMAGES = 1
         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
@@ -607,7 +601,6 @@ enum GameRecommendations {
         env.MADEIRA_CHILD_ARGS = PlayGTAV.exe -nobattleye
         env.MADEIRA_EXECREQ_LEAVE = 1
         env.MADEIRA_KMT_ADAPTER = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_PIN_GRAPHICS_DLLS = 1
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
         env.MADEIRA_POOL_LOW_IMAGES = 1
@@ -804,7 +797,6 @@ enum GameRecommendations {
         env.DXMT_WSI_MODE_TABLE = 1
         env.MADEIRA_INPUT_FOREGROUND = 1
         env.MADEIRA_WGI_HOST_PADS = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_SRV_FGETPATH = 1
         env.WINEDEBUG = fixme-input
         # The defaults this list was tested with (upstream's differ).
@@ -850,7 +842,6 @@ enum GameRecommendations {
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         pool-split = 1
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_PAD_EARLY_SLOT = 1
         env.MADEIRA_CONTROLS_XBOX_DEFAULT = 1
         env.MADEIRA_EC_HOOK_TRACE = 0
@@ -971,7 +962,6 @@ enum GameRecommendations {
         env.MADEIRA_SWAP_RESERVE_MAX_MB = 9216
         env.MADEIRA_INPUT_FOREGROUND = 1
         env.MADEIRA_WGI_HOST_PADS = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_SRV_FGETPATH = 1
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_FREE_DELAY_MS = 0
@@ -1028,7 +1018,6 @@ enum GameRecommendations {
         env.MADEIRA_SWAP_RESERVE_MAX_MB = 9216
         env.MADEIRA_INPUT_FOREGROUND = 1
         env.MADEIRA_WGI_HOST_PADS = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_SRV_FGETPATH = 1
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_FREE_DELAY_MS = 0
@@ -1126,6 +1115,35 @@ enum GameRecommendations {
         env.MADEIRA_WG_64BIT = 1
         env.MADEIRA_WG_VIDEO_FORMAT = argb32
         env.MADEIRA_D3D11_NO_VIDEO_DEVICE = 1
+        """)
+
+    /// The Planet Crafter (GOG, also Steam 1284190): Unity 6 Mono 64-bit. Its loading video needs the
+    /// 64-bit media parser (WG_64BIT), reporting ARGB32 frames so no colour-converter transform is needed
+    /// (the farm has none for 64-bit: msvproc is i386 only), and no D3D11 video device. Without these a new
+    /// world stayed on "Loading" (0xc00d36bb, then 0xc00d5212); with them it opened in 24 s (0.2.180 iPad,
+    /// Nov 27 2026). Off for this game: env.MADEIRA_WG_64BIT = 0.
+    static let planetCrafter = GameRecommendation(
+        id: "planet-crafter", title: "The Planet Crafter", version: 1,
+        config: """
+        # Madeira's recommended settings for The Planet Crafter.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_WG_64BIT = 1
+        env.MADEIRA_WG_VIDEO_FORMAT = argb32
+        env.MADEIRA_D3D11_NO_VIDEO_DEVICE = 1
+        """)
+
+    /// (halo-steam-compat-appid) Halo: The Master Chief Collection (Steam App ID 976730). The standard line plus
+    /// STEAM_COMPAT_APP_ID, the variable Proton sets and Wine's Valve picks read: with it, msi's Halo HACK (pp-valve-wine-picks
+    /// 0001) reports an older Windows version to MCC's redistributable installers. Nothing else in our Wine reads it. Only
+    /// does anything with that msi patch in the build. NOT device-tested. Off: delete the line.
+    static let haloMCC = GameRecommendation(
+        id: "halo-mcc", title: "Halo: The Master Chief Collection", version: 1,
+        config: """
+        # Madeira's recommended settings for Halo: The Master Chief Collection.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.STEAM_COMPAT_APP_ID = 976730
         """)
 
     /// Every other game, and the Desktop (owner's decisions, 2026-10-12): most games
@@ -1251,7 +1269,6 @@ enum GameRecommendations {
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         env.MADEIRA_ROCKSTAR_PIPE_TIMEOUT = 1
         env.MADEIRA_EXECREQ_LEAVE = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
         env.MADEIRA_POOL_LOW_IMAGES = 1
         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
@@ -1320,7 +1337,6 @@ enum GameRecommendations {
         pool-split = 1
         pool-low = 1
         env.MADEIRA_SWAP_COVERAGE = broad
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_TOUCH_MOUSE = 1
         env.MADEIRA_WOW_MIN_FREE_GB = 2
         env.MADEIRA_WOW_PLACEHOLDERS = 1
@@ -1408,7 +1424,6 @@ enum GameRecommendations {
         env.MADEIRA_POOL_LOW_IMAGES = 1
         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_GDI_SHARED_SECTION = 1
         env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1
         env.MADEIRA_CEF_VERBOSE = 0
@@ -1614,6 +1629,10 @@ extension GameRecommendations {
     }
 
     static let steamTitles: [SteamTitle] = [
+        SteamTitle(appIDs: [976730], folders: ["halo the master chief collection"],
+                   programs: ["mcclauncher.exe", "mcc-win64-shipping.exe"], steamPrograms: [], list: haloMCC),
+        SteamTitle(appIDs: [1284190], folders: ["the planet crafter"],
+                   programs: ["planet crafter.exe"], steamPrograms: [], list: planetCrafter),
         SteamTitle(appIDs: [986800], folders: ["avicii - invector"],
                    programs: ["avicii invector.exe"], steamPrograms: [], list: aviciiInvector),
         SteamTitle(appIDs: [2537590], folders: ["msfs2024"],
@@ -1648,6 +1667,8 @@ extension GameRecommendations {
                    programs: ["denshattack_proto.exe"], steamPrograms: [], list: denshattack),
         SteamTitle(appIDs: [400], folders: ["portal"],
                    programs: [], steamPrograms: [], list: portal),
+        SteamTitle(appIDs: [650700], folders: ["yume nikki"],
+                   programs: [], steamPrograms: [], list: yumeNikki),
         SteamTitle(appIDs: [8190], folders: ["just cause 2"],
                    programs: ["justcause2.exe"], steamPrograms: [], list: justCause2),
         SteamTitle(appIDs: [460920], folders: ["steep"],
@@ -1666,6 +1687,10 @@ extension GameRecommendations {
                    programs: ["norestforthewicked.exe"], steamPrograms: [], list: noRestForTheWicked),
         SteamTitle(appIDs: [641990], folders: ["the escapists 2"],
                    programs: ["theescapists2.exe"], steamPrograms: [], list: escapists2),
+        SteamTitle(appIDs: [], folders: ["resident evil 5"],
+                   programs: ["re5dx9.exe"], steamPrograms: [], list: residentEvil5),
+        SteamTitle(appIDs: [], folders: ["euro truck simulator 2"],
+                   programs: ["eurotrucks2.exe"], steamPrograms: [], list: eurotruckSimulator2),
         SteamTitle(appIDs: [4000], folders: ["garrysmod"],
                    programs: ["gmod.exe"], steamPrograms: [], list: garrysMod),
         SteamTitle(appIDs: [2161700], folders: ["p3r"],
@@ -1766,6 +1791,8 @@ extension GameRecommendations {
         // (cyberpunk-oversize-2gb) By program too, for copies outside Steam; its launcher is matched in `match`.
         SteamTitle(appIDs: [1091500], folders: ["cyberpunk 2077"],
                    programs: ["cyberpunk2077.exe"], steamPrograms: [], list: cyberpunk2077),
+        SteamTitle(appIDs: [3195440], folders: ["welcome to elderfield - full game", "welcome to elderfield"],
+                   programs: [], steamPrograms: [], list: welcomeToElderfield),
     ]
 
     /// [cyberpunk-oversize-2gb] Cyberpunk 2077 (Steam App ID 1091500, Cyberpunk2077.exe; also the GOG copy). Our own list,
@@ -1777,14 +1804,29 @@ extension GameRecommendations {
     /// after the memory step is NOT known, so this list is one step, not a working game. The standard line plus the two
     /// lines that run had; no other game gets them (Bodycam, BIGFOOT, GTA V and .NET games ask for such a reservation,
     /// are refused, and carry on with a smaller one). To switch it off, delete the two lines. NOT device-tested.
+    /// (cyberpunk-pool-arena) Version 2, Nov 28 2026, iPad16,8 sweep retests of 0.2.180. pool-split + MADEIRA_X64_IMAGE_NOCOPY
+    /// (what jit-pool-auto writes) crashes the launcher (redprelauncher.exe in PocoFoundation.dll, status 0xc0000005,
+    /// 2.21 s); without them the JIT pool runs out ("[jit-pool] EXHAUSTED"). The fork arabdogwater/Madeira (6307d9f28, GPL-3.0)
+    /// uses pool-low and its image switches instead; with those the pool did not run out and the game's 4 GB reserve then failed
+    /// ("Out of Memory! Failed to allocate 4294967296 bytes", int3); a 4 GB emulator arena (arena-mb = 4096, grow on) freed the
+    /// room: no OOM, no EXHAUSTED, the game reached its title/consent screen at 60 FPS (run 5c). MADEIRA_JIT_POOL_AUTO = 0 keeps
+    /// jit-pool-auto from adding NOCOPY later. Not past the consent screen; not a verified playable game. Off: delete the lines.
     static let cyberpunk2077 = GameRecommendation(
-        id: "cyberpunk-2077", title: "Cyberpunk 2077", version: 1,
+        id: "cyberpunk-2077", title: "Cyberpunk 2077", version: 2,
         config: """
         # Madeira's recommended settings for Cyberpunk 2077.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         oversize-reserve = 1
         oversize-reserve-mb = 2048
+        pool-split = 1
+        pool-low = 1
+        pool-page-fit = 1
+        env.MADEIRA_POOL_LOW_IMAGES = 1
+        env.MADEIRA_POOL_RECYCLE_IMAGES = 1
+        arena-mb = 4096
+        env.MADEIRA_FEX_ARENA_GROW = 1
+        env.MADEIRA_JIT_POOL_AUTO = 0
         """)
 
     /// Microsoft Flight Simulator 2024 (Steam App ID 2537590). Ported on 2026-10-26 from thebcd69's (BCD) tested list
@@ -2033,6 +2075,23 @@ extension GameRecommendations {
         env.MADEIRA_JIT_DUMP = 0
         """)
 
+    /// Welcome to Elderfield (Steam 3195440, NW.js: Game.exe beside nw.dll). Our own list, from Get Help reports of
+    /// Nov 21 (0.2.72, iPad19,1, sentry GET-HELP-LOGS-1NS) and Nov 25 (0.2.100, GET-HELP-LOGS-2GZ). On the first launch the
+    /// one-time vcredist installers used the JIT pool, then the 319 MB nw.dll could not get a pool copy
+    /// ("[jit-pool] EXHAUSTED want=0x13378000 ... Failed to load NW DLL ... Not enough memory", exit 7). With
+    /// env.MADEIRA_X64_IMAGE_NOCOPY = 1 and pool-split = 1 (the lines Madeira's automatic fix adds AFTER that failure)
+    /// nw.dll mapped without a pool copy on 0.2.72. This list puts them in from the first launch. It does NOT fix the
+    /// later Chromium sandbox stop (sandbox.cc:71); that is the separate env.MADEIRA_TOKEN_SECATTR test. Not device-tested.
+    static let welcomeToElderfield = GameRecommendation(
+        id: "welcome-to-elderfield", title: "Welcome to Elderfield", version: 1,
+        config: """
+        # Madeira's recommended settings for Welcome to Elderfield.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        pool-split = 1
+        """)
+
     /// Sonic Generations (Steam App ID 71340). Its start-up Configuration tool and the game itself look for a
     /// controller only once, when they start (Discord report by SeeTheBridges, iPhone 17 Pro, 0.2.23, 2026-11-15/16:
     /// the tool's Input Type list held only "Keyboard"; the log's dinput enumeration found "slot0=empty" about 13 s
@@ -2101,7 +2160,6 @@ extension GameRecommendations {
         env.MADEIRA_DOCK_GAME_SCM = 1
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_EXECREQ_LEAVE = 1
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_POOL_HEAD_RESERVE_MB = 128
         env.MADEIRA_POOL_LOW_IMAGES = 1
         env.MADEIRA_POOL_RECYCLE_IMAGES = 1
@@ -2118,6 +2176,28 @@ extension GameRecommendations {
         """,
         avx: false, nvidia: false, wineVCRT: false, display: "fit")
 
+
+    /// Yume Nikki (Steam 650700; RPG Maker 2003 runtime, a 32-bit program).
+    /// Sentry Nov 27 (Nightly 0.2.180, GET-HELP-LOGS-38A, 2 events, one player): "32-bit guest window refused: map too small",
+    /// Dock code 45 about 30 s in. Same rule as Portal and Hades II: a short (454 GB) address map has about 5.6-5.9 GB of free
+    /// space, a 4 GB window plus the default 8 GB left over (MADEIRA_WOW_MIN_FREE_GB) can never fit. The free-MB number of this
+    /// report is not in the Sentry event, so the margin is assumed to match Portal's (5893 MB) and Hades II's (5582 MB). A 1 GB
+    /// margin passes those. Not proven that the game then runs (the JIT pool's RW alias may sit in the only 4 GB slot). On a
+    /// 512 GB map the line does nothing (a 0.2.95 iPad16,3 run, GET-HELP-LOGS-2M0, showed the game window at 11 s). Not device-tested.
+    static let yumeNikki = GameRecommendation(
+        id: "yume-nikki", title: "Yume Nikki", version: 1,
+        config: """
+        # Madeira's recommended settings for Yume Nikki.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_WOW_MIN_FREE_GB = 1
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        avx: false, nvidia: false, wineVCRT: false, display: "fit")
 
     /// Portal (Steam 400; hl2.exe is a 32-bit program).
     /// Sentry Nov 16-17 (0.2.26, iPhone14,5, iOS 27.0.1; GET-HELP-LOGS-119 and -13J): when the map ended at 0x7180000000 (454 GB),
@@ -2256,6 +2336,36 @@ extension GameRecommendations {
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_WAIT_CHILDREN = 1
+        """)
+
+    /// Resident Evil 5 (re5dx9.exe; Steam folder "Resident Evil 5"). Sweep 0.2.101, 2026-11-25 (thread "Fix Resident Evil 5 launch
+    /// crash"): it crashed at launch; with env.MADEIRA_SMC_HOT_PAGE = 0 in its own config the game ran and played its intro video
+    /// (the same line that fixed The Escapists 2). Cause of the original crash unproven. Costs a slow start: the window appeared
+    /// at +189.96 s (a fault loop on 4 pages, 0x72055d0000 264 times), a separate open problem (not fixed by this list).
+    /// Not re-tested on 0.2.180. Off switch: delete the line (or Reset to Recommended after removing this entry).
+    static let residentEvil5 = GameRecommendation(
+        id: "resident-evil-5", title: "Resident Evil 5", version: 1,
+        config: """
+        # Madeira's recommended settings for Resident Evil 5.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_SMC_HOT_PAGE = 0
+        """)
+
+    /// Euro Truck Simulator 2 (eurotrucks2.exe; Steam folder "Euro Truck Simulator 2"). Sentry/Get Help log on 0.2.26 (iPad17,1),
+    /// thread "Fix Euro Truck Simulator 2 JIT pool", 2026-11-17: the first launch ran out of JIT memory ("[jit-pool] EXHAUSTED
+    /// (image ... want=0x430000)" six times, peak 414 of 446 MB); Madeira then wrote pool-split = 1 and env.MADEIRA_X64_IMAGE_NOCOPY = 1
+    /// into the game's config itself and the relaunch ran (pool 444 MB, peak 206 MB, exit code 0 after 2 minutes). This list
+    /// gives the first launch those two lines. Not re-tested on 0.2.180 (pool-split is automatic there, so that line may be
+    /// redundant). Off switch: delete the two lines (or Reset to Recommended after removing this entry).
+    static let eurotruckSimulator2 = GameRecommendation(
+        id: "euro-truck-simulator-2", title: "Euro Truck Simulator 2", version: 1,
+        config: """
+        # Madeira's recommended settings for Euro Truck Simulator 2.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        pool-split = 1
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
         """)
 
     /// The Forest (Steam 242760, Unity): its ~400 short-lived threads each load and unload avrt.dll, and
@@ -2670,7 +2780,7 @@ extension GameRecommendations {
     /// Subnautica 2 (Steam App ID 1962700). Ported on 2026-10-26 from the tested list for it in thebcd69's BCD (its version
     /// 1); not device-tested here.
     static let subnautica2 = GameRecommendation(
-        id: "subnautica-2", title: "Subnautica 2", version: 2,
+        id: "subnautica-2", title: "Subnautica 2", version: 3,
         config: """
         # Madeira's recommended settings for Subnautica 2.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -2683,16 +2793,19 @@ extension GameRecommendations {
         env.MADEIRA_SWAP_MIN_KB = 64
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        env.MADEIRA_UE_INI_SEED = Subnautica2: RHI.TransientAllocator.MinimumHeapSize=256,r.RDG.TransientAllocator=0,r.Nanite.MaxCandidateClusters=4194304,r.Nanite.MaxVisibleClusters=1048576,r.Streaming.PoolSize=600,r.Streaming.LimitPoolSizeToVRAM=1,r.Streaming.MaxTempMemoryAllowed=32,r.Lumen.DiffuseIndirect.Allow=0,r.Lumen.Reflections.Allow=0,r.Shadow.Virtual.Enable=0,r.Nanite.MaxPixelsPerEdge=4,r.ViewDistanceScale=0.5,r.MaxAnisotropy=0,r.SkeletalMeshLODBias=2,r.StaticMeshLODDistanceScale=2,foliage.DensityScale=0.3,grass.DensityScale=0.3,sg.ResolutionQuality=70,sg.ViewDistanceQuality=0,sg.AntiAliasingQuality=0,sg.ShadowQuality=0,sg.GlobalIlluminationQuality=0,sg.ReflectionQuality=0,sg.PostProcessQuality=0,sg.TextureQuality=0,sg.EffectsQuality=0,sg.FoliageQuality=0,sg.ShadingQuality=0
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2
         env.MADEIRA_WAIT_CHILDREN = 1
         env.MADEIRA_JIT_DUMP = 0
         """,
-        // Unreal's "Transient allocator failed" FATAL (RHICoreTransientResourceAllocator) came whenever Engine.ini
-        // was missing, and the game deletes it while running. These four are set on the command line instead.
-        // Proven on an iPad (0.2.101): the game log shows "Set CVar ... MinimumHeapSize:256", no FATAL.
-        programArguments: "-dpcvars=RHI.TransientAllocator.MinimumHeapSize=256,r.RDG.TransientAllocator=0,r.Nanite.MaxCandidateClusters=4194304,r.Nanite.MaxVisibleClusters=1048576")
+        // Unreal's "Transient allocator failed" FATAL (RHICoreTransientResourceAllocator) comes whenever Engine.ini is
+        // missing at start. -dpcvars did nothing (shipping build: 0.2.180 log has the argument but no Set CVar line);
+        // the cvars now go into Engine.ini through env.MADEIRA_UE_INI_SEED, which Madeira rewrites before every
+        // start because the game deletes the file while it runs (0 turns that off). Proof the file works: 0.2.101 iPad runs
+        // with Engine.ini present ("Set CVar [[RHI.TransientAllocator.MinimumHeapSize:256]]", 499 s, no FATAL).
+        programArguments: "")
 
     /// Grounded (Steam App ID 962130, Unreal Engine 4; Maine-Win64-Shipping.exe). From the owner's device-tested
     /// game config of the old build line (it got Grounded in game with the controller working, 2026-10-31/11-01):
@@ -2848,12 +2961,13 @@ extension GameRecommendations {
     /// Project Zomboid (Steam App ID 108600). Ported on 2026-10-26 from the tested list for it in thebcd69's BCD (its
     /// version 1); not device-tested here.
     static let projectZomboid = GameRecommendation(
-        id: "project-zomboid", title: "Project Zomboid", version: 2,
+        id: "project-zomboid", title: "Project Zomboid", version: 3,
         config: """
         # Madeira's recommended settings for Project Zomboid.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
-        env._JAVA_OPTIONS = -XX:-UseZGC -XX:+UseG1GC -XX:TieredStopAtLevel=1
+        env._JAVA_OPTIONS = -XX:-UseZGC -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:-BackgroundCompilation
+        env.MADEIRA_X64_RWX_PLAIN = 1
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2
@@ -3137,7 +3251,6 @@ extension GameRecommendations {
         # Madeira's recommended settings for InnerSpace.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
-        env.MADEIRA_LOCK_ORPHAN = stamped
         env.MADEIRA_SC_PA_POOLS = 2
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         pool-low = 1

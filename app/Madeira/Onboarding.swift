@@ -298,21 +298,26 @@ struct OnboardingView: View {
         }
     }
 
+    /// (onboarding-translate) The helpers take a String, which SwiftUI shows as it is: look the
+    /// words up in Localizable.xcstrings first. env.MADEIRA_ONBOARDING_TRANSLATE = 0 shows them as written.
+    private static let translates = MadeiraConfig.flag("MADEIRA_ONBOARDING_TRANSLATE")
+    private func words(_ title: String) -> String { Self.translates ? L(title) : title }
+
     private func header(_ title: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: symbol).font(.system(size: 44)).foregroundStyle(.tint).accessibilityHidden(true)
-            Text(title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+            Text(words(title)).font(.title.bold()).accessibilityAddTraits(.isHeader)
         }
     }
 
     private func primary(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: symbol).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 36)
+            Label(words(title), systemImage: symbol).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 36)
         }.buttonStyle(.borderedProminent).controlSize(.large)
     }
 
     private func secondary(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).frame(maxWidth: .infinity, minHeight: 44)
+        Button(words(title), action: action).frame(maxWidth: .infinity, minHeight: 44)
     }
 
     private func point(_ number: Int, _ text: LocalizedStringKey, done: Bool = false) -> some View {
@@ -426,7 +431,7 @@ struct OnboardingView: View {
 
     private var onDeviceGuide: some View {
         VStack(alignment: .leading, spacing: 18) {
-            header("Pair on this \(device)", symbol: "iphone.radiowaves.left.and.right")
+            header(String(format: words("Pair on this %@"), device), symbol: "iphone.radiowaves.left.and.right")
             VStack(alignment: .leading, spacing: 14) {
                 point(1, "Turn on Wi-Fi, then tap **Start pairing** and allow Local Network access.",
                       done: pairing.phase != .idle || pairedOnDevice)
@@ -873,6 +878,7 @@ struct SteamSettingsSection: View {
     @State private var region = SteamDownloadRegion.chosen
     /// Settings › Steam › Downloads from PCs on this network (SteamLANSetting).
     @State private var lanOn = SteamLANSetting.enabled
+    @State private var dualNetOn = DualNetworkDownload.enabled
     /// A fixed PC address; "" finds the PC through Steam.
     @State private var lanHost = SteamLANSetting.host
 
@@ -916,6 +922,10 @@ struct SteamSettingsSection: View {
                 Toggle("Downloads from PCs on this network", isOn: $lanOn)
                     .onChange(of: lanOn) { _, value in SteamLANSetting.enabled = value }
                     .padToggle("steam-lan", $lanOn)
+                Toggle("Use Wi-Fi and cellular together", isOn: $dualNetOn)
+                    .onChange(of: dualNetOn) { _, value in UserDefaults.standard.set(value, forKey: "dualNetworkDownload") }
+                    .padToggle("steam-dual-network", $dualNetOn)
+                Text("Downloads use mobile data as well as Wi-Fi.").font(.footnote).foregroundStyle(.secondary)
                 if lanOn {
                     LabeledContent("PC address") {
                         TextField("Automatic", text: $lanHost)

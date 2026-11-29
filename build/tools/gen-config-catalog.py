@@ -328,10 +328,10 @@ OVERLAY = {
                         "XInput could list it twice. Read when the game first asks for a gamepad."},
     # madeira-bcd: Red Dead Redemption 2 on build 470, 1.5 GB of argument-ring chunks.
     "ind-probe": {"category": "Direct3D 12", "title": "ExecuteIndirect probe (diagnostic)",
-                "kind": "bool", "default": "1",
-                "note": "Default on. Every 3 s per pipeline, the first argument record of an ExecuteIndirect is read "
-                        "back by a small compute pass and logged as a [probe] line, 1500 lines at most. Each probe "
-                        "ends the open render pass. 0: no probes (Red Dead Redemption 2's list, build 476)."},
+                "kind": "bool", "default": "0",
+                "note": "Default off (engine review ml-er10: each probe ends the open render pass). 1: every 3 s per "
+                        "pipeline, the first argument record of an ExecuteIndirect is read back by a small compute "
+                        "pass and logged as a [probe] line, 1500 lines at most."},
     # madeira-bcd: Horizon Zero Dawn's refused shaders (build 475, 2026-10-09 16:20).
     "msc-unbounded-retry": {"category": "Direct3D 12", "title": "Retry refused shaders with sized unbounded ranges",
                 "kind": "bool", "default": "0",
@@ -927,6 +927,17 @@ OVERLAY = {
                       "are vkd3d-proton's (Direct3D 12 on Vulkan, the bundle's vulkan/ folder) and Vulkan is on (see "
                       "vulkan). x64 programs only; read at session start; also from a game's own lines. Not "
                       "device-tested. \"1\" (ml1095, developer) runs madeira-d3d12's shader converter canary at app start."},
+    "d3d11-package": {"category": "Vulkan routes", "title": "DXVK package for this game", "kind": "text",
+                      "note": "wcp-import: the name of an imported DXVK .wcp package (Mods page, Graphics packages). With d3d11 = dxvk "
+                              "this game's d3d11.dll, d3d10core.dll and dxgi.dll come from that package instead of the app's own. "
+                              "Unset, or a package that is missing, uses the app's. Per game; read at session start. Experimental."},
+    "d3d12-package": {"category": "Vulkan routes", "title": "vkd3d-proton package for this game", "kind": "text",
+                      "note": "wcp-import: the name of an imported vkd3d-proton .wcp package. With d3d12 = vkd3d (or d3d11 = dxvk) "
+                              "this game's d3d12.dll and d3d12core.dll come from that package instead of the app's own. Unset, or a "
+                              "package that is missing, uses the app's. Per game; read at session start. Experimental."},
+    "env.MADEIRA_WCP_IMPORT": {"category": "Vulkan routes", "title": "Import graphics packages (.wcp)", "kind": "bool", "default": "1",
+                               "note": "On (default): the Mods page can import DXVK / vkd3d-proton .wcp packages and a game's "
+                                       "d3d11-package / d3d12-package lines are used. 0: the section is hidden and the lines are ignored."},
     "vulkan": {"category": "Vulkan routes", "title": "Vulkan library (x64)", "kind": "choice",
                "choices": [("", "Off, MoltenVK with d3d12 = vkd3d or d3d11 = dxvk"), ("moltenvk", "MoltenVK"),
                            ("kosmickrisp", "KosmicKrisp"), ("off", "Off")],
@@ -1336,7 +1347,8 @@ OVERLAY = {
                         "([phys-map], slot and window inventory) run every ~10 min instead of every minute, its zone "
                         "check and allocation probe every minute instead of every 2 s; mprotect_exec's per-call ERR "
                         "line is kept for the first 200 calls, then every 1000th. [xp], [xp-t], [xp-api] and "
-                        "[sync-census] keep their rates. Off (default): every diagnostic as before. Read at session start."},
+                        "[sync-census] keep their rates. Unset (default): the warmer's part of this from a 2400 MB footprint on "
+                        "(ml-er10), the samplers as before. 0: every diagnostic as before at any footprint. Read at session start."},
     # madeira-bcd: the runtime's native helper threads at utility QoS (build/ntdll-unix/thread_ios.c).
     "env.MADEIRA_ECO_NATIVE": {"category": "Wine core (ntdll)", "title": "Runtime helper threads on efficiency cores",
                 "kind": "bool", "default": "0",

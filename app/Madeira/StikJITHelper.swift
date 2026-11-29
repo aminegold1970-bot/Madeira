@@ -542,6 +542,15 @@ enum StikJITHelper {
         // [main-stack-move] what the startup stack move did (JITAllocator.c); "off" when not asked for.
         let msmNote = String(cString: madeira_stack_move_note())
         if msmNote != "off" { LogStore.shared.log("[main-stack-move] \(msmNote)", level: msmNote.hasPrefix("moved") ? .success : .error) }
+        // [pool-reserve] give back the exec-time reservation below the window (JITAllocator.c), right
+        // before the census, so the census finds it as one free run. Nothing happens when it was not
+        // obtained (`pool-reserve = 0` / env.MADEIRA_POOL_RESERVE = 0, the default for now).
+        var reserveLo: UInt = 0
+        let reserveBytes = madeira_pool_reserve_release(&reserveLo)
+        if reserveBytes != 0 {
+            LogStore.shared.log(String(format: "[pool-reserve] released 0x%lx+%luMB held since exec for the pool census (pool-reserve = 0 turns this off)",
+                                       Int(reserveLo), Int(reserveBytes >> 20)), level: .success)
+        }
         let goodLow = 0x119000000
         let guestLo = 0x7000000000
         let guestHi = 0x8000000000
@@ -638,6 +647,43 @@ enum StikJITHelper {
                 LogStore.shared.log(String(format: "[exe-window] could NOT widen the window to %dMB (kr=%d): something already "
                     + "holds [0x%lx,0x%lx) -- it stays 128MB, and an image larger than that cannot load at its base",
                     exeWinWantedMB, kr, Int(exeWinBase + exeWinSize), Int(exeWinBase) + (exeWinWantedMB << 20)), level: .error)
+                // ml-er4: name the first mapping in the wanted run, as ml1097 does for 0x140000000
+                // (log only). vm_region_64 gives the region at or above the start address.
+                let wantEnd = exeWinBase + wanted
+                var ba = exeWinBase + exeWinSize
+                var bs: vm_size_t = 0
+                var binfo = vm_region_basic_info_data_64_t()
+                var bcnt = mach_msg_type_number_t(MemoryLayout<vm_region_basic_info_data_64_t>.size / MemoryLayout<Int32>.size)
+                var bobj: mach_port_t = 0
+                let bkr = withUnsafeMutablePointer(to: &binfo) {
+                    $0.withMemoryRebound(to: Int32.self, capacity: Int(bcnt)) {
+                        vm_region_64(mach_task_self_, &ba, &bs, VM_REGION_BASIC_INFO_64, $0, &bcnt, &bobj)
+                    }
+                }
+                if bkr == KERN_SUCCESS && ba < wantEnd {
+                    var bdepth: natural_t = 0
+                    var bsinfo = vm_region_submap_info_data_64_t()
+                    var bscnt = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<Int32>.size)
+                    var bsa = ba
+                    var bss: vm_size_t = 0
+                    _ = withUnsafeMutablePointer(to: &bsinfo) {
+                        $0.withMemoryRebound(to: Int32.self, capacity: Int(bscnt)) {
+                            vm_region_recurse_64(mach_task_self_, &bsa, &bss, &bdepth, $0, &bscnt)
+                        }
+                    }
+                    var bdl = Dl_info()
+                    let bnamed = dladdr(UnsafeRawPointer(bitPattern: UInt(ba)), &bdl) != 0
+                    let bimage = bnamed && bdl.dli_fname != nil ? String(cString: bdl.dli_fname) : "(no dyld image)"
+                    let gap = ba > exeWinBase + exeWinSize ? ba - (exeWinBase + exeWinSize) : 0
+                    LogStore.shared.log(String(format: "[exe-window] ml-er4: first blocker in [0x%lx,0x%lx): region 0x%lx+%luKB prot=%d/%d "
+                        + "user_tag=%u share=%d, %luMB above the window's end (the window could grow to %luMB); %@",
+                        Int(exeWinBase + exeWinSize), Int(wantEnd), Int(ba), Int(bs >> 10), binfo.protection,
+                        binfo.max_protection, bsinfo.user_tag, Int(bsinfo.share_mode), Int(gap >> 20),
+                        Int((exeWinSize + gap) >> 20), bimage), level: .error)
+                } else {
+                    LogStore.shared.log(String(format: "[exe-window] ml-er4: no mapping found in [0x%lx,0x%lx) (vm_region kr=%d, next region 0x%lx); "
+                        + "the failure (kr=%d) is not an occupant", Int(exeWinBase + exeWinSize), Int(wantEnd), bkr, Int(ba), kr), level: .error)
+                }
             }
         } else if exeWinWantedMB > 0 {
             LogStore.shared.log("[exe-window] exe-window-mb = \(exeWinWantedMB) ignored: the executable window is not held", level: .error)

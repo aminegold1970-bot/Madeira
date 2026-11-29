@@ -735,17 +735,19 @@ struct LibraryEntry: Codable, Identifiable {
         let prefix = documents.appendingPathComponent("wine").path
         return ("C:\\Program Files\\Steam Big Picture", "\(prefix)/drive_c/Program Files/Steam Big Picture")
     }
-    /// Big Picture is unfinished: the button beside Desktop and a Big Picture card in the library
-    /// exist only in a build compiled with the Swift condition MADEIRA_BIG_PICTURE_UI (for example
-    /// xcodebuild SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) MADEIRA_BIG_PICTURE_UI').
-    /// No IPA build sets it, so release IPAs have neither; the launch code is compiled either way.
-#if MADEIRA_BIG_PICTURE_UI
-    static let bigPictureShown = true
-#else
-    static let bigPictureShown = false
-#endif
+    /// ml2260: the Big Picture button (Stores tab, beside Windows Desktop) and its library card.
+    /// Off by default until device-tested; Settings > Appearance > "Steam Big Picture" (UserDefaults key bigPictureShown)
+    /// takes both away. The old compile flag MADEIRA_BIG_PICTURE_UI is no longer needed.
+    static let bigPictureKey = "bigPictureShown"
+    static var bigPictureShown: Bool {
+        UserDefaults.standard.object(forKey: bigPictureKey) as? Bool ?? false
+    }
     /// Whether the library lists this entry: a Big Picture entry only while Big Picture is shown.
     var listedInLibrary: Bool { bigPicture != true || Self.bigPictureShown }
+    /// The Big Picture entry to open: the saved one if the library has it, else the built-in.
+    @MainActor static func bigPictureTarget(in entries: [LibraryEntry]) -> LibraryEntry {
+        entries.first(where: { $0.bigPicture == true }) ?? .bigPictureEntry
+    }
     /// The button is offered when Big Picture's folder has a client, or the Dock's steam.exe
     /// can seed one.
     static var steamClientInstalled: Bool {
@@ -900,6 +902,51 @@ struct LibraryEntry: Codable, Identifiable {
         }
     }
 
+    /// delphi-x87: true when the program is a 32-bit Delphi build, found by Delphi's System.Move
+    /// loop (fild qword [eax], [eax+8], [eax+16], [eax+24]: DF 28 DF 68 08 DF 68 10 DF 68 18) in
+    /// the first 24 MB of the file. With FEX's reduced x87 (the 32-bit default) fild/fistp of a
+    /// 64-bit chunk goes through a double and low bits change, so copied strings come out
+    /// garbled (BD2StarterSetup.exe: "Hile not fpund", D:\windows\systdm32\thell320dll.dll).
+    /// Off with env.MADEIRA_DELPHI_X87 = 0 in madeira.cfg; a game's own x87 choice or
+    /// env.FEX_X87REDUCEDPRECISION line still wins over this.
+    private func delphiNeedsFullX87() -> Bool {
+        guard !isBatch, servicesScript == nil, MadeiraConfig.get("env.MADEIRA_DELPHI_X87") != "0",
+              let url = Self.hostURL(ofWindowsPath: launchWindowsPath), Self.peMachine(url) == 0x14c,
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let signature = Data([0xDF, 0x28, 0xDF, 0x68, 0x08, 0xDF, 0x68, 0x10, 0xDF, 0x68, 0x18])
+        let chunkSize = 4 << 20, limit = 24 << 20
+        var carry = Data()
+        var total = 0
+        while total < limit, let part = try? handle.read(upToCount: chunkSize), !part.isEmpty {
+            total += part.count
+            let window = carry + part
+            if window.range(of: signature) != nil {
+                LogStore.shared.log("[delphi-x87] \(url.lastPathComponent) is a 32-bit Delphi program: full x87 for it (env.MADEIRA_DELPHI_X87 = 0 turns this off)")
+                return true
+            }
+            carry = Data(window.suffix(signature.count - 1))
+        }
+        return false
+    }
+
+    /// unity-vdcfg: a Unity player (UnityPlayer.dll beside the program) asks QueryDisplayConfig for the
+    /// monitor; without env.MADEIRA_VDCFG_PATH = 1 the virtual monitor has no path, Unity finds no
+    /// monitor and makes a 1x1 window, so the game shows a white screen with sound (Brown Dust II:
+    /// RenderTexture.Create failed ... width & height must be larger than 0, window 9x35; fixed on the
+    /// iPad with that one line). Exported only when nothing chose it: madeira.cfg's own line, a
+    /// game's own line and env.MADEIRA_UNITY_VDCFG = 0 (madeira.cfg) all win.
+    private func unityNeedsVdcfgPath() -> Bool {
+        guard !isBatch, servicesScript == nil,
+              MadeiraConfig.get("env.MADEIRA_UNITY_VDCFG") != "0",
+              MadeiraConfig.get("env.MADEIRA_VDCFG_PATH") == nil,
+              let url = Self.hostURL(ofWindowsPath: launchWindowsPath) else { return false }
+        let player = url.deletingLastPathComponent().appendingPathComponent("UnityPlayer.dll")
+        guard FileManager.default.fileExists(atPath: player.path) else { return false }
+        LogStore.shared.log("[unity-vdcfg] \(url.lastPathComponent) is a Unity player: env.MADEIRA_VDCFG_PATH = 1 for it (env.MADEIRA_UNITY_VDCFG = 0 turns this off)")
+        return true
+    }
+
     /// Runs on the launch worker, before the JIT pool is taken.
     func applyEnvironment() {
         configureLaunch()
@@ -911,8 +958,14 @@ struct LibraryEntry: Codable, Identifiable {
         switch x87Precision {
         case .reduced: setenv("FEX_X87REDUCEDPRECISION", "1", 1)
         case .full: setenv("FEX_X87REDUCEDPRECISION", "0", 1)
-        case .automatic: unsetenv("FEX_X87REDUCEDPRECISION")   // madeira.cfg's line, if any, comes later (WineProcessBridge per_launch)
+        case .automatic:
+            unsetenv("FEX_X87REDUCEDPRECISION")   // madeira.cfg's line, if any, comes later (WineProcessBridge per_launch)
+            // delphi-x87: a 32-bit Delphi program copies memory with fild/fistp qword, which
+            // reduced precision rounds through a double and corrupts. Full x87 for that program only.
+            if delphiNeedsFullX87() { setenv("FEX_X87REDUCEDPRECISION", "0", 1) }
         }
+        // unity-vdcfg: set or unset, so one game's choice never stays for the next session.
+        if unityNeedsVdcfgPath() { setenv("MADEIRA_VDCFG_PATH", "1", 1) } else { unsetenv("MADEIRA_VDCFG_PATH") }
         // Exported only when chosen: unset keeps the engine's own default (and any
         // madeira.cfg setting), as before these choices existed.
         // Unset otherwise, so a previous game's choice (a launch that died before the
@@ -1169,6 +1222,8 @@ final class LibraryModel: ObservableObject {
     /// seconds: a frozen program never handles Alt+F4, so the menu offers to close Madeira.
     @Published var forceCloseOffered = false
     static let forceCloseAfter: TimeInterval = 10
+    /// quit-force: seconds after Quit game at which a program that still runs ends the app run.
+    static let quitForceExitAfter: TimeInterval = 30
     /// A Dock session whose game ended: Madeira Dock shut Valve's client down, and
     /// explorer's desktop is asked to close so the session returns to the library.
     /// Close Madeira is offered if the session is still up `forceCloseAfter` seconds later.
@@ -2212,6 +2267,21 @@ final class LibraryModel: ObservableObject {
                 LogStore.shared.log("[frontend] Quit game: closing the desktop behind the library (\(ended ? "the Dock game ended" : "\(Int(Self.forceCloseAfter)) s after Quit"))")
             }
         }
+        // quit-force: a game that ignores the close request (or waits on an in-game "quit?" box
+        // that the library now hides) keeps Wine running for ever, its sound and CPU with it, and
+        // the only way out was closing Madeira by hand (Brown Dust II, Nov 29: "Wine still running
+        // 90 s after the library came back"). Wine runs inside this app, so there is no process to
+        // kill: the same exit as the force-close menu item follows `quitForceExitAfter` seconds after
+        // Quit, if the program still runs. Not for Dock/Steam sessions (they end by themselves).
+        // env.MADEIRA_QUIT_FORCE_EXIT = 0 (madeira.cfg or the game's config) turns it off.
+        let quitForceOff = (MadeiraConfig.gameValue("env.MADEIRA_QUIT_FORCE_EXIT") ?? MadeiraConfig.get("env.MADEIRA_QUIT_FORCE_EXIT")) == "0"
+        if !dock, !quitForceOff {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.quitForceExitAfter) {
+                guard wine_process_is_running() != 0 else { return }
+                LogStore.shared.log("[quit-force] the program still runs \(Int(Self.quitForceExitAfter)) s after Quit game; closing Madeira (env.MADEIRA_QUIT_FORCE_EXIT = 0 turns this off)", level: .error)
+                exit(0)
+            }
+        }
     }
     func saveCurrentProfile() {
         let controls = TouchControlsModel.shared
@@ -2761,11 +2831,11 @@ struct LibraryView: View {
         // On the tab view, not inside one tab's page: an alert attached to the Library
         // page cannot present while Settings is showing, so an error raised there (its
         // Enable JIT, for one) waited until the Library tab came back.
-        .alert(jitProblem == nil ? L("Library") : L("Couldn't Enable JIT"),
+        .alert(jitProblem == nil ? PlainWords.alertTitle(for: model.error) : L("Couldn't Enable JIT"),
                isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             if let jitProblem { jitConnectionActions(jitProblem, retry: enableJIT) { model.error = nil } }
             Button("OK", role: .cancel) { model.error = nil }
-        } message: { Text(model.error ?? "") }
+        } message: { Text(jitProblem == nil ? PlainWords.plain(model.error ?? "") : (model.error ?? "")) }
         // Signing that runs out: the refresh, and the offer when it could not run (SigningRefresh.swift).
         .modifier(SigningRefreshOffer())
         // A JIT failure that has no row on screen: a banner at the top, not an alert.
@@ -3685,6 +3755,44 @@ struct LibraryDetail: View {
         if let error { Section { Text(error).foregroundStyle(.red) } }
     }
 
+    /// (copy-settings-real) What Copy Settings puts on the clipboard: the game's own config
+    /// file (the lines Advanced › This game's config edits), its launch arguments and its
+    /// switches. Before, it copied `entry.config`, which migrateEntryOptions empties the first
+    /// time the page opens, so it nearly always copied "# Default configuration".
+    /// env.MADEIRA_COPY_SETTINGS_REAL = 0: the old copy.
+    private var copiedSettings: String {
+        guard MadeiraConfig.flag("MADEIRA_COPY_SETTINGS_REAL") else {
+            let configText = entry.config ?? ""
+            return configText.isEmpty ? "# Default configuration" : configText
+        }
+        var lines = ["# \(entry.title) settings (\(BuildStamp.text))"]
+        let arguments = entry.arguments.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !arguments.isEmpty { lines.append("# Launch arguments: \(arguments)") }
+        var switches: [String] = []
+        if bcd.avx { switches.append("AVX") }
+        // A chosen card replaces both NVIDIA switches (the page ignores them then).
+        if bcd.gpuCard.isEmpty, bcd.nvidia { switches.append("Report an NVIDIA GPU") }
+        if bcd.gpuCard.isEmpty, bcd.olderNvidia { switches.append("Older NVIDIA card") }
+        if !bcd.gpuCard.isEmpty { switches.append("Graphics card: \(bcd.gpuCard)") }
+        if bcd.wineVCRT { switches.append("Wine's C++ runtime") }
+        if bcd.japanese { switches.append("Japanese locale") }
+        if !switches.isEmpty { lines.append("# Switches on: " + switches.joined(separator: ", ")) }
+        let config = bcd.configText.trimmingCharacters(in: .whitespacesAndNewlines)
+        lines.append(config.isEmpty ? "# No config lines of its own" : config)
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// (find-on-steam-keep-name) Find on Steam takes Steam's name only while the title is still the
+    /// one Madeira made from the program's file name (or empty): a name the player typed stays.
+    /// env.MADEIRA_FIND_STEAM_KEEP_NAME = 0 always takes Steam's name, as before.
+    private var renamesFromSteam: Bool {
+        guard MadeiraConfig.flag("MADEIRA_FIND_STEAM_KEEP_NAME") else { return true }
+        let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let made = URL(fileURLWithPath: entry.relativePath).deletingPathExtension().lastPathComponent
+            .replacingOccurrences(of: "_", with: " ")
+        return title.isEmpty || title.caseInsensitiveCompare(made) == .orderedSame
+    }
+
     /// The game's folder under drive_c, where Settings files looks for .ini files.
     private var iniGameFolder: String {
         var isDirectory: ObjCBool = false
@@ -3817,14 +3925,8 @@ struct LibraryDetail: View {
                     Button("Choose a File") { importSetup = true }
                     Button("Paste from Clipboard") { readSetup { try GameSetup(text: UIPasteboard.general.string ?? "") } }
                 }
-            Button("Copy Settings", systemImage: "doc.on.doc") {
-                let configText = entry.config ?? ""
-                UIPasteboard.general.string = configText.isEmpty ? "# Default configuration" : configText
-            }
-            .padRow("ga-copy-settings") {
-                let configText = entry.config ?? ""
-                UIPasteboard.general.string = configText.isEmpty ? "# Default configuration" : configText
-            }
+            Button("Copy Settings", systemImage: "doc.on.doc") { UIPasteboard.general.string = copiedSettings }
+            .padRow("ga-copy-settings") { UIPasteboard.general.string = copiedSettings }
             // (get-help) Get Help from Claude is in the Get Help sheet's "Still stuck?" now (GetHelpView.swift),
             // so the game page has one help button (Cameron, Nov 7). Settings › Diagnostics keeps its own.
             // LogsView.swift (get-help-auto): one scrubbed "<game> log.txt", Get Help's short report.
@@ -3896,7 +3998,11 @@ struct LibraryDetail: View {
         .alert("Shared setup", isPresented: Binding(get: { setupError != nil }, set: { if !$0 { setupError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(setupError ?? "") }
-        .sheet(isPresented: $findCover) { SteamSearchView(query: entry.title) { match in entry.steamID = match.id; entry.title = match.name; entry.coverFile = nil } }
+        .sheet(isPresented: $findCover) { SteamSearchView(query: entry.title) { match in
+            entry.steamID = match.id
+            if renamesFromSteam { entry.title = match.name }
+            entry.coverFile = nil
+        } }
         .fileImporter(isPresented: $importCover, allowedContentTypes: [.image]) { result in
             do {
                 let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -4061,6 +4167,9 @@ struct ControllerBindsPage: View {
     /// happens in this session; Game details passes none.
     var controls: [TouchControl] = []
 
+    @State private var importingLayout = false
+    @State private var importNote: String?
+
     private static let groups: [(String, [String])] = [
         ("Sticks", ["LS", "RS"]),
         ("Face", ["A", "B", "X", "Y"]),
@@ -4089,6 +4198,17 @@ struct ControllerBindsPage: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+        if SteamLayoutImport.on {
+            Section {
+                Button("Import Steam layout…") { importingLayout = true }
+                if let importNote { Text(importNote).font(.caption).foregroundStyle(.secondary) }
+                Text("Choose a Steam Input layout file (.vdf). Keys, mouse buttons, the D-pad and a WASD or arrow-key stick are taken over; gyro, touch pads and action layers are skipped. This replaces the bindings above; inputs the layout leaves out keep the defaults.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .fileImporter(isPresented: $importingLayout, allowedContentTypes: [.item]) { result in
+                importNote = importLayout(result)
+            }
+        }
         Section {
             Button("Reset all to defaults", role: .destructive) { reset() }
                 .disabled(!changed)
@@ -4096,6 +4216,20 @@ struct ControllerBindsPage: View {
             Text("Defaults: left stick WASD, right stick mouse, RT and LT click, D-pad arrows, A Space, B Ctrl, X E, Y R, LB Q, RB F, L3 Shift, R3 C, Start Esc, Select Tab. A touch control's own controller binding (control editor) applies when a row is at its default.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    /// steam-layout-import: reads the chosen file and replaces the binds table; the line it returns is shown under the button.
+    private func importLayout(_ result: Result<URL, Error>) -> String {
+        guard let url = try? result.get() else { return "No file chosen." }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), data.count < 2_000_000 else { return "That file could not be read." }
+        guard let layout = SteamLayoutImport.convert(String(decoding: data, as: UTF8.self)) else {
+            return "That is not a Steam Input layout (no controller_mappings block or no preset with bindings)."
+        }
+        if layout.binds.isEmpty { return SteamLayoutImport.summary(layout) + " Nothing changed." }
+        binds = layout.binds
+        return SteamLayoutImport.summary(layout)
     }
 
     /// Anything to reset: a bound row or a vertical speed other than 1.
@@ -5058,6 +5192,8 @@ struct LibraryHUD: View {
     @State private var sessionHeaderH: CGFloat = 64
     /// The Session menu's Friends page (Madeira Dock sessions).
     @State private var friendsPage = false
+    /// (get-help-froze) The Get Help sheet opened from the Session menu while the game runs.
+    @State private var frozeHelp = false
     /// The status shown on the Friends page; Offline never reaches here (friends are off for that session).
     @State private var steamStatus = SteamOnlineStatus.current
     @ObservedObject private var dockFriends = DockFriends.shared
@@ -5155,6 +5291,13 @@ struct LibraryHUD: View {
             guard !model.menu else { return }
             LibraryController.shared.configure(enabled: model.enabled, ownsInput: starting)
             LogStore.shared.log("[pad-highlight] starting screen \(starting ? "takes" : "gives back") the controller")
+        }
+        .sheet(isPresented: $frozeHelp) {
+            if let entry = model.activeEntry {
+                GetHelpSheet(target: GetHelpTarget(title: entry.title, windowsPath: entry.windowsPath, reason: "player", live: true))
+                    .modifier(ClaimGamepadEvents())
+                    .logScreen("get help (stuck): \(entry.title)")
+            }
         }
         .onChange(of: model.menu) { _, open in
             LibraryController.shared.configure(enabled: model.enabled, ownsInput: open || model.startingScreen)
@@ -5467,6 +5610,7 @@ struct LibraryHUD: View {
                         sessionRow("Friends") { steamStatus = SteamOnlineStatus.current; friendsPage = true }
                     }
                 }.background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14))
+                frozeRow
                 // Red label and symbol; the menu's .primary style would otherwise win.
                 let quit = Button(role: .destructive) { model.quitToLibrary() } label: {
                     VStack(spacing: 2) {
@@ -5715,6 +5859,22 @@ struct LibraryHUD: View {
         if sessionTools && sessionDiagnostics { diagnosticsSection }
     }
 
+    /// (get-help-froze) "Game stuck? Get Help", above Quit game in both Session menus: Get Help reads the log so far,
+    /// which is the useful log for a freeze. Off: env.MADEIRA_GET_HELP_FROZE_ROW = 0.
+    @ViewBuilder private var frozeRow: some View {
+        if GetHelp.enabled && GetHelp.frozeRow, let entry = model.activeEntry {
+            Button {
+                LogStore.shared.log("[get-help] froze: opened from the Session menu while \(entry.title) runs")
+                frozeHelp = true
+            } label: {
+                VStack(spacing: 2) {
+                    Label("Game stuck? Get Help", systemImage: "lifepreserver")
+                    Text("reads the log so far").font(.caption2).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity)
+            }.buttonStyle(.bordered)
+        }
+    }
+
     /// Friends, Upload saves / Quit game and the Dock-ended blocks: the same rows as the classic
     /// main page, under every tab.
     @ViewBuilder private var sessionPinnedRows: some View {
@@ -5724,6 +5884,7 @@ struct LibraryHUD: View {
             }.listRowBackground(sessionFill).listRowInsets(EdgeInsets())
         }
         Section {
+            frozeRow
             // Red label and symbol; the menu's .primary style would otherwise win.
             let quit = Button(role: .destructive) { model.quitToLibrary() } label: {
                 VStack(spacing: 2) {
@@ -6847,6 +7008,9 @@ extension LibraryView {
                     }
                     // Add a Game: Apple's "+" in the bar (an action on this screen: Apple rulebook 8.1, 8.23).
                     .toolbar {
+                        if LibrarySelect.enabled && StorageUsage.deleteEnabled {
+                            ToolbarItem(placement: .topBarTrailing) { LibrarySelectButton() }
+                        }
                         ToolbarItem(placement: .topBarTrailing) {
                             Button { browser = true } label: { Label(L("Add a Game"), systemImage: "plus") }
                         }
@@ -6862,7 +7026,8 @@ extension LibraryView {
                                                if StoreListDirect.enabled { lookListSheet = game; return }
                                                lookPendingGame = game; storesPath.append(NewLookRoute.store(game.store))
                                            },
-                                           accounts: { storesPath.append(NewLookRoute.accounts) })
+                                           accounts: { storesPath.append(NewLookRoute.accounts) },
+                                           desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
                             .modifier(NewLookStoreSheetHost(game: $lookListSheet, open: { selected = $0 }))
                             .modifier(NewLookTabRoot(title: item.title))
                             .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
@@ -6870,10 +7035,12 @@ extension LibraryView {
                     // The console look's rail of stores beside the picked store's page, or the list
                     // (FluxScreens.swift); each sets the page's title.
                     FluxStoresRoot(title: item.title, top: lookTop[.stores, default: 0], open: { selected = $0 }, add: { browser = true },
-                                   desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry }) {
+                                   desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry },
+                              bigPicture: { selected = LibraryEntry.bigPictureTarget(in: model.entries) }) {
                         NewLookStoresPage(top: lookTop[.stores, default: 0],
                                           open: { storesPath.append(NewLookRoute.store($0)) },
-                                          desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
+                                          desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry },
+                              bigPicture: { selected = LibraryEntry.bigPictureTarget(in: model.entries) })
                     }
                         .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }
                     }
@@ -7009,7 +7176,8 @@ extension LibraryView {
             // (stock-apple-stage3) The Stores page as it was (every store, signed in or not, and the
             // Windows desktop), pushed from the Store list's Accounts button.
             NewLookStoresPage(open: { storesPath.append(NewLookRoute.store($0)) },
-                              desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
+                              desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry },
+                              bigPicture: { selected = LibraryEntry.bigPictureTarget(in: model.entries) })
                 .navigationTitle(L("Accounts"))
                 .navigationBarTitleDisplayMode(.large)
                 .modifier(StockAccountsLayer())
@@ -7363,7 +7531,7 @@ extension LibraryDetail {
                 Button { getHelp = true } label: {
                     HStack(spacing: 12) {
                         NewLookBadge(symbol: "lifepreserver", color: .red)
-                        lookLabel(L("Get Help"), L("Looks at what happened and tells you what to try."))
+                        lookLabel(L("Get Help"), L("Looks at what happened and tells you what to try."), strong: PlainWords.on)
                     }
                     .contentShape(Rectangle())
                 }
@@ -7389,10 +7557,11 @@ extension LibraryDetail {
     }
 
     /// A row's name and, under it, what it does.
-    private func lookLabel(_ title: String, _ detail: String) -> some View {
+    private func lookLabel(_ title: String, _ detail: String, strong: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).foregroundStyle(.primary)
-            Text(detail).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            // (get-help-tidy) `strong`: a darker caption, easier to read than the system's secondary grey.
+            Text(detail).font(.footnote).foregroundStyle(strong ? Color.primary.opacity(0.75) : Color.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -7570,9 +7739,10 @@ extension LibraryHUD {
                 Text(note).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             } else if let failure = dockStart.failure {
-                Label("Madeira Dock stopped", systemImage: "exclamationmark.triangle.fill").font(.headline)
-                Text(failure).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Label(PlainWords.on ? L("The game launcher stopped") : "Madeira Dock stopped", systemImage: "exclamationmark.triangle.fill").font(.headline)
+                Text(PlainWords.plain(failure)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+                if let original = PlainWords.details(failure) { PlainDetails(original: original) }
             }
             VStack(spacing: 12) {
                 // (get-help-auto) The sheet also opens by itself a second after the Dock stopped.

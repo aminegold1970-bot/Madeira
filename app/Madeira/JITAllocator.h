@@ -128,6 +128,10 @@ extern unsigned long madeira_early_pool_size;
  * can. Both are written once by the constructor before main and are constant
  * thereafter, so no synchronisation is implied or needed. */
 void madeira_early_pool_placeholder(unsigned long *base, unsigned long *size);
+/* [pool-reserve] the exec-time reservation still held below the executable window (0 when off or not
+ * obtained), and the call that gives it back just before the pool census. */
+extern unsigned long madeira_pool_reserve_lo, madeira_pool_reserve_hi;
+unsigned long madeira_pool_reserve_release(unsigned long *lo);
 void madeira_early_pool_intruder(unsigned long *base, unsigned long *size, unsigned *tag);
 
 /* [main-stack-move] (opt-in, madeira.cfg main-stack-move = 1): run `fn` on a new main-thread stack
