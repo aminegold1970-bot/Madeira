@@ -17,6 +17,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import Compression
+import CryptoKit
 import zlib
 
 // MARK: - Shortcut links
@@ -62,9 +63,13 @@ final class ShortcutRouter: ObservableObject {
 ///     madeira://export-logs[?steam=<appid>]. Documents/test-hooks/own-logs/<program>/done.txt is written last.
 /// Nothing leaves the device. The files are copies; the originals are untouched.
 enum IPadTestHooks {
-    static let iPadBundleID = "app.andromeda203.garnet9008"
+    /// SHA-256 of the iPad test build's bundle id (hex): the id itself is not kept in the source or the binary.
+    static let iPadBundleIDHash = "de3316d7ba9e6e69b0af41f1e03f43e84560763c385738eaeaa13328e339e18f"
+    private static let isIPadTestBuild: Bool = Bundle.main.bundleIdentifier.map {
+        SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() == iPadBundleIDHash
+    } ?? false
     static var enabled: Bool {
-        Bundle.main.bundleIdentifier == iPadBundleID && MadeiraConfig.flag("MADEIRA_IPAD_TEST_HOOKS", fallback: false)
+        isIPadTestBuild && MadeiraConfig.flag("MADEIRA_IPAD_TEST_HOOKS", fallback: false)
     }
     static let maxFiles = 20
     static let perFileCap: UInt64 = 2 * 1024 * 1024
