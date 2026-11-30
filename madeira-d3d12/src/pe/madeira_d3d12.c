@@ -6373,6 +6373,40 @@ static enum WMTPrimitiveType mad_prim(D3D12_PRIMITIVE_TOPOLOGY t) {
  * logged and its draws are skipped. madeira.cfg pso-lazy = 0 restores eager
  * creation. */
 static volatile LONG g_pso_lazy_built, g_pso_lazy_failed;
+/* pso-dual-src-fallback (Subnautica 2 seafloor, 181 log: "Fragment shader does not write to render target
+ * color(0), index(1) that is required for blending", 2 lazy pipelines FAILED, their draws skipped). D3D12 lets a PSO
+ * name SRC1 blend factors while the pixel shader writes no second output (the factor reads 0); Metal refuses to build
+ * it. When the build fails and a colour attachment uses a Source1 factor, rewrite those factors to the D3D value for
+ * an unwritten SRC1 (0; its INV is 1) and build once more. madeira.cfg pso-dual-src-fallback = 0 turns it off. */
+static int mad_rp_has_src1(const struct WMTRenderPipelineInfo *rp) {
+    unsigned i;
+    for (i = 0; i < 8; i++) {
+        if (!rp->colors[i].blending_enabled) continue;
+        if (rp->colors[i].src_rgb_blend_factor == WMTBlendFactorSource1Color || rp->colors[i].src_rgb_blend_factor == WMTBlendFactorOneMinusSource1Color ||
+            rp->colors[i].dst_rgb_blend_factor == WMTBlendFactorSource1Color || rp->colors[i].dst_rgb_blend_factor == WMTBlendFactorOneMinusSource1Color ||
+            rp->colors[i].src_alpha_blend_factor == WMTBlendFactorSource1Alpha || rp->colors[i].src_alpha_blend_factor == WMTBlendFactorOneMinusSource1Alpha ||
+            rp->colors[i].dst_alpha_blend_factor == WMTBlendFactorSource1Alpha || rp->colors[i].dst_alpha_blend_factor == WMTBlendFactorOneMinusSource1Alpha)
+            return 1;
+    }
+    return 0;
+}
+static enum WMTBlendFactor mad_src1_zero(enum WMTBlendFactor f) {
+    switch (f) {
+    case WMTBlendFactorSource1Color: case WMTBlendFactorSource1Alpha: return WMTBlendFactorZero;
+    case WMTBlendFactorOneMinusSource1Color: case WMTBlendFactorOneMinusSource1Alpha: return WMTBlendFactorOne;
+    default: return f;
+    }
+}
+static void mad_rp_strip_src1(struct WMTRenderPipelineInfo *rp) {
+    unsigned i;
+    for (i = 0; i < 8; i++) {
+        rp->colors[i].src_rgb_blend_factor = mad_src1_zero(rp->colors[i].src_rgb_blend_factor);
+        rp->colors[i].dst_rgb_blend_factor = mad_src1_zero(rp->colors[i].dst_rgb_blend_factor);
+        rp->colors[i].src_alpha_blend_factor = mad_src1_zero(rp->colors[i].src_alpha_blend_factor);
+        rp->colors[i].dst_alpha_blend_factor = mad_src1_zero(rp->colors[i].dst_alpha_blend_factor);
+    }
+}
+static volatile LONG g_pso_src1_fixed;
 static int mad_lzlib_restore(struct mad_pso *p);   /* madeira-bcd pso-lazy-libs */
 /* ml-erE133: a pipeline that fails here fails once (lazy / lazy_cs is cleared),
  * so its line is already one per pipeline: name every one, not only the first
@@ -6397,6 +6431,18 @@ static obj_handle_t mad_pso_realize(struct mad_pso *p) {
                               : MTLDevice_newRenderPipelineState(p->device_handle, &p->rp, &err);
         if (built) { MemoryBarrier(); p->rps = built; }   /* pso-async: draws on other threads read rps without the lock */
         if (err) mad_log_nserror(p->vs_name, err);
+        if (!built && err && mad_cfg_int_pe("pso-dual-src-fallback", 1) && mad_rp_has_src1(&p->rp)) {
+            obj_handle_t err2 = 0;
+            LONG n = InterlockedIncrement(&g_pso_src1_fixed);
+            mad_rp_strip_src1(&p->rp);
+            built = p->has_vd ? MTLDevice_newRenderPipelineStateVD(p->device_handle, &p->rp, &p->vd, &err2)
+                              : MTLDevice_newRenderPipelineState(p->device_handle, &p->rp, &err2);
+            if (n <= 8)
+                d3d12_log("[madeira-d3d12] dual-src-fallback: pipeline (vs '%s', ps '%s', blend '%s') failed with a SRC1 blend factor; "
+                          "rebuilt with SRC1 read as 0 -> %s\n", p->vs_name, p->ps_name, p->blend, built ? "OK" : "still failed");
+            if (err2) mad_log_nserror("dual-src-fallback retry", err2);
+            if (built) { MemoryBarrier(); p->rps = built; }   /* the retry's pipeline is the one draws use */
+        }
         InterlockedExchangeAdd64(&g_pt_realize, mad_qpc() - t0); InterlockedIncrement(&g_pn_realize);
         if (p->rps) {
             LONG n = InterlockedIncrement(&g_pso_lazy_built);

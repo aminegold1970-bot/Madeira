@@ -2879,6 +2879,12 @@ struct ContentView: View {
         library.error = "This shortcut's game is not in the library. Add it to the library, then use the shortcut again."
     }
 
+    /// Steam games the install check has already run for in this app run (launchLibraryEntry):
+    /// each game is checked once, whatever the answer (a warning, fine, or not checked).
+    @State private var installChecked: Set<Int> = []
+    /// The game whose install check is walking its folder now (a second Play waits for it).
+    @State private var installCheckRunning: Int?
+
     /// Play in the library (Library.swift): checks that a session can start,
     /// applies the entry's launch profile and runs the same full sequence as the
     /// developer interface's buttons.
@@ -2897,6 +2903,39 @@ struct ContentView: View {
                 library.error = "Steam no longer lists this game as installed. Refresh the library and try again."; return
             }
             LogStore.shared.log("[steam-games] play app=\(appID)")
+            // madeira-install-check: the install record says much more is installed than the
+            // folder holds (a game copied from a PC mid-update, an unfinished copy, a missing
+            // folder). The folder walk runs off the main actor (at most 2 s), once per game per
+            // app run; then Play continues by itself, or warns, and pressing Play again starts
+            // it anyway. Off: env.MADEIRA_INSTALL_CHECK = 0.
+            if MadeiraConfig.flag("MADEIRA_INSTALL_CHECK"), !installChecked.contains(appID) {
+                guard installCheckRunning == nil else {
+                    LogStore.shared.log("[install-check] app=\(appID) Play ignored: a check is running"); return
+                }
+                installCheckRunning = appID
+                let steamApps = MadeiraDock.drive.appendingPathComponent(game.library, isDirectory: true)
+                let installDir = game.installDir, checked = entry
+                Task {
+                    let answer = await Task.detached(priority: .userInitiated) {
+                        SteamInstallFiles.installCheck(appID: appID, installDir: installDir, steamApps: steamApps)
+                    }.value
+                    installCheckRunning = nil
+                    installChecked.insert(appID)
+                    switch answer {
+                    case .short(let gap):
+                        let gb = { (bytes: Int64) in String(format: "%.1f", Double(bytes) / 1_000_000_000) }
+                        LogStore.shared.log("[install-check] app=\(appID) record=\(gap.recorded) found=\(gap.found) missing=\(gap.missing)")
+                        library.error = "\(checked.title) may be missing files. Steam's record lists \(gb(gap.recorded)) GB installed, but the game's folder holds \(gb(gap.found)) GB. "
+                            + "In the game's page, choose Repair installed files (or Steam's Verify integrity of game files), then play again. Press Play again to start it anyway."
+                    case .notChecked(let why):
+                        LogStore.shared.log("[install-check] app=\(appID) not checked: \(why)")
+                        launchLibraryEntry(checked)
+                    case .fine:
+                        launchLibraryEntry(checked)
+                    }
+                }
+                return
+            }
             // madeira-bcd: the game's own options (AVX, NVIDIA, Wine's C++ runtime, its
             // config file) -- this path never reached BCDLaunch, so a Steam game ran without them.
             BCDLaunch.applyLibrary(entry)

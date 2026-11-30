@@ -3117,6 +3117,55 @@ static int ios_pool_keep_big( size_t range, size_t want, int bump_ok )
  * wait. env.MADEIRA_POOL_GRACE_SKIP_LOCKED = 0 restores the full wait everywhere. */
 static __thread int ios_pool_under_vmutex;
 
+/* halo-pool-child-reserve: keep a small part of the head/tail gap for child-process boot.
+ * Halo MCC (build 181): the head was full of live image copies, so every UnrealCEFSubProcess
+ * renderer died at once in load_child_ec_ntdll ([jit-pool] EXHAUSTED want=0x1f8000 ->
+ * 0xc0000142) and Halo's Chromium panel stayed blank. With the reserve, ordinary head requests
+ * (images, anon RWX) and new FEX tail carves stop while less than the reserve is left between
+ * the head bump and the tail; only the ntdll stage of a child's boot (its own EC ntdll, or its
+ * ntdll copy) may bump into it. Freed-range reuse is not affected. No memory is set aside:
+ * it is a limit on two counters (two scalars here, nothing static grows).
+ * env.MADEIRA_POOL_CHILD_RESERVE = MB (default 8, max 64); 0 turns it off (as in 0.2.181). */
+static __thread int ios_pool_child_boot;
+static size_t ios_pool_child_reserve_cached = (size_t)-1;
+
+static size_t ios_pool_child_reserve( void )
+{
+    size_t r = ios_pool_child_reserve_cached;
+    if (r == (size_t)-1)
+    {
+        const char *e = getenv( "MADEIRA_POOL_CHILD_RESERVE" );
+        unsigned long mb = 8;
+        if (e && e[0])
+        {
+            char *end = NULL;
+            mb = strtoul( e, &end, 10 );
+            if (end == e) mb = 8;
+            if (mb > 64) mb = 64;
+        }
+        r = (size_t)mb << 20;
+        ios_pool_child_reserve_cached = r;
+        dprintf(2, "[pool-child-reserve] %lu MB of the head/tail gap kept for child ntdll boot%s\n",
+                mb, mb ? "" : " (off: env.MADEIRA_POOL_CHILD_RESERVE=0)");
+    }
+    return r;
+}
+
+/* loader_ios.c: around the ntdll stage of a child's boot (this thread only). */
+void ios_pool_child_boot_set( int on )
+{
+    ios_pool_child_boot = on;
+}
+
+/* The head limit a request may bump to: a child's ntdll stage gets the whole gap,
+ * everything else stops `reserve` short of it. Never 0 (0 means "freelist only"). */
+static size_t ios_pool_child_limit( size_t pool_limit )
+{
+    size_t r;
+    if (!pool_limit || ios_pool_child_boot || !(r = ios_pool_child_reserve())) return pool_limit;
+    return pool_limit > r ? pool_limit - r : 1;
+}
+
 static int ios_pool_grace_steps( int no_fallback )
 {
     static int full = -1;
@@ -3155,8 +3204,10 @@ static size_t ios_pool_alloc_range_ex( size_t alloc_size, size_t pool_limit,
     size_t off = (size_t)-1;
     time_t now = time( NULL );
     int i, bump_ok;
+    size_t full_limit = pool_limit;
 
     ios_pool_last_same_image = 0;
+    pool_limit = ios_pool_child_limit( pool_limit );   /* halo-pool-child-reserve */
 
     /* Reclaimed image ranges can also live in region C. WoW64's emulator
      * accepts executable storage only inside the main pool span. */
@@ -3491,6 +3542,24 @@ static size_t ios_pool_alloc_range_ex( size_t alloc_size, size_t pool_limit,
         size_t cand = ios_pool_holes_head_place( jit_pool_offset, alloc_size,
                                                  ios_jit_hole_off_eff, ios_jit_hole_end_eff,
                                                  ios_jit_hole2_off, ios_jit_hole2_end );
+        /* halo-pool-child-reserve: say when the reserve decided the outcome (capped) */
+        if (full_limit != pool_limit && IOS_POOL_IN_REACH(cand) &&
+            cand + alloc_size > pool_limit && cand + alloc_size <= full_limit)
+        {
+            static unsigned held_n;
+            if (held_n++ < 16)
+                dprintf(2, "[pool-child-reserve] 0x%lx bytes not bumped: only the child-boot reserve is left "
+                        "(bump=0x%lx limit=0x%lx; env.MADEIRA_POOL_CHILD_RESERVE=0 turns it off)\n",
+                        (unsigned long)alloc_size, (unsigned long)jit_pool_offset, (unsigned long)full_limit);
+        }
+        if (ios_pool_child_boot && ios_pool_child_reserve() && cand + alloc_size <= pool_limit &&
+            IOS_POOL_IN_REACH(cand) && cand + alloc_size + ios_pool_child_reserve() > pool_limit)
+        {
+            static unsigned used_n;
+            if (used_n++ < 16)
+                dprintf(2, "[pool-child-reserve] child ntdll 0x%lx bytes bumped into the reserve (bump=0x%lx limit=0x%lx)\n",
+                        (unsigned long)alloc_size, (unsigned long)cand, (unsigned long)pool_limit);
+        }
         if (cand + alloc_size <= pool_limit
             && IOS_POOL_IN_REACH(cand))
         {
@@ -38075,7 +38144,8 @@ retry_code_carve_reuse:
         /* ml1052: was "tail may never exceed half the pool", a rule from a
          * workload whose HEAD was 700 MB. The real constraint is the collision. */
         if (reserve_offset + alloc_size > (ios_jit_pool_size_global / 4) * 3 ||
-            pool_tail_off < jit_pool_offset)
+            pool_tail_off < jit_pool_offset ||
+            pool_tail_off - jit_pool_offset < ios_pool_child_reserve())   /* halo-pool-child-reserve */
         {
             /* ml1039: before refusing, take a reclaimed head range if one fits. */
             {

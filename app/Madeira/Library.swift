@@ -7027,7 +7027,8 @@ extension LibraryView {
                                                lookPendingGame = game; storesPath.append(NewLookRoute.store(game.store))
                                            },
                                            accounts: { storesPath.append(NewLookRoute.accounts) },
-                                           desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry })
+                                           desktop: { selected = model.entries.first(where: { $0.desktop == true }) ?? .desktopEntry },
+                                           bigPicture: { selected = LibraryEntry.bigPictureTarget(in: model.entries) })
                             .modifier(NewLookStoreSheetHost(game: $lookListSheet, open: { selected = $0 }))
                             .modifier(NewLookTabRoot(title: item.title))
                             .navigationDestination(for: NewLookRoute.self) { lookRoute($0) }

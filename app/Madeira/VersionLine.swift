@@ -12,6 +12,9 @@ import SwiftUI
 enum AppVersionInfo {
     static var enabled: Bool { MadeiraConfig.flag("MADEIRA_VERSION_LINE") }
     static var checkEnabled: Bool { MadeiraConfig.flag("MADEIRA_UPDATE_CHECK") }
+    /// env.MADEIRA_VERSION_IN_SETTINGS = 0: the update check sits on the Credits page again (with its own
+    /// Version row), as in 0.2.181. On: it is an "Updates" section under the Version row on Settings' first page.
+    static var inSettings: Bool { MadeiraConfig.flag("MADEIRA_VERSION_IN_SETTINGS") }
     static let sourceJSON = URL(string: "https://raw.githubusercontent.com/camhoc/Madeira/main/apps.json")!
     static let sourcePage = URL(string: "https://github.com/camhoc/Madeira")!
 
@@ -36,13 +39,15 @@ enum AppVersionInfo {
 }
 
 struct AppVersionSection: View {
+    /// On Settings' first page, where the Version row is already above: no second Version row or title.
+    var embedded = false
     private enum Phase { case idle, checking, upToDate, newer(String, String), failed }
     @State private var state: Phase = .idle
 
     var body: some View {
         if AppVersionInfo.enabled {
             Section {
-                LabeledContent("Version", value: AppVersionInfo.line)
+                if !embedded { LabeledContent("Version", value: AppVersionInfo.line) }
                 if AppVersionInfo.checkEnabled {
                     switch state {
                     case .idle, .checking:
@@ -60,7 +65,7 @@ struct AppVersionSection: View {
                         Link("Open the Madeira source page", destination: AppVersionInfo.sourcePage)
                     }
                 }
-            } header: { Text("Version") } footer: {
+            } header: { Text(embedded ? "Updates" : "Version") } footer: {
                 if AppVersionInfo.checkEnabled { Text("Madeira reads the public source list on GitHub to see the newest build. Nothing about you or your device is sent.") }
             }
             .task { if AppVersionInfo.checkEnabled, case .idle = state { check() } }

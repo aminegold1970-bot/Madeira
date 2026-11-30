@@ -257,7 +257,7 @@ struct SettingsPageView: View {
             }
         case .logs: LogsSection(padOpen: PadSettingsRows.on ? $padLog : nil)
         case .credits:
-            AppVersionSection()           // VersionLine.swift (version-line)
+            if !AppVersionInfo.inSettings { AppVersionSection() }     // VersionLine.swift (version-line); now on Settings' first page
             SettingsCreditsSection()
         }
     }

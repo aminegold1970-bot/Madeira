@@ -2259,6 +2259,9 @@ struct NewLookSettingsList: View {
                     }
                 }
             }
+            // The update check ("You have the latest build", or the update steps) under the Version row, not on the
+            // Credits page. env.MADEIRA_VERSION_IN_SETTINGS = 0 puts it back there.
+            if AppVersionInfo.inSettings, AppVersionInfo.checkEnabled { AppVersionSection(embedded: true) }
         }
         .confirmationDialog(iconStore.map { String(format: L("%@ icon"), $0.name) } ?? "",
                             isPresented: Binding(get: { iconStore != nil }, set: { if !$0 { iconStore = nil } }),
@@ -2891,6 +2894,10 @@ struct StockStoreListPage: View {
     let accounts: () -> Void
     /// Opens the Windows desktop (installers and other Windows programs).
     var desktop: () -> Void = {}
+    /// Opens Steam Big Picture. Set: with Settings > Appearance > Steam Big Picture on and Steam's components
+    /// installed, the Windows Desktop button opens a small menu with both. Nil: it just opens the desktop.
+    var bigPicture: (() -> Void)? = nil
+    @AppStorage(LibraryEntry.bigPictureKey) private var bigPictureOn = false
     /// env.MADEIRA_STORES_DESKTOP_BUTTON = 0: the bar's top-right button is Accounts again (the stores' own pages
     /// with sign-in, Workshop, Add a Free Game, Select), as in 0.2.180. On: it is the Windows Desktop button, and
     /// Add a Free Game and Steam Workshop sit in a + menu. Sign-in is in Settings. Read once.
@@ -3164,9 +3171,20 @@ struct StockStoreListPage: View {
     }
 
     /// The Windows desktop: installers and other Windows programs (it was a row on the Accounts page).
-    private var desktopButtonView: some View {
-        Button(action: desktop) { Label(L("Windows Desktop"), systemImage: "desktopcomputer") }
+    @ViewBuilder private var desktopButtonView: some View {
+        if let bigPicture, bigPictureOn, LibraryEntry.steamClientInstalled {
+            // Two places to go: a menu (a tap opens it; a controller's A opens the desktop).
+            Menu {
+                Button(action: desktop) { Label(L("Windows Desktop"), systemImage: "desktopcomputer") }
+                Button(action: bigPicture) { Label(L("Steam Big Picture"), systemImage: "gamecontroller") }
+            } label: {
+                Label(L("Windows Desktop"), systemImage: "desktopcomputer")
+            }
             .padItem("sl-desktop", capsule: true, press: desktop)
+        } else {
+            Button(action: desktop) { Label(L("Windows Desktop"), systemImage: "desktopcomputer") }
+                .padItem("sl-desktop", capsule: true, press: desktop)
+        }
     }
 
     /// The stores' own pages, with a warning mark while one is signed out or can't be reached.

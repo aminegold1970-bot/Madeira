@@ -2707,6 +2707,8 @@ static void redirect_ntdll_functions( HMODULE module )
  * session image (including the Round-7 EC unix-call swap), with every
  * PE-.data write synced into the pool copy.
  */
+extern void ios_pool_child_boot_set( int on );   /* virtual_ios.c, halo-pool-child-reserve */
+
 static int ios_load_child_ec_ntdll( PEB *child_peb )
 {
     static WCHAR path[] = {'\\','?','?','\\','C',':','\\','w','i','n','d','o','w','s','\\',
@@ -4204,8 +4206,12 @@ DECLSPEC_EXPORT void wine_ios_child_main( int argc, char *argv[], int child_fd_s
          * the standard map pipeline gave it pool/EC/x18 treatment. */
         if (ios_cur_image_info()->Machine == IMAGE_FILE_MACHINE_AMD64 && !is_arm64ec())
         {
+            int ec_ntdll_failed;
             CHILD_STAGE( "load_child_ec_ntdll" );
-            if (ios_load_child_ec_ntdll( child_peb ) != 0)
+            ios_pool_child_boot_set( 1 );   /* halo-pool-child-reserve: this stage may use the reserve */
+            ec_ntdll_failed = ios_load_child_ec_ntdll( child_peb ) != 0;
+            ios_pool_child_boot_set( 0 );
+            if (ec_ntdll_failed)
                 CHILD_BOOT_FAIL( "EC ntdll load failed — a cross-arch child cannot start\n" );
         }
         else
@@ -4221,7 +4227,11 @@ DECLSPEC_EXPORT void wine_ios_child_main( int argc, char *argv[], int child_fd_s
             extern void *ios_jit_translate_addr(void *addr);
             extern void ios_jit_sync_write(void *addr, size_t size);
 
-            if (ios_jit_copy_module_for_child(pLdrInitializeThunk, child_peb) != 0)
+            int copy_failed;
+            ios_pool_child_boot_set( 1 );   /* halo-pool-child-reserve */
+            copy_failed = ios_jit_copy_module_for_child(pLdrInitializeThunk, child_peb) != 0;
+            ios_pool_child_boot_set( 0 );
+            if (copy_failed)
             {
                 /* ml1356: do not start a process on the SHARED ntdll copy. Its .data
                  * (PEB-derived loader state, module list, loader lock) belongs to
