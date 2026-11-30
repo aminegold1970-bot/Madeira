@@ -1444,6 +1444,48 @@ static void madeira_link_d3d9_wined3d(NSFileManager *fm, NSString *prefix, NSStr
                 "folder); with OpenGL ES wined3d finds no usable context and Direct3DCreate9 returns NULL\n");
 }
 
+/* dbgcore = stub (madeira.cfg or the game's own lines; MADEIRA_DBGCORE=stub otherwise):
+ * system32\dbgcore.dll and sysx64\dbgcore.dll name the ARM64EC farm's dbgcore-optin.dll,
+ * a stub whose MiniDumpWriteDump / MiniDumpReadDumpStream fail cleanly
+ * (wine/dlls/dbgcore). For a game that ships Microsoft's dbghelp.dll, which forwards
+ * MiniDumpWriteDump to dbgcore.dll: without one, each call through the forward raised a
+ * delay-load exception (DR. MATBEN: 15,360 c06d007f, then a stack overflow). Opt-in: no
+ * farm has a dbgcore.dll, so a session without the setting finds none, as before; its
+ * links from an earlier session are removed here. x64 (ARM64EC) sessions only. */
+static BOOL madeira_dbgcore_wanted(void)
+{
+    char v[32] = "";
+    const char *e;
+
+    if (madeira_cfg_get("dbgcore", v, sizeof v) && v[0]) return !strcasecmp(v, "stub");
+    e = getenv("MADEIRA_DBGCORE");   /* the dbgcore key's value: stub = link the dbgcore stub in for this session */
+    return e && !strcasecmp(e, "stub");
+}
+
+static void madeira_link_dbgcore(NSFileManager *fm, NSString *prefix, NSString *bundle, BOOL use_arm64ec)
+{
+    NSString *win = [prefix stringByAppendingPathComponent:@"drive_c/windows"];
+    NSString *src = [[bundle stringByAppendingPathComponent:@"arm64ec-windows"] stringByAppendingPathComponent:@"dbgcore-optin.dll"];
+    BOOL want = use_arm64ec && madeira_dbgcore_wanted();
+    NSString *dirs[2] = { @"system32", @"sysx64" };
+    int linked = 0, i;
+
+    for (i = 0; i < 2; i++) {
+        NSString *dst = [[win stringByAppendingPathComponent:dirs[i]] stringByAppendingPathComponent:@"dbgcore.dll"];
+        NSString *cur = [fm destinationOfSymbolicLinkAtPath:dst error:nil];
+        /* only our own link is ever replaced or removed: a game or prefix that has a real
+         * dbgcore.dll (a regular file) keeps it */
+        if (cur && [cur.lastPathComponent isEqualToString:@"dbgcore-optin.dll"]) [fm removeItemAtPath:dst error:nil];
+        else if (cur || [fm fileExistsAtPath:dst]) continue;
+        if (want && access(src.fileSystemRepresentation, R_OK) == 0 &&
+            [fm fileExistsAtPath:[win stringByAppendingPathComponent:dirs[i]]] &&
+            [fm createSymbolicLinkAtPath:dst withDestinationPath:src error:nil]) linked++;
+    }
+    if (want)
+        dprintf(STDERR_FILENO, "[WineProc] dbgcore = stub: %d link(s) to dbgcore-optin.dll%s\n", linked,
+                access(src.fileSystemRepresentation, R_OK) == 0 ? "" : " (the bundle has no dbgcore-optin.dll)");
+}
+
 /* Vulkan, and vkd3d-proton as a second Direct3D 12 route (docs/BUILDING.md,
  * "winevulkan and vkd3d-proton"). madeira.cfg, or the game's own lines:
  *
@@ -2933,6 +2975,7 @@ static void *wine_process_thread(void *arg) {
             madeira_link_wine_gecko(fm, prefix);
             if (madeira_d3d9_wined3d_wanted())
                 madeira_link_d3d9_wined3d(fm, prefix, bundlePath, has_i386_set);
+            madeira_link_dbgcore(fm, prefix, bundlePath, use_arm64ec);   /* dbgcore-optin: dbgcore = stub, else removes our old links */
             madeira_setup_vulkan(fm, prefix, bundlePath, use_arm64ec);
             if (use_arm64ec) madeira_overlay_xaudio2(fm, prefix, NO);
 

@@ -36,6 +36,23 @@ enum ConfigCatalog {
         return generated.map(\.category).filter { seen.insert($0).inserted }
     }()
     static let keys = Set(generated.map(\.key))
+    private static let byKey = Dictionary(generated.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+
+    /// (auto-fix-learn) True when "key = value" may leave the device: the key is catalogued as a switch, a number
+    /// or a fixed choice, and the value fits that kind. Free-text keys (args, paths, names...) and unknown keys never do.
+    static func shareable(key: String, value: String) -> Bool {
+        guard let o = byKey[key] else { return false }
+        let v = value.trimmingCharacters(in: .whitespaces)
+        switch o.kind {
+        case .bool: return ["0", "1", "true", "false", "yes", "no", "on", "off"].contains(v.lowercased())
+        case .int:
+            if v.count <= 12, Int(v) != nil { return true }
+            let hex = v.lowercased()
+            return hex.hasPrefix("0x") && (3...18).contains(hex.count) && hex.dropFirst(2).allSatisfy { $0.isASCII && $0.isHexDigit }
+        case .choice: return o.choices.contains { $0.value == v }
+        case .text: return false
+        }
+    }
 }
 
 /// Settings › All settings: every catalogued option, editable in place.

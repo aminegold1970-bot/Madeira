@@ -3911,6 +3911,82 @@ static size_t ios_pool_low_image_range( size_t alloc_size )
 /* Failure-only, bounded bookkeeping snapshot. A grace-expired size fit is
  * not a promise of executable/owner-safe reuse; the normal allocator still
  * performs all of those checks. Never touch mappings or FEX/guest payloads. */
+/* ml1435: name the pool's biggest image consumers.
+ *
+ * When the pool exhausts, [pool-capacity] says how much is free and
+ * [jit-pool] EXHAUSTED says which load just failed -- but nothing says what
+ * consumed the pool, which is the question that actually decides the fix.
+ * The per-image copy line is ERR(...)-level, so WINEDEBUG=-all (the shipping
+ * setting) filters it and a post-mortem log cannot answer it.
+ *
+ * Cumulative bytes per module is the right measure here: image pool copies are
+ * not returned while the process lives, so "who copied the most" is "who owns
+ * the pool". Diagnosis only -- nothing below affects allocation. */
+#define IOS_POOL_IMG_TOP 8
+static struct { char name[64]; size_t bytes; } ios_pool_img_top[IOS_POOL_IMG_TOP];
+static unsigned ios_pool_img_top_n;
+static pthread_mutex_t ios_pool_img_top_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Madeira off switch (camhoc port of willfaust/Madeira#639): env.MADEIRA_POOL_IMG_TOP = 0 */
+static int ios_pool_img_top_on( void )
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv( "MADEIRA_POOL_IMG_TOP" ); on = !(e && e[0] == '0'); }
+    return on;
+}
+
+static void ios_pool_img_reset( unsigned slot, const char *name )
+{
+    snprintf( ios_pool_img_top[slot].name, sizeof ios_pool_img_top[slot].name, "%s", name );
+    ios_pool_img_top[slot].bytes = 0;
+}
+
+static void ios_pool_img_note( const char *name, size_t bytes )
+{
+    unsigned i, slot = IOS_POOL_IMG_TOP;
+
+    if (!name || !*name || !bytes) return;
+    if (!ios_pool_img_top_on()) return;
+    pthread_mutex_lock( &ios_pool_img_top_lock );
+    for (i = 0; i < ios_pool_img_top_n; i++)
+        if (!strcmp( ios_pool_img_top[i].name, name )) { slot = i; break; }
+    if (slot == IOS_POOL_IMG_TOP)
+    {
+        if (ios_pool_img_top_n < IOS_POOL_IMG_TOP) slot = ios_pool_img_top_n++;
+        else
+        {
+            /* keep the eight largest; drop the smallest to make room */
+            unsigned smallest = 0;
+            for (i = 1; i < IOS_POOL_IMG_TOP; i++)
+                if (ios_pool_img_top[i].bytes < ios_pool_img_top[smallest].bytes) smallest = i;
+            if (bytes <= ios_pool_img_top[smallest].bytes)
+            {
+                pthread_mutex_unlock( &ios_pool_img_top_lock );
+                return;
+            }
+            slot = smallest;
+        }
+        ios_pool_img_reset( slot, name );
+    }
+    ios_pool_img_top[slot].bytes += bytes;
+    pthread_mutex_unlock( &ios_pool_img_top_lock );
+}
+
+static void ios_pool_img_dump( void )
+{
+    unsigned i;
+
+    if (!ios_pool_img_top_on()) return;
+    pthread_mutex_lock( &ios_pool_img_top_lock );
+    dprintf( 2, "[pool-img-top] %u module(s) accounted; cumulative pool bytes copied:\n",
+             ios_pool_img_top_n );
+    for (i = 0; i < ios_pool_img_top_n; i++)
+        dprintf( 2, "[pool-img-top]   %7.1f MiB  %s\n",
+                 (double)ios_pool_img_top[i].bytes / (double)(1024 * 1024),
+                 ios_pool_img_top[i].name );
+    pthread_mutex_unlock( &ios_pool_img_top_lock );
+}
+
 static void ios_pool_failure_census( size_t want )
 {
     static size_t requests[8];
@@ -16754,19 +16830,38 @@ static unsigned long long ios_wow_band_free_bytes( mach_vm_address_t lo, mach_vm
  * down exited windows whose threads are gone (the same reclaim a booting 32-bit
  * process runs) and hand every unadopted placeholder back to the kernel.  A
  * 32-bit program started after that takes a fresh slot if the band has one.
- * MADEIRA_WOW_PRESSURE_RELEASE_MB=0 keeps the placeholders. */
+ * MADEIRA_WOW_PRESSURE_RELEASE_MB=0 keeps the placeholders.
+ *
+ * With MADEIRA_WOW_PLACEHOLDER_KEEP=1 (off by default; the Steam Big Picture
+ * list sets it) the LAST idle placeholder is kept. Not by default: the 2026-10-28
+ * sessions ml2030 exists for (a Dock 64-bit game holding one placeholder, a 32-bit
+ * helper's window) need that one released. Under band pressure a freed 4 GB hole is filled at once, so "a fresh
+ * slot if the band has one" never comes true: with env.MADEIRA_SC_PA_POOLS = 2
+ * the band is [0x7100000000, 0x73ffff0000), two slots, the session's one
+ * placeholder at 0x7200000000, and the PartitionAlloc pools over every spill
+ * slot. Device log (0.2.182, Steam Big Picture): two SteamService.exe runs
+ * adopted B=0x7200000000, then the slot had no placeholder and a 16 KB RW
+ * mapping at its base, and LEGO Star Wars TCS and every later SteamService.exe
+ * failed 'guest-window-reserve' 0xc0000017. */
 void ios_wow_pressure_tick( unsigned cycle )
 {
     static long threshold_mb = -1;
+    static int keep_last = -1;
     unsigned long long free_bytes;
     ULONG_PTR floor, ceil;
     unsigned released = 0;
+    int kept = 0;
 
     if (threshold_mb < 0)
     {
         const char *env = getenv( "MADEIRA_WOW_PRESSURE_RELEASE_MB" );   /* MB: when the 32-bit band has less free address space than this, idle 32-bit window placeholders are handed back (default 256); 0: never */
         threshold_mb = (env && *env) ? strtol( env, NULL, 10 ) : 256;
         if (threshold_mb < 0) threshold_mb = 0;
+    }
+    if (keep_last < 0)
+    {
+        const char *env = getenv( "MADEIRA_WOW_PLACEHOLDER_KEEP" );   /* 1: band pressure (ml2030) keeps the last idle 32-bit window placeholder for the next 32-bit program; unset/0 (default): every idle one is handed back, as in 0.2.181. Set by the Steam Big Picture list only. */
+        keep_last = env && env[0] == '1';
     }
     if (!threshold_mb || !ios_wow_placeholder_count || (cycle % 5)) return;
 
@@ -16781,13 +16876,26 @@ void ios_wow_pressure_tick( unsigned cycle )
     {
         ULONG_PTR base = 0;
         sigset_t sigset;
-        unsigned i;
+        unsigned i, idle = 0;
 
         pthread_mutex_lock( &ios_wow_mutex );
+        for (i = 0; i < ios_wow_placeholder_count; i++)
+            if (!ios_wow_placeholders[i].adopted && !ios_wow_slot_at_base( ios_wow_placeholders[i].base )) idle++;
         for (i = 0; i < ios_wow_placeholder_count; i++)
         {
             if (ios_wow_placeholders[i].adopted || ios_wow_slot_at_base( ios_wow_placeholders[i].base ))
                 continue;
+            if (keep_last && idle == 1)
+            {
+                static unsigned kept_said;
+                if (kept_said++ < 4)
+                    dprintf( 2, "[wow-window] ml2030 band free %llu MB (under %ld MB): kept the last idle placeholder "
+                                "B=%p..%p for the next 32-bit program (MADEIRA_WOW_PLACEHOLDER_KEEP=1)\n",
+                             free_bytes >> 20, threshold_mb, (void *)ios_wow_placeholders[i].base,
+                             (void *)(ios_wow_placeholders[i].base + IOS_WOW_WINDOW_SIZE) );
+                kept = 1;
+                break;
+            }
             base = ios_wow_placeholders[i].base;
             ios_wow_placeholders[i] = ios_wow_placeholders[--ios_wow_placeholder_count];
             memset( &ios_wow_placeholders[ios_wow_placeholder_count], 0, sizeof(ios_wow_placeholders[0]) );
@@ -16806,7 +16914,7 @@ void ios_wow_pressure_tick( unsigned cycle )
                     "handed back to the kernel (MADEIRA_WOW_PRESSURE_RELEASE_MB=0 keeps it)\n",
                  free_bytes >> 20, threshold_mb, (void *)base, (void *)(base + IOS_WOW_WINDOW_SIZE) );
     }
-    if (!released)
+    if (!released && !kept)
     {
         static unsigned said;
         if (said++ < 4)
@@ -22024,6 +22132,7 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                         image_base, (unsigned long)image_size, (unsigned long)alloc_size,
                         (unsigned long)jit_pool_offset, (unsigned long)jit_pool_size,
                         (unsigned long)ios_jit_tail_reserved, ios_pool_free_count);
+                ios_pool_img_dump();   /* ml1435: which images own the pool */
                 ios_jit_copy_refused = 1;   /* map_image_into_view fails the load */
                 mprotect( base, size, PROT_READ );
                 errno = ENOMEM;
@@ -22062,6 +22171,7 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
 
             /* Record mapping for the entire image */
             ios_jit_add_mapping(image_base, (char *)jit_rx_base + offset, image_size);
+            ios_pool_img_note( ios_pe_module_name( image_base, image_size ), alloc_size );   /* ml1435 */
 
             int image_in_low = ios_jit_low_contains( (uintptr_t)jit_rx_base + offset );
             size_t image_used = image_in_low ? ios_jit_low_reserved : offset + alloc_size;

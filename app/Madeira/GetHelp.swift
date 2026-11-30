@@ -94,6 +94,8 @@ enum GetHelpCore {
         var need: [String]?
         /// (get-help-steam-starts) Madeira Dock's "Steam starts" for this game ("7DaysToDie.exe").
         var steam_starts: SteamStarts?
+        /// (get-help-remove) Lines the server proved wrong in this game's own config; Apply takes every copy out.
+        var remove: [ConfigLine]?
         var error: String?
         var message: String?
     }
@@ -207,6 +209,30 @@ enum GetHelpCore {
     /// choice is still the one Apply made; nil (leave it) when the player changed it since.
     static func undoSteamStarts(_ record: Record.SteamStartsChange, current: String?) -> String?? {
         current == record.set ? .some(record.before) : nil
+    }
+
+    /// (get-help-remove) `text` with every copy of each `key = value` line in `lines` taken out (a line can be in the
+    /// file twice: the recommended list and an "Added by Madeira" block), the rows taken out, and a comment row
+    /// "# Get Help removed on <date> (proven wrong): key = value" per line so the player can see and undo it by hand.
+    /// Exact match only: a row with another value, or with a trailing comment, stays. CRLF files match.
+    static func removeLines(_ lines: [ConfigLine], from text: String, date: String) -> (text: String, removed: [String]) {
+        let want = lines.filter { safe($0) }.map { ($0.key.trimmingCharacters(in: .whitespaces), $0.value.trimmingCharacters(in: .whitespaces)) }
+        guard !want.isEmpty else { return (text, []) }
+        var kept: [String] = [], removed: [String] = []
+        for row in text.components(separatedBy: "\n") {
+            let t = row.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.hasPrefix("#"), let eq = t.firstIndex(of: "=") {
+                let k = t[..<eq].trimmingCharacters(in: .whitespaces)
+                let v = t[t.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                if want.contains(where: { $0.0 == k && $0.1 == v }) { if !removed.contains("\(k) = \(v)") { removed.append("\(k) = \(v)") }; continue }
+            }
+            kept.append(row)
+        }
+        guard !removed.isEmpty else { return (text, []) }
+        var out = kept.joined(separator: "\n")
+        if !out.hasSuffix("\n") { out += "\n" }
+        for r in removed { out += "# Get Help removed on \(date) (proven wrong): \(r)\n" }
+        return (out, removed)
     }
 
     /// One `key = value` line: no line breaks, no comment marks, a key with no spaces.

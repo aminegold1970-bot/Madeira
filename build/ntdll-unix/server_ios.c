@@ -1255,6 +1255,24 @@ static void ios_thread_sampler_pass(int burst)
                     n += snprintf(line + n, sizeof(line) - n, " %s+0x%llx", mn, (unsigned long long)rva); shown++;
                 }
                 n += snprintf(line + n, sizeof(line) - n, " ]");
+                /* hang-dump: the guest code a running thread is on, once per burst (first pass), so a
+                 * thread spinning in a loop shows its instructions beside its module+offset, the part
+                 * of a hang report a stack walk can't give. Idea from Mullion f66d42ca "threadrip"
+                 * (dttdrv/mullion via MetalSharp-Wine 5cd4242f7, LGPL-2.1+); code written here.
+                 * Off: env MADEIRA_TS_CODE_BYTES = 0. */
+                {
+                    static int code_bytes = -1;
+                    unsigned char cb[24];
+                    if (code_bytes < 0) { const char *e = getenv( "MADEIRA_TS_CODE_BYTES" ); code_bytes = !(e && e[0] == '0'); }
+                    /* 183 review fix: not for a 32-bit guest pc (rip < 4 GB): a WoW64 guest address is host = window base + guest,
+                     * so reading at rip would log unrelated host bytes as the game's code. */
+                    if (code_bytes && burst == 0 && running && rip >= 0x100000000ULL && n < (int)sizeof(line) - 90 &&
+                        ios_ts_read( rip, cb, sizeof(cb) ))
+                    {
+                        n += snprintf(line + n, sizeof(line) - n, " code=");
+                        for (i = 0; i < sizeof(cb); i++) n += snprintf(line + n, sizeof(line) - n, "%02x", cb[i]);
+                    }
+                }
             } else {
                 n += snprintf(line + n, sizeof(line) - n, " NATIVE (%s%s) sp-cand=[", have_bb ? "unresolved: " : "no FEX state", have_bb ? why : "");
                 for (i = 0, shown = 0; have_nstk && i < 64 && shown < 12 && n < (int)sizeof(line) - 80; i++) {

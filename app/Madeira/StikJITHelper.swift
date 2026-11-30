@@ -4,6 +4,37 @@ import UIKit
 /// Opens StikDebug with Madeira's bundled script, polls for CS_DEBUGGED,
 /// then allocates JIT memory and detaches the debugger.
 enum StikJITHelper {
+    /// [big-map] LOG ONLY (env.MADEIRA_BIG_MAP = 0 turns it off). Lists every mapping of 64 MB or more in
+    /// [0x100000000, 0x180000000) with its VM tag, protection, share mode, resident pages and the VM object
+    /// id, tagged with `when`. Called at app start and just before the JIT pool request, so a mapping that
+    /// shows in the second list and not the first was made in between (OW2 181: 0x12824c000+223MB and
+    /// 0x16f9fc000+249MB, tag 0, almost nothing resident, and nothing names who made them). Read-only
+    /// vm_region_recurse_64; allocates nothing; at most 16 lines per call. It cannot name the caller.
+    static func logBigMappings(_ when: String) {
+        if !MadeiraConfig.flag("MADEIRA_BIG_MAP") { return }
+        var oa: vm_address_t = 0x100000000
+        var logged = 0
+        while oa < 0x180000000 && logged < 16 {
+            var osz: vm_size_t = 0
+            var odepth: natural_t = 0
+            var oinfo = vm_region_submap_info_data_64_t()
+            var ocnt = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<Int32>.size)
+            let okr = withUnsafeMutablePointer(to: &oinfo) {
+                $0.withMemoryRebound(to: Int32.self, capacity: Int(ocnt)) {
+                    vm_region_recurse_64(mach_task_self_, &oa, &osz, &odepth, $0, &ocnt)
+                }
+            }
+            if okr != KERN_SUCCESS || oa >= 0x180000000 { break }
+            if osz >= 64 << 20 {
+                LogStore.shared.log(String(format: "[big-map] %@: 0x%lx+%luMB tag=%u prot=%d/%d share=%d resident=%u pages obj=0x%llx",
+                                           when, Int(oa), Int(osz >> 20), oinfo.user_tag, oinfo.protection, oinfo.max_protection,
+                                           Int(oinfo.share_mode), oinfo.pages_resident, UInt64(oinfo.object_id)))
+                logged += 1
+            }
+            oa += osz
+        }
+    }
+
 
     // madeira-jit.js in Copy Bundle Resources is the only script source.
 

@@ -3526,6 +3526,7 @@ struct ContentView: View {
             }
 
             winios_phase("pool-alloc-begin")
+            StikJITHelper.logBigMappings("before pool request")   // [big-map] log only (env.MADEIRA_BIG_MAP = 0 = off)
             logStore.log("Allocating \(poolSizeMB)MB JIT pool (BRK will suspend process)...")
             let t0 = CFAbsoluteTimeGetCurrent()
             let pool = StikJITHelper.allocatePool(poolSize: poolSizeMB * 1024 * 1024)

@@ -48,6 +48,9 @@ enum GetHelp {
     /// own exit; its words say why; it names the game on the library's stage; an older offer goes when a new game starts.
     /// env.MADEIRA_STOPPED_SMART = 0: the old rule and text.
     static let stoppedSmart = MadeiraConfig.flag("MADEIRA_STOPPED_SMART")
+    /// (get-help-remove) The server's `remove` lines are shown on the Apply screen and taken out of the game's own config
+    /// by Apply, each left behind as a "# Get Help removed ..." comment row. env.MADEIRA_GET_HELP_REMOVE = 0: `remove` is ignored.
+    static let removeEnabled = MadeiraConfig.flag("MADEIRA_GET_HELP_REMOVE")
     /// (get-help-froze) "Game stuck? Get Help" in the in-game Session menu: Get Help reads the log so far while the game
     /// is still running. env.MADEIRA_GET_HELP_FROZE_ROW = 0 hides the row.
     static let frozeRow = MadeiraConfig.flag("MADEIRA_GET_HELP_FROZE_ROW")
@@ -274,7 +277,29 @@ enum GetHelp {
         else { try? FileManager.default.removeItem(at: url) }
     }
 
-    enum Applied { case added(Int), already, failed }
+    /// removed(n): only lines were taken out (get-help-remove); Undo cannot bring them back, so no Undo is offered.
+    enum Applied { case added(Int), removed(Int), already, failed
+        /// added or removed: the game's config changed (fix-check asks after the next play).
+        var changedConfig: Bool { switch self { case .added, .removed: return true; default: return false } }
+    }
+
+    /// (get-help-remove) Takes the lines out of the game's own config (never madeira.cfg). Returns how many lines went;
+    /// 0 when none matched or the config could not be written. Undo Get Help does not bring them back: the comment
+    /// rows say what went, and Reset to Recommended or typing the line again does.
+    static func removeLines(_ lines: [GetHelpCore.ConfigLine], windowsPath: String, title: String) -> Int {
+        guard removeEnabled, !windowsPath.isEmpty else { return 0 }
+        let file = GameProfile(windowsPath: windowsPath)
+        let change = GetHelpCore.removeLines(lines, from: file.text, date: Date().formatted(date: .abbreviated, time: .shortened))
+        guard !change.removed.isEmpty else { return 0 }
+        file.text = change.text
+        // The writer may add a final newline, so compare without trailing whitespace.
+        guard file.text.trimmingCharacters(in: .whitespacesAndNewlines) == change.text.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            LogStore.shared.log("[get-help] remove: could not write \(title)'s config", level: .error)
+            return 0
+        }
+        LogStore.shared.log("[get-help] removed \(change.removed.count) line(s) from \(title)'s config: \(change.removed.joined(separator: "; "))")
+        return change.removed.count
+    }
 
     /// Adds the lines to the game's own config (and, get-help-steam-starts, sets Madeira Dock's
     /// "Steam starts" for Steam game `steamApp`) and keeps what Undo needs.
@@ -666,9 +691,20 @@ struct PlainDetails: View {
             try? (lines.suffix(300).joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
         }
         guard let key = GetHelp.key else { return }
-        let body: [String: Any] = ["game": ask.title, "steam_app": ask.steamApp.map { $0 as Any } ?? NSNull(), "answer": answer,
+        var body: [String: Any] = ["game": ask.title, "steam_app": ask.steamApp.map { $0 as Any } ?? NSNull(), "answer": answer,
                                    "problems": problems, "ran_seconds": Int(ask.seconds), "build": BuildStamp.text,
                                    "device": LogRuns.device, "config_hash": hash]
+        // (auto-fix-learn) A "worked" after 60 s or more also sends this game's own config lines ("key = value", at
+        // most 12). Filtered here, before anything is sent: only catalogued switch / number / fixed-choice keys with a
+        // value of that kind (ConfigCatalog.shareable); free text such as args or paths never leaves the device. Then
+        // PrivacyScrub'd as well. install_id is the random per-install UUID Get Help already sends (no hardware id).
+        // The server counts this device once toward the shared-configs review. env.MADEIRA_AUTO_FIX_LEARN = 0: not sent.
+        if answer == "worked", ask.seconds >= 60, MadeiraConfig.flag("MADEIRA_AUTO_FIX_LEARN") {
+            // Not the auto-fixer's own lines (pool-split, NOCOPY...): those are Madeira's, and were once wrong (Cyberpunk).
+            let own = Set(AutoTune.addedLines(ask.windowsPath).compactMap { $0.split(separator: "=").first.map { String($0).trimmingCharacters(in: .whitespaces) } })
+            let lines = GameProfile.parse(cfg).filter { !own.contains($0.key) && ConfigCatalog.shareable(key: $0.key, value: $0.value) }.sorted { $0.key < $1.key }.prefix(12).map { "\($0.key) = \($0.value)" }
+            if !lines.isEmpty { body["lines"] = lines.map { PrivacyScrub.line($0) }; body["install_id"] = GetHelp.installID }
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
         URLSession.shared.dataTask(with: GetHelpCore.urlRequest("rate", key: key, body: data)) { _, _, _ in }.resume()
     }
@@ -986,6 +1022,48 @@ struct GetHelpUndoSection: View {
             } footer: {
                 Text(String(format: L("Takes out the settings Get Help added to this game on %@."), GetHelp.getHelpDate(record)))
             }
+        }
+    }
+}
+
+/// (auto-fix) Game details › Advanced: one "Fix this game" button. It applies the one known fix auto-tune found for
+/// this game's last failed runs (never anything else, never by itself), says what it added, and Undo takes it out.
+struct AutoFixSection: View {
+    let windowsPath: String
+    let title: String
+    var changed: () -> Void
+    @State private var message = ""
+    @State private var bump = 0
+    var body: some View {
+        let _ = bump
+        let offer = AutoTune.pendingOffer(windowsPath)
+        let added = AutoTune.addedLines(windowsPath)
+        Section {
+            Button("Fix this game", systemImage: "wrench.and.screwdriver") {
+                switch AutoTune.fixThisGame(windowsPath: windowsPath, title: title) {
+                case .applied(let lines):
+                    message = String(format: L("Added to this game: %@. Start it again to try it."), lines.joined(separator: "; "))
+                    changed()
+                case .trying:
+                    message = L("A fix is already being tried. Play the game once and Madeira will check it.")
+                case .nothing:
+                    message = L("Madeira has no known fix to try for this game yet. Get Help (above) can look at it.")
+                }
+                bump += 1
+            }
+            if !added.isEmpty {
+                ForEach(added, id: \.self) { Text(verbatim: $0).font(.caption.monospaced()) }
+                Button("Undo", systemImage: "arrow.uturn.backward") {
+                    AutoTune.undoAutoFix(windowsPath: windowsPath, title: title)
+                    message = L("Taken out again.")
+                    bump += 1
+                    changed()
+                }
+            }
+        } footer: {
+            if !message.isEmpty { Text(message) }
+            else if let offer { Text(String(format: L("Madeira saw %@ Tap to try its fix."), offer.reason)) }
+            else { Text(L("Tries the one known fix Madeira found after this game failed the same way twice.")) }
         }
     }
 }
@@ -1704,7 +1782,8 @@ struct GetHelpSheet: View {
     /// (get-help-tidy) The answer says there is no fix yet and has nothing to apply: its steps are only things to try,
     /// so they show once on a "No fix yet" screen, not as "Step 1 of 3".
     private func isNoFix(_ answer: GetHelpCore.Answer) -> Bool {
-        guard PlainWords.on, answer.kind != "not_madeira", (answer.config?.lines ?? []).isEmpty, steamStarts(answer) == nil else { return false }
+        guard PlainWords.on, answer.kind != "not_madeira", (answer.config?.lines ?? []).isEmpty, steamStarts(answer) == nil,
+              removals(answer).isEmpty else { return false }
         let text = (answer.answer ?? "").lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
         return ["no fix", "no known fix", "don't have a fix", "doesn't have a fix", "do not have a fix", "not found a fix",
                 "cause is not known", "cause isn't known", "not known yet", "don't know the cause", "do not know the cause"]
@@ -1716,9 +1795,15 @@ struct GetHelpSheet: View {
         var out = (answer.steps ?? []).prefix(3).map { Page.step($0) }
         let lines = answer.config?.lines ?? []
         let program = steamStarts(answer)
-        if !lines.isEmpty || program != nil { out.append(.apply(lines, program)) }
+        if !lines.isEmpty || program != nil || !removals(answer).isEmpty { out.append(.apply(lines, program)) }
         out.append(.last)
         return out
+    }
+
+    /// (get-help-remove) The lines the server asks to take out of this game's own config (none for a copy-only sheet).
+    private func removals(_ answer: GetHelpCore.Answer) -> [GetHelpCore.ConfigLine] {
+        guard GetHelp.removeEnabled, !windowsPath.isEmpty else { return [] }
+        return (answer.remove ?? []).filter { GetHelpCore.safe($0) }
     }
 
     /// (get-help-steam-starts) The answer's "Steam starts", only for a Steam game this sheet can
@@ -1808,6 +1893,11 @@ struct GetHelpSheet: View {
                     if !line.plain.isEmpty { Text(line.plain).font(.body) }
                     Text(line.line).font(.callout.monospaced()).foregroundStyle(StockApple.stage4 ? Color.primary : Color.green)
                 }
+                if case .answer(let answer) = phase {
+                    ForEach(removals(answer), id: \.self) { line in
+                        Text(String(format: L("Remove: %@"), line.line)).font(.callout.monospaced()).foregroundStyle(StockApple.stage4 ? Color.primary : Color.green)
+                    }
+                }
                 if let program {
                     if let plain = program.plain, !plain.isEmpty { Text(plain).font(.body) }
                     Text(verbatim: "Steam starts = \(program.program)").font(.callout.monospaced()).foregroundStyle(StockApple.stage4 ? Color.primary : Color.green)
@@ -1855,6 +1945,9 @@ struct GetHelpSheet: View {
                 }
             }
             .font(.subheadline)
+        case .removed(let n)?:
+            Label(String(format: L("Removed %d line(s) from %@ (Undo cannot bring them back: see the comment rows)"), n, target.title),
+                  systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
         case .already?:
             Label("This game already has these settings.", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
         case .failed?:
@@ -2048,11 +2141,17 @@ struct GetHelpSheet: View {
 
     @discardableResult
     private func apply(_ lines: [GetHelpCore.ConfigLine], _ program: GetHelpCore.SteamStarts? = nil) -> GetHelp.Applied {
-        let result = GetHelp.apply(lines, steamStarts: program?.program, steamApp: entry?.steamAppID,
+        // (get-help-remove) Lines the server proved wrong go first, then the new ones.
+        var gone = 0
+        if case .answer(let answer) = phase { gone = GetHelp.removeLines(removals(answer), windowsPath: windowsPath, title: target.title) }
+        var result = GetHelp.apply(lines, steamStarts: program?.program, steamApp: entry?.steamAppID,
                                    windowsPath: windowsPath, title: target.title)
+        // 183 review fix: a removal with nothing added is reported as .removed, not .added: "Undo" would not bring
+        // the removed lines back, and would reverse an older, unrelated Get Help record instead.
+        if gone > 0 { switch result { case .already, .failed: result = .removed(gone); default: break } }
         applied = result
         // (fix-check) Ask after the next play whether it worked.
-        if case .added = result, case .answer(let answer) = phase, let id = answer.request_id {
+        if result.changedConfig, case .answer(let answer) = phase, let id = answer.request_id {
             GetHelp.watchFix(requestID: id, windowsPath: windowsPath, title: target.title)
         }
         return result

@@ -88,9 +88,21 @@ enum LogTrail {
                 MainActor.assumeIsolated { appState(name, words) }
             }
         }
+        /// (mem-split) madeira [mem-split] rev=mem-split-1: where the memory is when iOS warns. The donor pool and the swap
+        /// file come from the same figures the overlay reads (madeira_swap_overlay_stats); the JIT pool use from JITPoolMeter.
+        /// LOG ONLY. Off with env.MADEIRA_MEM_SPLIT = 0 (or MADEIRA_LOG_TRAIL = 0, which turns the whole trail off).
+        func memorySplit() -> String {
+            if !MadeiraConfig.flag("MADEIRA_MEM_SPLIT") { return "" }
+            var file: UInt64 = 0, donated: UInt64 = 0, pool: UInt64 = 0, guarded: UInt64 = 0
+            madeira_swap_overlay_stats(&file, &donated, &pool, &guarded)
+            let jit = JITPoolMeter.current
+            var text = " | mem-split: donor \(donated)/\(pool) MB (\(guarded) guarded), swap file \(file) MB"
+            if let mb = jit.sizeMB { text += ", JIT pool \(jit.used >> 20)/\(mb) MB" }
+            return text
+        }
         center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             lock.lock(); warnings += 1; let n = warnings; lock.unlock()
-            write(.app, "[app] iOS memory warning #\(n): \(Memory.footprintMB) MB in use, \(Memory.availableMB) MB left before iOS ends Madeira" + during())
+            write(.app, "[app] iOS memory warning #\(n): \(Memory.footprintMB) MB in use, \(Memory.availableMB) MB left before iOS ends Madeira" + memorySplit() + during())
         }
         center.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { note in
             let pad = note.object as? GCController

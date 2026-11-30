@@ -79,7 +79,7 @@ assert set(presets) == {'rdr2-steam', 'rdr2-other', 'gta5e-steam', 'gta5e-other'
                         'ghost-of-tsushima', 'god-of-war', 'horizon-zero-dawn', 'horizon-forbidden-west', 'ratchet-clank-rift-apart',
                         'crysis-remastered', 'crysis-2-remastered', 'crysis-3-remastered', 'rockstar-launcher', 'rockstar-launcher-setup',
                         'battle-net', 'battle-net-setup', 'steam-big-picture', 'dark-souls-remastered', 'dark-souls-iii', 'fallout-new-vegas', 'fallout-3', 'black-ops-1', 'black-ops-2', 'borderlands-2',
-                        'standard', 'melonloader', 'avicii-invector', 'planet-crafter', 'final-fantasy-resonance', 'sonic-generations', 'detroit-become-human', 'halo-mcc'} | MERGED, \
+                        'standard', 'melonloader', 'avicii-invector', 'planet-crafter', 'final-fantasy-resonance', 'sonic-generations', 'detroit-become-human', 'halo-mcc', 'deep-rock-galactic'} | MERGED, \
     sorted(presets)
 assert ('static let all = [rdr2Steam, rdr2Other, gta5EnhancedSteam, gta5EnhancedOther, gta5LegacySteam, gta5LegacyOther, gta4Steam,\n'
         '                      ghostOfTsushima, godOfWar, horizonZeroDawn, horizonForbiddenWest, ratchetClankRiftApart, crysisRemastered,\n'
@@ -134,7 +134,7 @@ titles_src = block(lists_src, '    static let steamTitles: [SteamTitle] = [', '\
 for ident in MERGED | {'avicii-invector', 'planet-crafter', 'halo-mcc'}:
     assert titles_src.count('list: %s)' % presets[ident]['name']) == 1, ident
 assert titles_src.count('list: finalFantasyResonance)') == 1
-assert titles_src.count('SteamTitle(') == len(MERGED) + 6   # AVICII Invector, The Planet Crafter, Halo MCC, FINAL FANTASY RESONANCE, Sonic Generations, Detroit: Become Human
+assert titles_src.count('SteamTitle(') == len(MERGED) + 7   # AVICII Invector, The Planet Crafter, Halo MCC, FINAL FANTASY RESONANCE, Sonic Generations, Detroit: Become Human, Deep Rock Galactic (drg-dx11-recommended)
 # ml2021: the Big Picture entry (C:\big-picture.bat) is recognised by its batch name and gets the Steam Big Picture list
 assert 'if last == "big-picture.bat" { return steamBigPicture }' in lists_src
 assert 'static var bigPictureEntry: LibraryEntry' in library and 'relativePath: "big-picture.bat"' in library \
@@ -148,9 +148,11 @@ assert 'if bigPicture == true { Self.writeBigPictureBatch() }' in library \
 # ml2230 (version 4, logs 111-112): CEF's verbose log is off. Version 5 (logs 113-114): V8 is interpreted again
 # (version 4's MADEIRA_JITLESS = 0 froze the UI: every store to its pool-aliased code space was emulated).
 bp = presets['steam-big-picture']
-assert bp['version'] == 6 and 'env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1' in bp['lines'] and 'env.MADEIRA_SRW_HANG_KILL_S = 40' in bp['lines'] \
+# big-picture-64bit (version 7): Valve's client is 64-bit now; its web helper is a Chromium host and gets layout 2.
+# lego-bp-wow-window (version 8): the session keeps its last idle 32-bit window placeholder.
+assert bp['version'] == 8 and 'env.MADEIRA_WOW_PLACEHOLDER_KEEP = 1' in bp['lines'] and 'env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1' in bp['lines'] and 'env.MADEIRA_SRW_HANG_KILL_S = 40' in bp['lines'] \
     and not any(l.startswith('env.MADEIRA_JITLESS') for l in bp['lines']) and 'env.MADEIRA_CEF_VERBOSE = 0' in bp['lines'] \
-    and not any(l.startswith('env.MADEIRA_SC_PA_POOLS') for l in bp['lines']), bp
+    and 'env.MADEIRA_SC_PA_POOLS = 2' in bp['lines'] and 'env.MADEIRA_CEF_PA_EXES = steamwebhelper.exe' in bp['lines'], bp
 # ml2230: Big Picture's libraryfolders.vdf (config/ and steamapps/) gets Madeira's Steam library and the drives'
 # libraries beside its own entries, before each start (env.MADEIRA_BIG_PICTURE_LIBRARIES = 0 leaves them alone).
 assert 'listMadeiraLibraries(in: folder)' in library \
@@ -500,7 +502,7 @@ assert presets['gta4-steam']['version'] == 4 and presets['gta4-steam']['switches
 # variant or app-side switches, and no MADEIRA_SPAWN_SWAP (its engine code is not in this tree).
 for ident in MERGED:
     p = presets[ident]
-    assert p['version'] == (4 if ident == 'baldurs-gate-3' else 3 if ident in ('subnautica-2', 'project-zomboid') else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'beamng-drive', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'cyberpunk-2077', 'slay-the-spire-2', 'the-escapists-2', 'resident-evil-requiem', 'grounded') else 1), ident
+    assert p['version'] == (4 if ident == 'baldurs-gate-3' else 3 if ident in ('subnautica-2', 'project-zomboid', 'resident-evil-requiem', 'beamng-drive') else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'cyberpunk-2077', 'slay-the-spire-2', 'the-escapists-2', 'grounded') else 1), ident
     assert not any(line.startswith(('env.MADEIRA_WINTYPES', 'env.MADEIRA_OPTIN_DLLS', 'env.MADEIRA_D3D8 ',
                                     'env.MADEIRA_STEAM_IDENTITY', 'env.MADEIRA_MFC_DOCK', 'pool-split-retry'))
                    for line in p['lines']), (ident, p['lines'])
@@ -517,7 +519,7 @@ assert ('        case "redprelauncher.exe":\n' in lists_src
         and 'return fileExists(folder + "\\\\bin\\\\x64\\\\Cyberpunk2077.exe") ? cyberpunk2077 : nil\n' in lists_src)
 assert presets['beamng-drive']['tested'][-4:] == [
     'env.MADEIRA_SC_PA_POOLS = 2', 'env.MADEIRA_CEF_PA_EXES = BeamNG.drive.x64.exe',
-    'env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe --single-process --js-flags=--jitless '
+    'env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe -gfx dx11 --single-process --js-flags=--jitless '
     '--disable-features=PartitionAllocBackupRefPtr', 'env.MADEIRA_CEF_CMDLINE = 1'], presets['beamng-drive']['lines']
 print('PASS: RDR2 (Steam) is the owner\'s 463 list plus the 466, 467, 470, 472, 475, 476, 480 and 514 test lines (v10), line for line with its switches (720 lines of this screen), and outside Steam the same without the Dock lines, with the ec-hook reporter off (v1); GTA V Enhanced keeps its tested lines (the v2 stamped orphan-lock line is the default now, ml-er9) and, from Steam, the VC++ engine block (v3), GoW its tested lines; Horizon Zero Dawn has build 491\'s proven list plus build 494\'s frame-rate switches (v16), GoT the owner\'s build 515 list (v3); every other game and the Desktop the standard list (v3)')
 
@@ -687,6 +689,9 @@ profile_parse = block(profiles, '    static func parse(_ text: String) -> [Strin
 stubs = r'''import Foundation
 
 enum DisplayMode: String { case fit, fill, stretch, aspect }
+
+// auto-lines-record: GameRecommendationsApply reads the auto-tune header (GetHelp.swift)
+enum GetHelpCore { static let autoTuneHeaderPrefix = "# Auto-tune added these" }
 
 enum ResolutionChoices { static var screen720Value: String? { "1568x720" } }   // a 19.5:9 iPhone
 
@@ -964,7 +969,7 @@ check(id(#"C:\Program Files\Epic Games\InnerSpace\InnerSpace.exe"#,
          files: [#"C:\Program Files\Epic Games\InnerSpace\version.dll"#, #"C:\Program Files\Epic Games\InnerSpace\MelonLoader"#]) == "innerspace",
       "a game's own list wins over the MelonLoader list")
 check(R.melonLoader.fileText.contains("\noversize-reserve = 1\n"), "the MelonLoader list serves large reservations in part")
-check(R.steamTitles.count == 80 && R.all.count == 109, "80 titles in the Steam table, 109 lists (+ Halo MCC, Yume Nikki, Welcome to Elderfield, Resident Evil 5, Euro Truck Simulator 2, The Planet Crafter, Football Manager 27, GOALS, Portal, .NET program, The Forest, Steep, Just Cause 2, Sonic Generations, Detroit, Hades II, L.A. Noire, Cyberpunk 2077; The Witcher 3 dropped)")
+check(R.steamTitles.count == 81 && R.all.count == 110, "81 titles in the Steam table, 110 lists (+ Deep Rock Galactic (drg-dx11-recommended), Halo MCC, Yume Nikki, Welcome to Elderfield, Resident Evil 5, Euro Truck Simulator 2, The Planet Crafter, Football Manager 27, GOALS, Portal, .NET program, The Forest, Steep, Just Cause 2, Sonic Generations, Detroit, Hades II, L.A. Noire, Cyberpunk 2077; The Witcher 3 dropped)")
 check(id(steam + #"\Cyberpunk 2077"#, 1091500) == "cyberpunk-2077" && id(steam + #"\Cyberpunk 2077"#) == "cyberpunk-2077"
       && id(#"C:\GOG Games\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe"#) == "cyberpunk-2077"
       && id(#"C:\GOG Games\Cyberpunk 2077\REDprelauncher.exe"#, files: [#"C:\GOG Games\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe"#]) == "cyberpunk-2077"

@@ -16,7 +16,30 @@
 import Foundation
 
 enum AutoTune {
-    static let enabled = MadeiraConfig.flag("MADEIRA_AUTO_TUNE", fallback: false)
+    // (auto-fix) On by default from 183: it only reads the run's log and keeps an offer; nothing is written until the
+    // player taps "Fix this game" (or JITPoolAuto, which has always written by itself, is judged by the next run).
+    // env.MADEIRA_AUTO_TUNE = 0 turns all of it off.
+    static let enabled = MadeiraConfig.flag("MADEIRA_AUTO_TUNE", fallback: true)
+    /// (auto-fix) env.MADEIRA_AUTO_FIX_TWICE = 0: offer a rule the first time a run fits it, not the second.
+    static let needTwice = MadeiraConfig.flag("MADEIRA_AUTO_FIX_TWICE", fallback: true)
+
+    /// (auto-fix) When this app process started. The JIT pool is sized once per process, so jit-pool-auto's lines
+    /// only take effect after Madeira is reopened: a run in the same process must not judge them. nil if the
+    /// kernel does not say (then every later run judges, as before).
+    static let processStarted: Date? = {
+        var kp = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, 4, &kp, &size, nil, 0) == 0, kp.kp_proc.p_un.__p_starttime.tv_sec > 0 else { return nil }
+        let tv = kp.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: Double(tv.tv_sec) + Double(tv.tv_usec) / 1_000_000)
+    }()
+
+    /// (auto-fix) True when this game tried rule `id` and it came out again (a failed trial, Undo, or the player
+    /// took the lines out). JITPoolAuto then does not write the same lines back by itself.
+    static func triedAndOut(_ id: String, windowsPath: String) -> Bool {
+        enabled && state(windowsPath).tried.contains(id)
+    }
 
     private static let queue = DispatchQueue(label: "madeira.auto-tune", qos: .utility)
     /// "<offset> <start time>" in one value, so a reader never pairs one run's offset with another's time.
@@ -70,7 +93,9 @@ enum AutoTune {
     /// For madeira-trail-open.txt (LogTrail.Session.saveMarker): this run's log position.
     static func markerLines() -> [String] {
         guard enabled, let m = mark() else { return [] }
+        // (auto-fix) auto-tune-proc: the app process this run ran in, for a run judged after Madeira is reopened.
         return ["auto-tune-offset=\(m.offset)", "auto-tune-at=\(m.at)"]
+            + (processStarted.map { ["auto-tune-proc=\($0.timeIntervalSince1970)"] } ?? [])
     }
 
     /// This run's start in the log, only when play() marked this run (within 10 s of its start).
@@ -90,7 +115,7 @@ enum AutoTune {
         // Now, before GetHelpCenter.gameFinished's main-queue block can end Get Help's own check.
         let busy = GetHelp.fixChecks[windowsPath] != nil
         judge(title: title, windowsPath: windowsPath, started: started, seconds: seconds, windowShown: windowShown,
-              ending: ending, log: url, offset: offset, getHelpBusy: busy)
+              ending: ending, log: url, offset: offset, getHelpBusy: busy, runProcess: processStarted)
     }
 
     /// LogTrail.reportLastRun: Madeira closed while the game ran in the foreground; its log is now madeira-log.prev.txt.
@@ -102,11 +127,13 @@ enum AutoTune {
             return
         }
         judge(title: title, windowsPath: windowsPath, started: Date(timeIntervalSince1970: at), seconds: 0, windowShown: false,
-              ending: .killed, log: url, offset: offset, getHelpBusy: GetHelp.fixChecks[windowsPath] != nil)
+              ending: .killed, log: url, offset: offset, getHelpBusy: GetHelp.fixChecks[windowsPath] != nil,
+              runProcess: fields["auto-tune-proc"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) })
     }
 
     private static func judge(title: String, windowsPath: String, started: Date, seconds: Double, windowShown: Bool,
-                              ending: AutoTuneCore.Ending, log url: URL, offset: UInt64, getHelpBusy busy: Bool) {
+                              ending: AutoTuneCore.Ending, log url: URL, offset: UInt64, getHelpBusy busy: Bool,
+                              runProcess: Date?) {
         let rules = Self.rules
         queue.async {
             let scan = AutoTuneCore.scan(fileAt: url, from: offset, rules: rules)
@@ -119,7 +146,12 @@ enum AutoTune {
                     LogStore.shared.log("[auto-tune] \(trial.rule) for \(title): its lines were taken out already; not judged")
                 }
                 // 1. A fix that was tried: the run after its Apply judges it.
-                if let trial = s.trial, started > trial.appliedAt {
+                // (auto-fix) runProcess: when the app process the judged run ran in started (nil: not known, judge as before).
+                if let trial = s.trial, started > trial.appliedAt, rules.first(where: { $0.id == trial.rule })?.auto == true,
+                   let runProcess, runProcess <= trial.appliedAt {
+                    // (auto-fix) The run was in the app process that wrote the lines: its pool kept the old size.
+                    LogStore.shared.log("[auto-fix] \(trial.rule) for \(title): not judged yet; it applies after Madeira is reopened")
+                } else if let trial = s.trial, started > trial.appliedAt {
                     let rule = rules.first { $0.id == trial.rule }
                     switch AutoTuneCore.verdict(trial, rule: rule, ending: ending, seconds: seconds, windowShown: windowShown, scan: scan) {
                     case .keep:
@@ -137,6 +169,7 @@ enum AutoTune {
                 // 2. A new offer, after a crash, when nothing is being tried and Get Help is not checking a fix of its own.
                 // An older offer does not outlive a good run or Get Help's own check (the card must not show it then).
                 if s.offer != nil, ending == .played || busy { s.offer = nil; s.offerAt = nil }
+                if ending == .played { s.seen = nil }
                 if s.trial == nil, ending != .played, let scan {
                     let helpKeys = record.map { r in
                         GetHelpCore.keys(GetHelpCore.blocks(of: r).filter { !GetHelpCore.Source(tag: $0.source).isAutoTune }.flatMap(\.added))
@@ -145,7 +178,14 @@ enum AutoTune {
                     if busy {
                         LogStore.shared.log("[auto-tune] \(title): Get Help is checking a fix of its own; no offer")
                     } else if let rule = AutoTuneCore.pick(rules, scan: scan, ending: ending, build: BuildStamp.text, config: config,
+                                                           getHelpKeys: helpKeys, tried: Set(s.tried)),
+                              needTwice, s.seen != rule.id, s.offer != rule.id {
+                        // (auto-fix) First time this run fits the rule: remember it, offer only if the next failed run fits it too.
+                        s.seen = rule.id
+                        LogStore.shared.log("[auto-fix] \(title): \(rule.id) fits this run; waiting for a second run that fails the same way")
+                    } else if let rule = AutoTuneCore.pick(rules, scan: scan, ending: ending, build: BuildStamp.text, config: config,
                                                            getHelpKeys: helpKeys, tried: Set(s.tried)) {
+                        s.seen = nil
                         s.offer = rule.id; s.offerAt = Date()
                         LogStore.shared.log("[auto-tune] offer ready for \(title): \(rule.id) (\(rule.reason)) would add "
                                             + rule.lines.map { "\($0.key) = \($0.value)" }.joined(separator: "; "))
@@ -176,12 +216,23 @@ enum AutoTune {
         case .added:
             s.trial = .init(rule: rule.id, appliedAt: Date())
             LogStore.shared.log("[auto-tune] trying \(rule.id) for \(title) at the next start")
-        case .already, .failed:
+        case .already, .failed, .removed:
             s.tried.append(rule.id)
             LogStore.shared.log("[auto-tune] \(rule.id) for \(title): nothing was added", level: .error)
         }
         save(s, windowsPath)
         return s.trial != nil
+    }
+
+    /// (auto-fix) JITPoolAuto just wrote its two lines (as block "auto-tune:jit-pool-auto", pending-prs/auto-lines-record):
+    /// the next run judges them like any trial, and they come out again if the game still fails. No-op when
+    /// auto-tune is off, a trial runs already, or the record has no such block (step 0 of `judge` then drops the trial).
+    static func startTrial(rule id: String, windowsPath: String, title: String) {
+        var s = state(windowsPath)
+        guard enabled, s.trial == nil, !s.tried.contains(id), rules.contains(where: { $0.id == id }) else { return }
+        s.trial = .init(rule: id, appliedAt: Date())
+        save(s, windowsPath)
+        LogStore.shared.log("[auto-fix] \(title): \(id) will be judged by the next run")
     }
 
     /// "Not now": the offer goes; the rule may be offered again after another crash like it.
@@ -191,5 +242,60 @@ enum AutoTune {
         s.offer = nil; s.offerAt = nil
         save(s, windowsPath)
         LogStore.shared.log("[auto-tune] offer: not now")
+    }
+
+    // MARK: Fix this game (auto-fix)
+
+    /// What one tap on "Fix this game" did.
+    enum FixResult: Equatable {
+        /// These lines were added to the game's config; the next start tries them.
+        case applied([String])
+        /// A fix is on trial already: play the game once so it can be judged first.
+        case trying(String)
+        /// Nothing known to try for this game (Get Help is next).
+        case nothing
+    }
+
+    /// The offer waiting for this game, if any (what the button would apply).
+    static func pendingOffer(_ windowsPath: String) -> AutoTuneCore.Rule? {
+        let s = state(windowsPath)
+        guard enabled, s.trial == nil, let id = s.offer else { return nil }
+        return rules.first { $0.id == id }
+    }
+
+    /// One tap: applies the waiting offer through Get Help's shared writer (same record, same Undo), as a trial.
+    /// Never applies anything without this tap. The next run judges it; if it fails the same way the lines come out
+    /// and the next rule that fits is offered after the following failed run.
+    static func fixThisGame(windowsPath: String, title: String) -> FixResult {
+        let s = state(windowsPath)
+        if let t = s.trial { return .trying(t.rule) }
+        guard let rule = pendingOffer(windowsPath) else { return .nothing }
+        guard tryNextStart(windowsPath: windowsPath, title: title) else { return .nothing }
+        LogStore.shared.log("[auto-fix] \(title): Fix this game applied \(rule.id)")
+        return .applied(rule.lines.map { "\($0.key) = \($0.value)" })
+    }
+
+    /// The lines auto-fix / auto-tune added to this game and not yet taken out (for the "what changed" list).
+    static func addedLines(_ windowsPath: String) -> [String] {
+        guard let record = GetHelp.record(windowsPath) else { return [] }
+        return GetHelpCore.blocks(of: record).filter { GetHelpCore.Source(tag: $0.source).isAutoTune }
+            .flatMap(\.added).filter { !$0.hasPrefix("#") }
+    }
+
+    /// Undo: takes every auto-tune / auto-fix line out again (Get Help's stay), ends the trial and offers nothing
+    /// again for the rules that were in. True when something was taken out.
+    @discardableResult
+    static func undoAutoFix(windowsPath: String, title: String) -> Bool {
+        var s = state(windowsPath)
+        let record = GetHelp.record(windowsPath)
+        let ids = Set((record.map { GetHelpCore.blocks(of: $0) } ?? []).compactMap { b -> String? in
+            if case .autoTune(let id) = GetHelpCore.Source(tag: b.source) { return id }; return nil
+        })
+        let out = GetHelp.undoAutoTune(windowsPath: windowsPath, title: title)
+        s.tried.append(contentsOf: ids.filter { !s.tried.contains($0) })
+        s.trial = nil; s.offer = nil; s.offerAt = nil; s.seen = nil
+        save(s, windowsPath)
+        LogStore.shared.log("[auto-fix] \(title): Undo took out \(ids.sorted().joined(separator: ", ")) (\(out ? "lines removed" : "nothing to remove"))")
+        return out
     }
 }

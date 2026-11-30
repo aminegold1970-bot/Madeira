@@ -1408,8 +1408,20 @@ enum GameRecommendations {
     /// came up or on the Steam logo. A 32-bit process stuck like that for 40 s is ended
     /// (MADEIRA_SRW_HANG_KILL_S = 40), so the client starts a new web helper; the holders
     /// are logged at 30 s.
+    /// Version 7 (log 0.2.182, 2026-11-29): Valve's client is 64-bit now (steam.exe, steamwebhelper.exe and
+    /// steamclient64.dll all load as pure x64; Valve's December 2025 update). Its web helper ends in
+    /// chrome_elf.dll's start-up (status 0x80000003, five times) after Chromium's 16 GB and 32 GB
+    /// reservations are refused, and the log names the fix: a program that runs Chromium in its own
+    /// process needs MADEIRA_SC_PA_POOLS = 2 and MADEIRA_CEF_PA_EXES = its exe. Version 3 had dropped
+    /// the pool layout for the 32-bit client; the 64-bit one is a Chromium host like BeamNG's. Unproven
+    /// until a device run: delete both lines to go back to version 6.
+    /// Version 8 (log 0.2.182, 2026-11-30, LEGO Star Wars TCS from inside Big Picture): with layout 2 the 32-bit
+    /// band fits two 4 GB slots and the session holds one placeholder; band pressure (ml2030) handed it back to the
+    /// kernel after two SteamService.exe runs, a 16 KB mapping took its base, and every later 32-bit program
+    /// (the game, SteamService.exe) failed 'guest-window-reserve' (0x54F). MADEIRA_WOW_PLACEHOLDER_KEEP = 1 keeps
+    /// the last idle placeholder for this session only; the same game from the Library is unchanged.
     static let steamBigPicture = GameRecommendation(
-        id: "steam-big-picture", title: "Steam Big Picture", version: 6,
+        id: "steam-big-picture", title: "Steam Big Picture", version: 8,
         config: """
         # Madeira's recommended settings for Steam Big Picture.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -1426,6 +1438,9 @@ enum GameRecommendations {
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         env.MADEIRA_GDI_SHARED_SECTION = 1
         env.MADEIRA_STEAM_ALLOW_CRASHPAD = 1
+        env.MADEIRA_SC_PA_POOLS = 2
+        env.MADEIRA_CEF_PA_EXES = steamwebhelper.exe
+        env.MADEIRA_WOW_PLACEHOLDER_KEEP = 1
         env.MADEIRA_CEF_VERBOSE = 0
         env.MADEIRA_SRW_HANG_KILL_S = 40
         env.MADEIRA_TOUCH_MOUSE = 1
@@ -1703,6 +1718,8 @@ extension GameRecommendations {
                    programs: ["dyinglightgame_x64_rwdi.exe"], steamPrograms: [], list: dyingLight2),
         SteamTitle(appIDs: [1086940], folders: ["baldurs gate 3"],
                    programs: ["larilauncher.exe", "bg3.exe", "bg3_dx11.exe"], steamPrograms: [], list: baldursGate3),
+        SteamTitle(appIDs: [548430], folders: ["deep rock galactic"],
+                   programs: ["fsd.exe", "fsd-win64-shipping.exe"], steamPrograms: [], list: deepRockGalactic),
         SteamTitle(appIDs: [284160], folders: ["beamng.drive"],
                    programs: ["beamng.drive.exe"], steamPrograms: [], list: beamngDrive),
         SteamTitle(appIDs: [3470630], folders: ["monster_hunter_stories_3_twisted_reflection_trial"],
@@ -1828,6 +1845,27 @@ extension GameRecommendations {
         env.MADEIRA_FEX_ARENA_GROW = 1
         env.MADEIRA_JIT_POOL_AUTO = 0
         """)
+
+    /// (drg-dx11) Deep Rock Galactic (Steam App ID 548430, Unreal Engine 4; FSD-Win64-Shipping.exe). iPad 0.2.180, Nov 28 2026:
+    /// Madeira Dock + launch option -dx11 + these lines reached gameplay at 60 FPS and input moved the view (black-screen thread
+    /// log "FSD-Win64-Shipping.exe\" FSD -nohmd -dx11"). Without -dx11 the game runs D3D12 on madeira-d3d12 and stays black
+    /// (0.2.101), and -dx12 on KosmicKrisp fails with VK_ERROR_INVALID_SHADER_NV. Whether the Launch arguments field is what
+    /// carried -dx11 in that run is unproven (the run used Steam's launch option). NOT device-tested as a list. Off: delete the lines.
+    static let deepRockGalactic = GameRecommendation(
+        id: "deep-rock-galactic", title: "Deep Rock Galactic", version: 1,
+        config: """
+        # Madeira's recommended settings for Deep Rock Galactic.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        pool-split = 1
+        env.MADEIRA_X64_IMAGE_NOCOPY = 1
+        # The defaults this list was tested with (upstream's differ).
+        env.MADEIRA_FREE_DELAY_MS = 2000
+        env.MADEIRA_CTX_CPU_AREA = 2
+        env.MADEIRA_WAIT_CHILDREN = 1
+        env.MADEIRA_JIT_DUMP = 0
+        """,
+        programArguments: "-dx11")
 
     /// Microsoft Flight Simulator 2024 (Steam App ID 2537590). Ported on 2026-10-26 from thebcd69's (BCD) tested list
     /// for it (its version 6); not device-tested here.
@@ -2486,9 +2524,10 @@ extension GameRecommendations {
     /// MADEIRA_CEF_PA_EXES gives it Social Club's layout-2 PartitionAlloc/V8 room (MADEIRA_SC_PA_POOLS = 2), and
     /// MADEIRA_CEF_CMDLINE lets CEF read the --single-process switch MADEIRA_CHILD_ARGS adds, since the
     /// 512 GB address space holds one Chromium, not its gpu/utility/renderer children. Version 1 was ported on
-    /// 2026-10-26 from a community list and stopped in chrome_elf.dll.
+    /// 2026-10-26 from a community list and stopped in chrome_elf.dll. Version 3 (2026-11-30) adds -gfx dx11: on
+    /// 0.2.182 the launcher once started the game with -gfx vk, which aborts (no fillModeNonSolid). Not device-tested.
     static let beamngDrive = GameRecommendation(
-        id: "beamng-drive", title: "BeamNG.drive", version: 2,
+        id: "beamng-drive", title: "BeamNG.drive", version: 3,
         config: """
         # Madeira's recommended settings for BeamNG.drive.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
@@ -2499,7 +2538,7 @@ extension GameRecommendations {
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         env.MADEIRA_SC_PA_POOLS = 2
         env.MADEIRA_CEF_PA_EXES = BeamNG.drive.x64.exe
-        env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe --single-process --js-flags=--jitless --disable-features=PartitionAllocBackupRefPtr
+        env.MADEIRA_CHILD_ARGS = BeamNG.drive.x64.exe -gfx dx11 --single-process --js-flags=--jitless --disable-features=PartitionAllocBackupRefPtr
         env.MADEIRA_CEF_CMDLINE = 1
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
@@ -2889,16 +2928,19 @@ extension GameRecommendations {
 
     /// Resident Evil Requiem (Steam App ID 3764200). Ported on 2026-10-26 from the tested list for it in thebcd69's BCD (its
     /// version 2); not device-tested here.
+    /// requiem-pool-low-margin (version 3): with the 576MB window the pool shrinks to 272MB and the game process cannot load steamclient64.dll
+    /// ("Unable to initialize SteamAPI"; [jit-pool] EXHAUSTED on MSWSOCK.dll, c0000017). pool-low-margin = 64 gave 352MB and the client loaded (iPhone, 0.2.182, 2026-11-30).
     /// Pool sizing (requiem-pool-low): re9.exe needs 575MB, so 576 (592 wasted 16MB of address space). The 1152MB pool
     /// cannot fit beside it, so region C takes the free run below the window for FEX's code buffers (pool-low = 0 turns it off).
     static let residentEvilRequiem = GameRecommendation(
-        id: "resident-evil-requiem", title: "Resident Evil Requiem", version: 2,
+        id: "resident-evil-requiem", title: "Resident Evil Requiem", version: 3,
         config: """
         # Madeira's recommended settings for Resident Evil Requiem.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         exe-window-mb = 576
         pool-low = 1
+        pool-low-margin = 64
         env.MADEIRA_X64_IMAGE_NOCOPY = 1
         d3d12-pso-cached-blob = 1
         # The defaults this list was tested with (upstream's differ).

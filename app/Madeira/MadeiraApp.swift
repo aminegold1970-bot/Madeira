@@ -24,6 +24,8 @@ struct MadeiraApp: App {
     init() {
         // (kill-list) switches the team turned off for this build, from the signed kept file; before anything reads a switch.
         KillList.apply()
+        // [big-map] log only: mappings of 64 MB or more at app start (env.MADEIRA_BIG_MAP = 0 = off); compare with the pool request.
+        StikJITHelper.logBigMappings("app start")
         // (dock-eac-offline-2) the Dock "Steam starts" default for Easy Anti-Cheat games; off: env.MADEIRA_DOCK_START_EAC_OFFLINE = 0.
         DockStartProgram.eacOfflineEnabled = { MadeiraConfig.flag("MADEIRA_DOCK_START_EAC_OFFLINE") }
         // (dock-eac-entry-1) Halo MCC: Dock asks Steam for the game's own no-EAC launch entry; off: env.MADEIRA_DOCK_EAC_ENTRY = 0.
@@ -68,7 +70,8 @@ struct MadeiraApp: App {
                 .modifier(ClaimGamepadEvents())
                 .modifier(FoldableFillsWindow())   // iPhone Duo: no dead column beside the library
                 .onAppear {
-                    ExternalDrives.shared.mountAll()
+                    // external-launch-async: never on the main thread (0x8BADF00D with a drive plugged in, 0.2.182).
+                    if ExternalDrives.launchAsync { ExternalDrives.mountAllAtLaunch() } else { ExternalDrives.shared.mountAll() }
                     GamepadInput.shared.start()
                     HardwareInput.shared.start()
                     JITNetworkShortcut.shared.restoreLeftover()   // also starts its network path monitor

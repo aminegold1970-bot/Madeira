@@ -20,6 +20,34 @@ enum DualNetworkDownload {
         var inflight: [NWInterface.InterfaceType: Int] = [.wifi: 0, .cellular: 0]
         var speed: [NWInterface.InterfaceType: Double] = [.wifi: 1, .cellular: 1] // bytes/s EMA
         var cellularFailures = 0
+        // Log counters (env.MADEIRA_DUAL_NETWORK_LOG = 0 turns the lines off).
+        var chunks: [NWInterface.InterfaceType: Int] = [.wifi: 0, .cellular: 0]
+        var bytes: [NWInterface.InterfaceType: Int] = [.wifi: 0, .cellular: 0]
+        var failures: [NWInterface.InterfaceType: Int] = [.wifi: 0, .cellular: 0]
+        var lastLog = Date.distantPast
+        var firstFailure: [NWInterface.InterfaceType: String] = [:]
+    }
+    private static var logOn: Bool { MadeiraConfig.flag("MADEIRA_DUAL_NETWORK_LOG", fallback: true) }
+    /// Error text without the URL (a CDN URL can carry a token): URLError code, NWError text, or the type only.
+    private static func brief(_ e: Error) -> String {
+        if let u = e as? URLError { return "URLError \(u.code.rawValue)" }
+        if let n = e as? NWError { return "NWError \(n)" }
+        return String(describing: type(of: e))
+    }
+    private static func name(_ l: NWInterface.InterfaceType) -> String { l == .cellular ? "cellular" : "wifi" }
+    /// One line at most every 10 s: chunks, MB and failures per link, so a log shows whether the second link carries data.
+    private static func noteLog(force: Bool = false) {
+        guard logOn else { return }
+        stats.lock.lock()
+        let now = Date()
+        guard force || now.timeIntervalSince(stats.lastLog) >= 10 else { stats.lock.unlock(); return }
+        stats.lastLog = now
+        let w = stats.chunks[.wifi]!, c = stats.chunks[.cellular]!
+        let line = "[dual-net] wifi chunks=\(w) mb=\(stats.bytes[.wifi]! / 1_048_576) fail=\(stats.failures[.wifi]!) | cellular chunks=\(c) mb=\(stats.bytes[.cellular]! / 1_048_576) fail=\(stats.failures[.cellular]!)"
+            + (stats.cellularFailures >= 5 ? " | cellular given up after 5 failures" : "")
+            + (stats.firstFailure.isEmpty ? "" : " | first failure: " + stats.firstFailure.map { "\(name($0.key)) \($0.value)" }.sorted().joined(separator: "; "))
+        stats.lock.unlock()
+        SteamLog.event(line)
     }
     private static let stats = Stats()
 
@@ -41,10 +69,18 @@ enum DualNetworkDownload {
         do {
             let data = try await get(url, over: link)
             let rate = Double(data.count) / max(0.05, Date().timeIntervalSince(start))
-            stats.lock.lock(); stats.speed[link] = stats.speed[link]! * 0.8 + rate * 0.2; stats.lock.unlock()
+            stats.lock.lock(); stats.speed[link] = stats.speed[link]! * 0.8 + rate * 0.2
+            stats.chunks[link]! += 1; stats.bytes[link]! += data.count; stats.lock.unlock()
+            noteLog()
             return data
         } catch {
-            if link == .cellular { stats.lock.lock(); stats.cellularFailures += 1; stats.lock.unlock() }
+            stats.lock.lock()
+            if link == .cellular { stats.cellularFailures += 1 }
+            stats.failures[link]! += 1
+            let firstForLink = stats.failures[link]! == 1
+            if stats.firstFailure[link] == nil { stats.firstFailure[link] = brief(error) }
+            stats.lock.unlock()
+            noteLog(force: firstForLink)
             throw error
         }
     }

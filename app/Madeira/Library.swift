@@ -2065,6 +2065,7 @@ final class LibraryModel: ObservableObject {
             poolAutoChecked = true
             if let entry = activeEntry, entry.desktop != true, entries.contains(where: { $0.id == entry.id }) {
                 let added = JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title)
+                if added { AutoTune.startTrial(rule: "jit-pool-auto", windowsPath: entry.windowsPath, title: entry.title) }   // (auto-fix)
                 // Still on the starting screen: the game's program or a DLL found no room, so
                 // the start has failed. Say so now with Close Madeira, instead of a screen that
                 // waits on (Steam's code 45 comes ~10 s later) and an alert only after the session.
@@ -3885,6 +3886,9 @@ struct LibraryDetail: View {
         // (get-help) While lines Get Help added are in this game's config (GetHelpView.swift).
         if GetHelp.enabled {
             GetHelpUndoSection(windowsPath: entry.windowsPath, title: entry.title) { reloadBCD() }
+            if AutoTune.enabled && MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON") {
+                AutoFixSection(windowsPath: entry.windowsPath, title: entry.title) { reloadBCD() }   // (auto-fix)
+            }
             if GetHelp.key != nil { GetHelpWorksSection(entry: entry) }
         }
         // (compat-report) Discord: a one-tap copy of #game-compatibility's report format. Here and not in

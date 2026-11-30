@@ -86,6 +86,7 @@ extension GameRecommendations {
     /// changed, so the caller saves the entry.
     @discardableResult
     static func prepare(_ entry: inout LibraryEntry, new: Bool = false) -> Bool {
+        stripLauncherNoCopy(windowsPath: entry.windowsPath, title: entry.title, rec: recommendation(for: entry))
         if let found = due(entry.windowsPath, recommendation(for: entry), ownLines: entry.config, title: entry.title),
            put(found.rec, to: entry.windowsPath, found.kind, title: entry.title, switches: new), found.kind == .firstSight {
             // A game already in the library keeps its own fields and switches (resolution,
@@ -105,6 +106,38 @@ extension GameRecommendations {
         takeEntryFields(rec, &entry)
         LogStore.shared.log("[recommended] \(entry.title): \(rec.id) v\(rec.version) fields for a new library entry")
         return true
+    }
+
+    /// [cyberpunk-strip-nocopy] Cyberpunk 2077's launcher (redprelauncher.exe) faults in PocoFoundation.dll
+    /// (0xc0000005, read of 0x4) when its config carries `env.MADEIRA_X64_IMAGE_NOCOPY = 1` next to the pool lines
+    /// (0.2.181 iPad16,8 log 14:12; 0.2.180 retests of Nov 28 the same). JITPoolAuto adds that line to any game whose
+    /// JIT pool ran out, so a Cyberpunk config can still hold it from before list v2 (which has no NOCOPY and sets
+    /// env.MADEIRA_JIT_POOL_AUTO = 0). For the Cyberpunk list only, and only when the config has the v2 pool lines
+    /// (`pool-low = 1`), this removes that one line and sets MADEIRA_JIT_POOL_AUTO = 0 when the game has no value
+    /// for it, so the auto-fixer does not write it back. Off (madeira.cfg): env.MADEIRA_STRIP_LAUNCHER_NOCOPY = 0.
+    /// A NOCOPY line the player wrote on purpose is removed too: set the switch to 0 to keep it.
+    static func stripLauncherNoCopy(windowsPath: String, title: String, rec: GameRecommendation?) {
+        guard rec?.id == "cyberpunk-2077", MadeiraConfig.flag("MADEIRA_STRIP_LAUNCHER_NOCOPY") else { return }
+        let file = GameProfile(windowsPath: windowsPath)
+        let text = file.text
+        let values = GameProfile.parse(text)
+        guard values["pool-low"] == "1", values["env.MADEIRA_X64_IMAGE_NOCOPY"] == "1" else { return }
+        // 183 review fix: spaces, tabs and a CRLF line end all count, so a line written by hand is matched too.
+        var lines = text.components(separatedBy: "\n").filter {
+            $0.filter { !$0.isWhitespace } != "env.MADEIRA_X64_IMAGE_NOCOPY=1"
+        }
+        if values["env.MADEIRA_JIT_POOL_AUTO"] == nil {
+            while lines.last == "" { lines.removeLast() }
+            lines.append("env.MADEIRA_JIT_POOL_AUTO = 0")
+        }
+        let out = lines.joined(separator: "\n")
+        file.text = out
+        // 183 review fix: check the parsed value, not the text, so a comment that names the key is no false error.
+        guard GameProfile.parse(file.text)["env.MADEIRA_X64_IMAGE_NOCOPY"] != "1" else {
+            LogStore.shared.log("[strip-nocopy] \(title): could not rewrite its config", level: .error)
+            return
+        }
+        LogStore.shared.log("[strip-nocopy] \(title): removed env.MADEIRA_X64_IMAGE_NOCOPY = 1 (it crashes the launcher with the pool lines); off: env.MADEIRA_STRIP_LAUNCHER_NOCOPY = 0")
     }
 
     /// Game details › Reset to Recommended. Returns what was written; nil when the
@@ -174,7 +207,8 @@ extension GameRecommendations {
 
     private static func isAddedHeader(_ row: String) -> Bool {
         let r = row.trimmingCharacters(in: .whitespaces)
-        return r.hasPrefix("# Get Help added these") || r.hasPrefix("# Added by Madeira:")
+        // (auto-lines-record) The record's auto-tune header is Madeira's tail too, like "# Added by Madeira:".
+        return r.hasPrefix("# Get Help added these") || r.hasPrefix("# Added by Madeira:") || r.hasPrefix(GetHelpCore.autoTuneHeaderPrefix)
     }
 
     private static func due(_ windowsPath: String, _ found: GameRecommendation?, ownLines: String?,

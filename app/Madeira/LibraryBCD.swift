@@ -323,6 +323,29 @@ enum JITPoolAuto {
             LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; automatic settings are off (MADEIRA_JIT_POOL_AUTO=0)")
             return false
         }
+        // (auto-fix) The lines were tried for this game and came out again (the next run still failed, or Undo):
+        // do not write them back, or the player gets one more failed start and the lines for good.
+        if AutoTune.triedAndOut("jit-pool-auto", windowsPath: windowsPath) {
+            LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its lines were tried and taken out again, so they are not added back")
+            return false
+        }
+        // (auto-lines-record) Write through Get Help's shared writer as auto-tune rule "jit-pool-auto", so the record
+        // knows these two lines are Madeira's (Reset to clean state and an AutoTune takeOut can take them out, and Get Help
+        // can see who added them). env.MADEIRA_JIT_POOL_AUTO_RECORD = 0: the old direct write below, no record.
+        if MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO_RECORD") {
+            let add = missing(GameProfile(windowsPath: windowsPath).text).map {
+                GetHelpCore.ConfigLine(key: $0.key, value: $0.value, plain: "")
+            }
+            guard !add.isEmpty else {
+                LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its config already sets pool-split and MADEIRA_X64_IMAGE_NOCOPY")
+                return false
+            }
+            if case .added = GetHelp.apply(add, windowsPath: windowsPath, title: title, source: .autoTune("jit-pool-auto")) {
+                LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; recorded \(add.map(\.key).joined(separator: ", ")) in its config for the next start")
+                return true
+            }
+            return false
+        }
         let file = GameProfile(windowsPath: windowsPath)
         let text = file.text
         guard let out = added(to: text) else {

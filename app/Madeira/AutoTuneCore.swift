@@ -57,6 +57,9 @@ enum AutoTuneCore {
         var reason: String
         /// Our own logs that showed it (Send Log or Sentry ids, a games/ note).
         var evidence: [String]
+        /// (auto-fix) true: Madeira applies it by itself elsewhere (JITPoolAuto), so `pick` never offers it; the table
+        /// only lets the verdict judge it and take it out again when the next run fails the same way.
+        var auto: Bool? = nil
     }
 
     // MARK: The rule table
@@ -87,6 +90,18 @@ enum AutoTuneCore {
         "reason": "The game asked for a very large block of memory and did not get it.",
         "evidence": ["Sentry 2G/2M/2N/2P (Plants vs Zombies RH, Test 8): [jumbo] kernel-pick reserve failed (0xc0000017); oversize-reserve = 1 fixed the crash in the player's next 2 runs",
                      "The same runs have [oversize] ml1298 '... does not fit the map and fails; oversize-reserve = 1 ... would serve it in part' (said only while it is off). games/subliminal-oversize-2026-11-17.md: with it on, the line is a different one (commit ... failed) and the rule does not fit"]
+      }
+      ,
+      {
+        "id": "jit-pool-auto",
+        "when": ["crashed", "killed"],
+        "all": ["\\[jit-pool\\] EXHAUSTED"],
+        "auto": true,
+        "lines": [{"key": "pool-split", "value": "1", "plain": "A bigger JIT memory pool for this game."},
+                  {"key": "env.MADEIRA_X64_IMAGE_NOCOPY", "value": "1", "plain": "Does not copy pure 64-bit DLLs into the JIT pool."}],
+        "reason": "The game ran out of JIT memory, so Madeira gave it a bigger pool.",
+        "evidence": ["Slay the Spire 2 and Satisfactory (jit-pool-auto, LibraryBCD.swift): [jit-pool] EXHAUSTED before the logo, fixed by these two lines",
+                     "Cyberpunk 2077 (0.2.181 iPad, madeira-last-game-log_cyberpunk-14-12.txt): the same two lines were in the config and redprelauncher.exe crashed in PocoFoundation.dll; without NOCOPY it reached the title"]
       }
     ]
     """#
@@ -245,7 +260,7 @@ enum AutoTuneCore {
     static func pick(_ rules: [Rule], scan: Scan, ending: Ending, build: String,
                      config: [String: String], getHelpKeys: Set<String>, tried: Set<String>) -> Rule? {
         rules.first { rule in
-            rule.when.contains(ending.rawValue) && !tried.contains(rule.id) && fits(rule, build: build)
+            rule.auto != true && rule.when.contains(ending.rawValue) && !tried.contains(rule.id) && fits(rule, build: build)
                 && scan.shows(rule)
                 && !rule.lines.contains { config[$0.key] != nil || getHelpKeys.contains($0.key) }
         }
@@ -264,6 +279,9 @@ enum AutoTuneCore {
         var tried: [String] = []
         /// Rules that stayed.
         var kept: [String] = []
+        /// (auto-fix) The rule the last failed run fitted. A rule is offered when the next failed run fits it again
+        /// ("died the same way twice"); a run that played clears it.
+        var seen: String?
 
         struct Trial: Codable, Equatable {
             var rule: String
@@ -289,6 +307,7 @@ enum AutoTuneCore {
             trial = try? c.decodeIfPresent(Trial.self, forKey: .trial)
             tried = (try? c.decodeIfPresent([String].self, forKey: .tried)) ?? []
             kept = (try? c.decodeIfPresent([String].self, forKey: .kept)) ?? []
+            seen = try? c.decodeIfPresent(String.self, forKey: .seen)
         }
     }
 
