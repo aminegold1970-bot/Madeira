@@ -82,6 +82,7 @@ enum IPadTestHooks {
             LogStore.shared.log("[ipad-hooks] \(host) ignored: not the iPad test build, or env.MADEIRA_IPAD_TEST_HOOKS is off")
             return true
         }
+        LogStore.shared.log("[ipad-hooks] link received: \(host)")   // (reached-gameplay) proves the URL reached the app
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         let app = items?.first(where: { $0.name == "steam" })?.value.flatMap { Int($0) }
         if host == "status" { writeStatus(); return true }
@@ -112,6 +113,7 @@ enum IPadTestHooks {
         guard enabled else { return }
         keepPreviousRunLog()
         startCommandFile()
+        startGameplayWatch()
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { export(steam: nil); writeStatus() }
     }
 
@@ -206,6 +208,135 @@ enum IPadTestHooks {
             }
             closeWhenDone(20)
         }
+    }
+
+
+    // MARK: reached gameplay (reached-gameplay)
+
+    /// Automatic "the game got past loading" check for iPad test sweeps. Once a second (main queue) it samples the
+    /// shown-present counter of the running game. When the game has shown at least 5 frames a second for 20 s in a row it
+    /// logs `[ipad-hooks] reached-gameplay: ...`, saves a screenshot and a small JSON file in
+    /// Documents/test-hooks/reached-gameplay/ (latest.json is always the newest) and never fires again for that game run.
+    /// Later, 20 s of fewer than 1 shown frame a second logs `[ipad-hooks] gameplay-lost` (and a recovery line).
+    /// HEURISTIC, not proof: a main menu that animates also presents frames, so the line is a candidate pass and the
+    /// screenshot is the human check. Off: env.MADEIRA_REACHED_GAMEPLAY = 0. Same gate as every hook (iPad ID + hooks flag).
+    private static var gpTimer: DispatchSourceTimer?
+    private static var gpGame: UUID?
+    private static var gpStart = Date()
+    private static var gpSamples: [(Date, UInt64)] = []
+    private static var gpDone = false
+    private static var gpLost = false
+    private static var gpTries = 0
+    private static var gpNextTry = Date.distantPast
+    private static let gpWindow: TimeInterval = 20
+    private static let gpMinFPS = 5.0
+    private static let gpMaxPictureTries = 6
+
+    static func startGameplayWatch() {
+        guard enabled, MadeiraConfig.flag("MADEIRA_REACHED_GAMEPLAY", fallback: true), gpTimer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: DispatchQueue.main)
+        t.schedule(deadline: .now() + 5, repeating: 1)
+        t.setEventHandler { gameplayTick() }
+        t.resume()
+        gpTimer = t
+        LogStore.shared.log("[ipad-hooks] reached-gameplay watch armed (env.MADEIRA_REACHED_GAMEPLAY = 0 turns it off)")
+    }
+
+    private static func gameplayTick() {
+        let model = LibraryModel.shared
+        guard let cur = model.current else { gpGame = nil; return }
+        let now = Date()
+        if cur != gpGame {
+            gpGame = cur; gpStart = now; gpSamples = []; gpDone = false; gpLost = false; gpTries = 0; gpNextTry = .distantPast
+        }
+        let shown = madeira_shown_frame_count()
+        gpSamples.append((now, shown))
+        gpSamples.removeAll { now.timeIntervalSince($0.0) > gpWindow + 10 }
+        // The newest sample that is at least one full window old.
+        guard let base = gpSamples.last(where: { now.timeIntervalSince($0.0) >= gpWindow }) else { return }
+        let secs = now.timeIntervalSince(base.0)
+        let fps = Double(shown &- base.1) / max(secs, 1)
+        if gpDone {
+            if !gpLost, fps < 1 {
+                gpLost = true
+                LogStore.shared.log("[ipad-hooks] gameplay-lost: \(gameTitle(cur)) shows \(String(format: "%.1f", fps)) frames/s over the last \(Int(secs)) s")
+            } else if gpLost, fps >= gpMinFPS {
+                gpLost = false
+                LogStore.shared.log("[ipad-hooks] gameplay-back: \(gameTitle(cur)) shows \(String(format: "%.1f", fps)) frames/s again")
+            }
+            return
+        }
+        guard fps >= gpMinFPS, now >= gpNextTry else { return }
+        // Frames are sustained. Take the picture; a black picture is retried every 10 s (the capture may also be black
+        // because UIKit cannot read a Metal layer: then after the last try the line says picture=black, frames only).
+        gpTries += 1
+        gpNextTry = now.addingTimeInterval(10)
+        let pic = captureScreen()
+        if let pic, pic.black, gpTries < gpMaxPictureTries { return }
+        gpDone = true
+        let run = now.timeIntervalSince(gpStart)
+        let entry = model.entries.first { $0.id == cur }
+        let app = entry?.steamAppID
+        let verdict: String
+        if let pic { verdict = pic.black ? "black (frames only)" : "ok (luma \(String(format: "%.2f", pic.mean)), spread \(String(format: "%.2f", pic.spread)))" }
+        else { verdict = "not captured (frames only)" }
+        LogStore.shared.log("[ipad-hooks] reached-gameplay: \(entry?.title ?? "?") (steam \(app.map(String.init) ?? "-")) "
+            + "\(String(format: "%.1f", fps)) frames/s over \(Int(secs)) s, \(Int(run)) s after start, picture \(verdict)")
+        guard let dir = testDir?.appendingPathComponent("reached-gameplay", isDirectory: true) else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
+        let stem = "\(app.map(String.init) ?? "game")-\(f.string(from: now))"
+        var shot: String?
+        if let jpeg = pic?.jpeg {
+            do { try jpeg.write(to: dir.appendingPathComponent(stem + ".jpg")); shot = stem + ".jpg" } catch { shot = nil }
+        }
+        let info: [String: Any] = [
+            "result": "reached-gameplay", "heuristic": true,
+            "note": "5+ shown frames/s for 20 s with the game running; a menu can pass too, check the screenshot",
+            "time": ISO8601DateFormatter().string(from: now), "title": entry?.title ?? "?",
+            "steam_app": app.map { $0 as Any } ?? NSNull(), "seconds_since_start": Int(run), "shown_fps": (fps * 10).rounded() / 10,
+            "picture": verdict, "mean_luma": pic.map { ($0.mean * 100).rounded() / 100 as Any } ?? NSNull(),
+            "screenshot": shot.map { $0 as Any } ?? NSNull(),
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent(stem + ".json"))
+            try? data.write(to: dir.appendingPathComponent("latest.json"))
+        }
+        // Keep the newest 60 files.
+        let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.lastPathComponent != "latest.json" }
+            .sorted { ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast)
+                    > ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) }
+        for old in files.dropFirst(60) { try? FileManager.default.removeItem(at: old) }
+    }
+
+    private static func gameTitle(_ id: UUID) -> String { LibraryModel.shared.entries.first { $0.id == id }?.title ?? "?" }
+
+    /// The key window as a JPEG plus a 16x16 brightness check (mean and spread, 0...1). `black` = nearly uniform and dark.
+    /// UNPROVEN on device: drawHierarchy may leave a CAMetalLayer out, which would read as black.
+    private static func captureScreen() -> (jpeg: Data, mean: Double, spread: Double, black: Bool)? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+        guard let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first, window.bounds.width > 0 else { return nil }
+        // Scale 1 (points, not pixels): a full-scale 2732x2048 render plus JPEG cost a frame or more on the main queue.
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+        }
+        guard let cg = image.cgImage, let jpeg = image.jpegData(compressionQuality: 0.6) else { return nil }
+        var px = [UInt8](repeating: 0, count: 16 * 16)
+        let ok = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 16,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.interpolationQuality = .low
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+            return true
+        }
+        guard ok else { return nil }
+        let vals = px.map { Double($0) / 255 }
+        let mean = vals.reduce(0, +) / Double(vals.count)
+        let spread = (vals.max() ?? 0) - (vals.min() ?? 0)
+        return (jpeg, mean, spread, mean < 0.03 && spread < 0.05)
     }
 
     // MARK: command file (no links needed)

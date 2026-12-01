@@ -913,6 +913,8 @@ unsigned long madeira_early_window_base, madeira_early_window_size;
 unsigned long madeira_early_pool_base, madeira_early_pool_size;
 unsigned long madeira_early_intruder_base, madeira_early_intruder_size;   /* ml1135 */
 unsigned madeira_early_intruder_tag, madeira_early_intruder_prot;
+unsigned long madeira_early_poolb_base, madeira_early_poolb_size;   /* [pool-b-hold] */
+unsigned madeira_early_poolb_state;   /* [pool-b-hold] 0 off, 1 held, 2 on but nothing held, 3 skipped */
 /* [win-occupants] up to 6 mappings inside [0x140000000,+480MB) seen at image load when the
  * window claim failed (FF Resonance, PEAK: a 4 MB tag-2 malloc region). Log-only. */
 struct madeira_win_occ madeira_early_win_occ[6];
@@ -1015,6 +1017,60 @@ __attribute__((constructor(101), used)) static void madeira_early_va_claim(void)
                 }
             }
             probe = start;
+        }
+    }
+    /* [pool-b-hold] the pool-split's second region (B) goes in the free run above the mapping
+     * the placeholder ended at (normally the main thread's stack, VM tag 30), below 0x180000000.
+     * Nothing held that run, and on some launches a 223MB read-write shared mapping made during
+     * game start landed in it (Halo MCC, 0.2.183: "[big-map] before pool request:
+     * 0x16f7b0000+223MB ... share=2", then "[pool-split] no free run of 64MB or more between the
+     * pool and 0x180000000", a 608MB single-region pool, 5068 "[jit-pool] EXHAUSTED" lines and a
+     * blank Xbox sign-in; the launch where it landed at 0x127f78000 got 848MB and drew the page).
+     * Hold the largest 16MB-aligned run (64MB..512MB) directly above that mapping, PROT_NONE, no
+     * memory cost. StikJITHelper releases it with the first placeholder, right before the pool
+     * request. Only when the first placeholder was obtained and the mapping above it is known.
+     * pool-b-hold-2 (laptop review): the stack is several regions (guard page, stack, argv/env
+     * strings, all VM tag 30), so the 16MB round-up of the FIRST region's end can fall inside the
+     * stack and every FIXED try failed. Walk the regions above it instead and hold the bottom of
+     * the first free run of 64MB or more (up to 512MB), at most 8 regions up.
+     * Default OFF: madeira.cfg pool-b-hold = 1 turns it on. madeira_early_poolb_state: 0 off,
+     * 1 held, 2 on but nothing held, 3 on but skipped (early-pool-above placeholder); StikJITHelper logs 2 and 3. */
+    if (madeira_early_pool_size && madeira_early_intruder_base && madeira_cfg_bool("pool-b-hold", 0)) {
+        vm_address_t probe = madeira_early_intruder_base;
+        int hop;
+        madeira_early_poolb_state = 2;
+        /* only above the first placeholder (early-pool-above can put it above its intruder) */
+        if (probe < madeira_early_pool_base + madeira_early_pool_size) { probe = 0x180000000ul; madeira_early_poolb_state = 3; }
+        for (hop = 0; hop < 8 && probe < 0x180000000ul && !madeira_early_poolb_base; hop++) {
+            vm_address_t ra = probe, start, end;
+            vm_size_t rs = 0;
+            natural_t depth = 0;
+            vm_region_submap_info_data_64_t info;
+            mach_msg_type_number_t cnt = VM_REGION_SUBMAP_INFO_COUNT_64;
+            if (vm_region_recurse_64(mach_task_self(), &ra, &rs, &depth, (vm_region_recurse_info_t)&info, &cnt) != KERN_SUCCESS)
+                break;
+            if (ra + rs <= probe) break;                       /* no progress: stop */
+            start = (ra + rs + (16ul << 20) - 1) & ~(vm_address_t)((16ul << 20) - 1);
+            if (start >= 0x180000000ul) break;
+            /* the free run [start, next region or 0x180000000) */
+            {
+                vm_address_t na = ra + rs; vm_size_t ns = 0; natural_t nd = 0;
+                vm_region_submap_info_data_64_t ni; mach_msg_type_number_t nc = VM_REGION_SUBMAP_INFO_COUNT_64;
+                end = 0x180000000ul;
+                if (vm_region_recurse_64(mach_task_self(), &na, &ns, &nd, (vm_region_recurse_info_t)&ni, &nc) == KERN_SUCCESS
+                    && na < end) end = na;
+            }
+            for (sz = 512ul << 20; sz >= (64ul << 20); sz -= (16ul << 20)) {
+                if (start + sz > end) continue;
+                a = start;
+                if (vm_allocate(mach_task_self(), &a, sz, VM_FLAGS_FIXED) == KERN_SUCCESS && a == start) {
+                    vm_protect(mach_task_self(), a, sz, 0, VM_PROT_NONE);
+                    madeira_early_poolb_base = a; madeira_early_poolb_size = sz;
+                    madeira_early_poolb_state = 1;
+                    break;
+                }
+            }
+            probe = ra + rs;
         }
     }
 }

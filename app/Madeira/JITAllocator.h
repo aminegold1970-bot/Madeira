@@ -117,6 +117,8 @@ extern unsigned long madeira_early_window_base;   /* 0x140000000 if held, else 0
 extern unsigned long madeira_early_window_size;
 extern unsigned long madeira_early_pool_base;     /* placeholder directly above the window (or, [early-pool], above the mapping that blocked it), else 0 */
 extern unsigned long madeira_early_intruder_base, madeira_early_intruder_size;   /* ml1135: first mapping above the window (above the placeholder when one was taken) */
+extern unsigned long madeira_early_poolb_base, madeira_early_poolb_size;   /* [pool-b-hold]: run above the stack held at image load for pool-split region B, else 0 */
+extern unsigned madeira_early_poolb_state;   /* [pool-b-hold] 0 off, 1 held, 2 on (pool-b-hold = 1) but nothing held, 3 on but skipped (early-pool-above) */
 extern unsigned madeira_early_intruder_tag, madeira_early_intruder_prot;
 struct madeira_win_occ { unsigned long base, size; unsigned tag, prot; };
 extern struct madeira_win_occ madeira_early_win_occ[6];

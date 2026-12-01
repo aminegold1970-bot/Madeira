@@ -47160,6 +47160,446 @@
           }
         }
       }
+    },
+    "Fix this game": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Spiel reparieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arreglar este juego"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 게임 고치기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrigir este jogo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исправить игру"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复此游戏"
+          }
+        }
+      }
+    },
+    "A fix is already being tried. Play the game once and Madeira will check it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Korrektur wird schon getestet. Spiel das Spiel einmal, dann prüft Madeira sie."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya se está probando un arreglo. Juega una vez y Madeira lo comprobará."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미 수정 사항을 시험하고 있습니다. 게임을 한 번 플레이하면 Madeira가 확인합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma correção já está em teste. Jogue uma vez e o Madeira vai verificá-la."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исправление уже проверяется. Запустите игру один раз, и Madeira его проверит."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在尝试一个修复。玩一次游戏，Madeira 会检查它。"
+          }
+        }
+      }
+    },
+    "Added to this game: %@. Start it again to try it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu diesem Spiel hinzugefügt: %@. Starte es erneut, um es auszuprobieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadido a este juego: %@. Inícialo de nuevo para probarlo."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 게임에 추가됨: %@. 다시 시작해서 시험해 보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionado a este jogo: %@. Inicie-o de novo para testar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавлено в эту игру: %@. Запустите её снова, чтобы проверить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已添加到此游戏：%@。再次启动以试用。"
+          }
+        }
+      }
+    },
+    "Madeira has no known fix to try for this game yet. Get Help (above) can look at it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für dieses Spiel kennt Madeira noch keine Korrektur. „Hilfe holen“ (oben) kann es sich ansehen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira aún no conoce ningún arreglo para este juego. «Obtener ayuda» (arriba) puede revisarlo."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira는 아직 이 게임에 시도할 수정 사항을 모릅니다. 위의 '도움 받기'에서 살펴볼 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Madeira ainda não conhece nenhuma correção para este jogo. “Obter ajuda” (acima) pode analisá-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira пока не знает исправлений для этой игры. «Получить помощь» (выше) может её проверить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira 还没有可用于此游戏的已知修复。上方的“获取帮助”可以查看。"
+          }
+        }
+      }
+    },
+    "Madeira saw %@ Tap to try its fix.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira hat Folgendes gesehen: %@ Tippe, um die Korrektur auszuprobieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira detectó: %@ Toca para probar su arreglo."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira가 발견함: %@ 탭하여 수정 사항을 시험해 보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Madeira viu: %@ Toque para testar a correção."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira заметила: %@ Нажмите, чтобы попробовать исправление."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira 发现：%@ 轻点以试用其修复。"
+          }
+        }
+      }
+    },
+    "Remove: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제거: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除：%@"
+          }
+        }
+      }
+    },
+    "Removed %d line(s) from %@ (Undo cannot bring them back: see the comment rows)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d Zeile(n) aus %@ entfernt (Rückgängig kann sie nicht wiederherstellen: siehe die Kommentarzeilen)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se quitaron %d línea(s) de %@ (Deshacer no puede recuperarlas: mira las filas de comentario)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@에서 %1$d줄을 제거했습니다('되돌리기'로 복구할 수 없습니다: 주석 행을 보세요)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d linha(s) removida(s) de %@ (Desfazer não pode trazê-las de volta: veja as linhas de comentário)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалено строк из %2$@: %1$d («Отменить» их не вернёт: см. строки-комментарии)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从 %2$@ 移除 %1$d 行（撤销无法恢复它们：请看注释行）"
+          }
+        }
+      }
+    },
+    "Taken out again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wieder entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitado de nuevo."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 제거했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removido de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Снова удалено."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已再次移除。"
+          }
+        }
+      }
+    },
+    "Tries the one known fix Madeira found after this game failed the same way twice.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probiert die eine bekannte Korrektur, die Madeira gefunden hat, nachdem dieses Spiel zweimal auf dieselbe Weise gescheitert ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba el único arreglo conocido que Madeira encontró después de que este juego fallara dos veces de la misma forma."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 게임이 같은 방식으로 두 번 실패한 뒤 Madeira가 찾은 알려진 수정 사항 하나를 시험합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testa a única correção conhecida que o Madeira encontrou depois que este jogo falhou duas vezes do mesmo jeito."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пробует единственное известное исправление, которое Madeira нашла после двух одинаковых сбоев этой игры."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尝试 Madeira 在此游戏以相同方式失败两次后找到的那个已知修复。"
+          }
+        }
+      }
+    },
+    "It closed the same way twice. Madeira knows one fix to try.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurde zweimal auf dieselbe Weise beendet. Madeira kennt eine Korrektur, die du versuchen kannst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se cerró de la misma forma dos veces. Madeira conoce un arreglo que se puede probar."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "같은 방식으로 두 번 종료되었습니다. Madeira가 시도해 볼 수정 사항을 하나 알고 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ele fechou do mesmo jeito duas vezes. O Madeira conhece uma correção para tentar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Игра дважды закрылась одинаково. Madeira знает одно исправление, которое можно попробовать."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它以相同方式关闭了两次。Madeira 知道一个可以尝试的修复。"
+          }
+        }
+      }
+    },
+    "Madeira has no known fix to try for this game yet. Get Help (below) can look at it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für dieses Spiel kennt Madeira noch keine Korrektur. „Hilfe holen“ (unten) kann es sich ansehen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira aún no conoce ningún arreglo para este juego. «Obtener ayuda» (abajo) puede revisarlo."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira는 아직 이 게임에 시도할 수정 사항을 모릅니다. 아래의 '도움 받기'에서 살펴볼 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Madeira ainda não conhece nenhuma correção para este jogo. “Obter ajuda” (abaixo) pode analisá-lo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira пока не знает исправлений для этой игры. «Получить помощь» (ниже) может её проверить."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira 还没有可用于此游戏的已知修复。下方的“获取帮助”可以查看。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

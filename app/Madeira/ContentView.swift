@@ -2834,7 +2834,13 @@ struct ContentView: View {
     /// Then the Steam game the last run's game asked to start (NextSteamApp), or else the
     /// game whose Play the last run held for a restart (NextLibraryGame).
     private func launchPendingShortcut() {
-        guard library.enabled, library.current == nil else { return }
+        guard library.enabled, library.current == nil else {
+            // (reached-gameplay) a hook launch must never wait silently (pendingSteam is only ever set by the iPad test hooks).
+            if let waiting = ShortcutRouter.shared.pendingSteam {
+                LogStore.shared.log("[ipad-hooks] launch of Steam app \(waiting) is waiting: library.enabled=\(library.enabled) game running=\(library.current != nil)")
+            }
+            return
+        }
         // (ipad-test-hooks) madeira://launch?steam=<appid>: only ever set on the iPad test build (IPadTestHooks.handle).
         if let appID = ShortcutRouter.shared.pendingSteam {
             ShortcutRouter.shared.pendingSteam = nil
@@ -2843,7 +2849,13 @@ struct ContentView: View {
                 LogStore.shared.log("[ipad-hooks] launch: Steam app \(appID) is not in the library: not started", level: .error); return
             }
             LogStore.shared.log("[ipad-hooks] launch: starting Steam app \(appID) (\(entry.title))")
-            launchLibraryEntry(entry); return
+            launchLibraryEntry(entry)
+            // (reached-gameplay) say 6 s later whether a session really started (JIT, Steam Cloud and drive holds end a start quietly).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                LogStore.shared.log("[ipad-hooks] launch check 6 s after Play: game running=\(library.current != nil) jit=\(StikJITHelper.ready) "
+                    + "error=\(library.error ?? "none")")
+            }
+            return
         }
         if let exe = ShortcutRouter.shared.pendingExe {
             ShortcutRouter.shared.pendingExe = nil
@@ -3157,6 +3169,7 @@ struct ContentView: View {
                 // game's LibraryPrefs switches before, on the main thread (Game details
                 // writes those). Either one turns a switch on.
                 Self.reassertBCDSwitches(profile)
+                GameOnlyProbes.apply(profile)   // (game-only-probes) other games' log-only probes off
                 logStore.log("[launch-route] library profile applied")
                 // madeira-bcd: a Dock session of one-time installs runs without the game's
                 // address-space holds, which leave its 32-bit setups no room.
@@ -3167,6 +3180,7 @@ struct ContentView: View {
                 }
             } else {
                 _ = try? MadeiraConfig.applyGame(nil)   // no library game: no game's own lines
+                GameOnlyProbes.apply(nil)               // (game-only-probes) clears a library launch's probe switches
             }
 
             // [exe-window-auto] A library launch (not Dock) measures the game's own fixed-base

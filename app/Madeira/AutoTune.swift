@@ -199,9 +199,15 @@ enum AutoTune {
                     }
                 }
                 save(s, windowsPath)
+                // (stopped-fix) The "Stopped" box was set up before this scan finished: let it catch up with the offer.
+                MainActor.assumeIsolated { GetHelpCenter.shared.autoTuneJudged(windowsPath) }
             }
         }
     }
+
+    /// (stopped-fix) Posted with the game's windowsPath as object after Fix this game changed its config outside
+    /// the game page (the Stopped box), so an open page reloads its config text and does not write the old one back.
+    static let configChanged = Notification.Name("madeiraAutoTuneConfigChanged")
 
     // MARK: The card's buttons (step 3)
 

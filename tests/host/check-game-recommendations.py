@@ -643,7 +643,7 @@ assert 'Button("Reset to Recommended"' not in detail[detail.index('    var body:
 assert detail.index('Button("Remove from library"') < detail.index('Button("Reset to Recommended"')
 assert 'if let error { Section' in detail
 # One UI (Nov 10): B on the game's page (lookBack) does nothing while the Reset question is up.
-assert '!remove, !confirmReset, !confirmSteamUninstall else { return }' in library
+assert '!remove, !confirmReset, !confirmResetQuick, !confirmSteamUninstall else { return }' in library   # game-page-fix: its own Reset question too
 launch = block(content, '    private func launchLibraryEntry(_ entry: LibraryEntry) {', '\n    }\n')
 assert launch.index('if GameRecommendations.prepare(&entry, new: isNew) { library.save(entry) }') < launch.index('BCDLaunch.applyLibrary(entry)')
 for name in ('GameRecommendations.swift', 'GameRecommendationsApply.swift'):

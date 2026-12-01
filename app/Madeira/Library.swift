@@ -684,6 +684,9 @@ struct LibraryEntry: Codable, Identifiable {
         guard startsSteamGameDirectly, let program = steamProgram, !program.isEmpty else { return relativePath }
         return relativePath + "/" + program
     }
+    /// (jit-pool-auto-launcher) The program a launch starts, for the launcher check; "" for a Steam game started
+    /// through Madeira Dock, where launchRelativePath is only the install folder (its name says nothing).
+    var jitPoolAutoProgram: String { steamAppID != nil && !startsSteamGameDirectly ? "" : launchRelativePath }
     var launchWindowsPath: String { "C:\\" + launchRelativePath.replacingOccurrences(of: "/", with: "\\") }
     /// "The game"'s working folder as a Windows path, or nil for the program's own folder.
     var steamWorkingWindowsPath: String? {
@@ -2064,7 +2067,7 @@ final class LibraryModel: ObservableObject {
         if !poolAutoChecked, JITPoolMeter.current.exhausted > 0 {
             poolAutoChecked = true
             if let entry = activeEntry, entry.desktop != true, entries.contains(where: { $0.id == entry.id }) {
-                let added = JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title)
+                let added = JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title, program: entry.jitPoolAutoProgram)
                 if added { AutoTune.startTrial(rule: "jit-pool-auto", windowsPath: entry.windowsPath, title: entry.title) }   // (auto-fix)
                 // Still on the starting screen: the game's program or a DLL found no room, so
                 // the start has failed. Say so now with Close Madeira, instead of a screen that
@@ -2966,6 +2969,9 @@ struct LibraryDetail: View {
     /// (GameRecommendations.swift), and the question before Reset to Recommended.
     @State private var recommended: GameRecommendation?
     @State private var confirmReset = false
+    /// (game-page-fix) The game page's own Reset to Recommended question, and the words under its buttons.
+    @State private var confirmResetQuick = false
+    @State private var quickFixNote = ""
     /// (compat-report) "Copied" on the button for 2 s after a tap.
     @State private var compatCopied = false
     /// (debug-logging) "Copied" on Copy debug info for 2 s after a tap (test bundle only).
@@ -7294,7 +7300,7 @@ struct NewLookPadHints: View {
 extension LibraryDetail {
     /// B on the game page: back a page, else close it (not while one of its sheets is up).
     fileprivate func lookBack() {
-        guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmSteamUninstall else { return }
+        guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmResetQuick, !confirmSteamUninstall else { return }
         // B takes the top page off the tab's stack (this page, or one of its pages over it).
         model.save(entry)
         stack.back()
@@ -7363,6 +7369,45 @@ extension LibraryDetail {
         .onChange(of: playFrame) { old, new in if old == .zero, new != .zero { autoPlayIfAsked() } }
     }
 
+    /// (game-page-fix) "Fix this game" and "Reset to Recommended" right under Play, same wording and same actions as in
+    /// Advanced (which keeps its own copies). env.MADEIRA_GAME_PAGE_FIX = 0 takes the row off the page.
+    @ViewBuilder var gamePageFixRow: some View {
+        if MadeiraConfig.flag("MADEIRA_GAME_PAGE_FIX") {
+            HStack(spacing: 10) {
+                // Same switches as Advanced's Fix this game (GetHelp.enabled, auto-tune, MADEIRA_AUTO_FIX_BUTTON); not for desktop entries.
+                if GetHelp.enabled, AutoTune.enabled, MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON"), entry.desktop != true {
+                    Button { quickFix() } label: {
+                        Label("Fix this game", systemImage: "wrench.and.screwdriver").frame(maxWidth: .infinity)
+                    }
+                    .padItem("gp-fix", cornerRadius: 12, inset: -4) { quickFix() }
+                }
+                // Reset to Recommended: shown for every entry, as in Advanced.
+                Button { confirmResetQuick = true } label: {
+                    Label("Reset to Recommended", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity)
+                }
+                .padItem("gp-reset", cornerRadius: 12, inset: -4) { confirmResetQuick = true }
+            }
+            .buttonStyle(.bordered)
+            .confirmationDialog(GameRecommendations.question(recommended, desktop: entry.desktop == true),
+                                isPresented: $confirmResetQuick, titleVisibility: .visible) {
+                Button("Reset", role: .destructive) { quickFixNote = ""; resetToRecommended() }
+            }
+            if !quickFixNote.isEmpty { Text(quickFixNote).font(.footnote).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func quickFix() {
+        switch AutoTune.fixThisGame(windowsPath: entry.windowsPath, title: entry.title) {
+        case .applied(let lines):
+            quickFixNote = String(format: L("Added to this game: %@. Start it again to try it."), lines.joined(separator: "; "))
+            reloadBCD()
+        case .trying:
+            quickFixNote = L("A fix is already being tried. Play the game once and Madeira will check it.")
+        case .nothing:
+            quickFixNote = L("Madeira has no known fix to try for this game yet. Get Help (below) can look at it.")
+        }
+    }
+
     /// Starts the game when the page was opened by X on its cover (NewLook.autoPlay).
     private func autoPlayIfAsked() {
         guard NewLook.autoPlay == entry.id else { return }
@@ -7417,6 +7462,10 @@ extension LibraryDetail {
                         if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                         LibraryBadges(entry: entry)
                         playButton.frame(maxWidth: 360)
+                            .onReceive(NotificationCenter.default.publisher(for: AutoTune.configChanged)) { n in
+                                if (n.object as? String) == entry.windowsPath { reloadBCD() }
+                            }
+                        gamePageFixRow.frame(maxWidth: 360)
                     }
                 }
             } else {
@@ -7430,6 +7479,10 @@ extension LibraryDetail {
                 if !info.isEmpty { Text(info).font(.subheadline).foregroundStyle(.secondary) }
                 LibraryBadges(entry: entry)
                 playButton
+                    .onReceive(NotificationCenter.default.publisher(for: AutoTune.configChanged)) { n in
+                        if (n.object as? String) == entry.windowsPath { reloadBCD() }
+                    }
+                gamePageFixRow
             }
             // A game Valve's client starts (Madeira Dock): can it start without a connection?
             if DockOffline.enabled, let appID = entry.steamAppID, !entry.startsSteamGameDirectly {

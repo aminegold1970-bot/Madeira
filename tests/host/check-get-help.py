@@ -61,7 +61,7 @@ check('.padItem("gp-help", cornerRadius: 12, inset: -6) { getHelp = true }' in l
       "the Get Help row on the game's page: a tap or A on the controller's highlight opens it")
 check('.getHelpSheet($getHelp, entry: entry) { reloadBCD() }' in lib, 'the page reads the config again after the sheet')
 check('GetHelpUndoSection(windowsPath: entry.windowsPath' in lib, 'Undo Get Help on the Advanced page')
-check('guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmSteamUninstall' in lib, 'the page leaves the controller to the sheet while it is open')
+check('guard !getHelp, !leaving, !findCover, !importCover, !remove, !confirmReset, !confirmResetQuick, !confirmSteamUninstall' in lib, 'the page leaves the controller to the sheet while it is open')
 check('.modifier(GetHelpOffer(play: play))' in lib, 'the library shows the offer (and starts Play Again)')
 # 3b. (get-help-auto) Get Help opens by itself after a launch error, and walks through the answer.
 check('.modifier(GetHelpStartScreen())' in lib, 'the starting screen hosts its own Get Help sheet')
@@ -167,8 +167,8 @@ check('"get-help-consented-2"' in view, 'players who agreed to the old screen se
 check('7 days' not in view, 'no screen still promises "only 7 days, only if ticked"')
 
 # (fix-check) "Did the fix work?" after the next play since Apply, sent to the results log.
-check('GetHelp.watchFix(requestID: id, windowsPath: windowsPath' in view and 'if case .added = result' in view,
-      'only a real Apply (lines added) waits for the next play, with the answer\'s id')
+check('GetHelp.watchFix(requestID: id, windowsPath: windowsPath' in view and 'if result.changedConfig, case .answer(let answer) = phase' in view,
+      'only an Apply that changed the config (lines added or removed, 183 gethelp-remove-lines) waits for the next play, with the answer\'s id')
 check('stopWatching(windowsPath)' in view[view.index('static func undo('):], 'Undo stops the question')
 check('urlRequest("result", key: key' in view and '"request_id": check.requestID' in view and '"worked"' in view
       and '"ran_seconds"' in view and '"ended"' in view, 'POST /result sends only the id, the answer, how long and how it ended')

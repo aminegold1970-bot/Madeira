@@ -182,6 +182,8 @@ extern volatile int madeira_diag_enabled;
  * this file that decides handling asks these as well; both are 0 without it. */
 extern int ios_jit_low_contains( uintptr_t a );
 extern int ios_jit_low_rw_contains( uintptr_t a );
+/* pool-pair-below: in the pool's RX span and not in a hole (virtual_ios.c); the exe window can sit in the hole */
+extern int ios_jit_rx_in_pool( uintptr_t a );
 extern uintptr_t ios_jit_low_rx_global;
 extern size_t ios_jit_low_size_global;
 
@@ -2365,7 +2367,8 @@ static uintptr_t ios_write_alias( uintptr_t addr )
     uintptr_t rw = (uintptr_t)ios_jit_rw_base_global;
     size_t size = ios_jit_pool_size_global;
 
-    if (rx && rw && ((addr >= rx && addr - rx < size) || ios_jit_low_contains( addr )))
+    (void)size;
+    if (rx && rw && (ios_jit_rx_in_pool( addr ) || ios_jit_low_contains( addr )))
         return rw + (addr - rx);
     return ios_jit_anon_alias_lookup( addr );
 }
@@ -2384,7 +2387,8 @@ static int ios_alias_write_is_trapped( uintptr_t addr )
     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
     int prot;
 
-    if ((rx && addr >= rx && addr - rx < ios_jit_pool_size_global) || ios_jit_low_contains( addr )) return 0;
+    if (ios_jit_rx_in_pool( addr ) || ios_jit_low_contains( addr )) return 0;   /* pool-pair-below: a hole is not pool */
+    (void)rx;
     prot = ios_page_expected_prot( (const void *)addr );
     return prot >= 0 && !(prot & PROT_WRITE);
 }
@@ -3099,7 +3103,7 @@ static int ios_fault_pc_is_jit( uint64_t pc )
     extern size_t ios_jit_pool_size_global;
     uint64_t rx = (uint64_t)(uintptr_t)ios_jit_rx_base_global;
 
-    return (rx && pc >= rx && pc < rx + ios_jit_pool_size_global) || ios_jit_low_contains( (uintptr_t)pc );
+    return (rx && ios_jit_rx_in_pool( (uintptr_t)pc )) || ios_jit_low_contains( (uintptr_t)pc );   /* pool-pair-below */
 }
 
 /* A checked read (mach_vm_read_overwrite): 1 when all len bytes at addr were read. Never faults. */
@@ -3432,7 +3436,8 @@ int ios_store_split_crossing( uint32_t insn, arm_thread_state64_t *st,
         unsigned len = bytes - done;
         a = ea + done;
         if (len > 0x4000 - (a & 0x3fff)) len = 0x4000 - (unsigned)(a & 0x3fff);
-        part_rw[parts] = (rx && rw && len <= sz && a >= rx && a - rx <= sz - len)
+        part_rw[parts] = (rx && rw && len <= sz && a >= rx && a - rx <= sz - len && ios_jit_rx_in_pool( (uintptr_t)a ) &&
+                           ios_jit_rx_in_pool( (uintptr_t)(a + len - 1) ))   /* pool-pair-below: not a hole */
                          ? rw + (a - rx) : ios_write_alias( (uintptr_t)a );
         if (part_rw[parts] && ios_write_alias( a + len - 1 ) != part_rw[parts] + len - 1)
             return -1;
@@ -4261,7 +4266,8 @@ static void *ios_mach_exception_thread( void *arg )
                     /* madeira-bcd pool-low: region C is pool code too (nothing there
                      * is an image, so this branch does nothing for it -- as for the
                      * tail -- instead of trying an image translation) */
-                    if ((fault_pc >= jit_rx && fault_pc < jit_rx + jit_sz) ||
+                    (void)jit_rx; (void)jit_sz;
+                    if (ios_jit_rx_in_pool( (uintptr_t)fault_pc ) ||
                         ios_jit_low_contains( (uintptr_t)fault_pc ))
                     {
                         /* Exec fault IN JIT pool — only fixable if in .text (x18 issue) */
@@ -4836,7 +4842,7 @@ static void *ios_mach_exception_thread( void *arg )
 
                 /* madeira-bcd pool-low: FEX code in region C is backpatched the same
                  * way; its alias is at the same distance, so rw + (pc - rx) holds. */
-                if (rx && rw && sz && ((fault_pc >= rx && fault_pc < rx + sz) ||
+                if (rx && rw && sz && (ios_jit_rx_in_pool( (uintptr_t)fault_pc ) ||
                                        ios_jit_low_contains( (uintptr_t)fault_pc )))
                 {
                     uintptr_t rw_pc = rw + (fault_pc - rx);
@@ -5502,7 +5508,7 @@ static void *ios_mach_exception_thread( void *arg )
                  * keeps the bounds checks below to C's own extent. */
                 int in_low = rx && rw && sz && ios_jit_low_contains( (uintptr_t)fault_addr );
                 int in_jit = (rx && rw && sz &&
-                              fault_addr >= rx && fault_addr < rx + sz) || in_low;
+                              ios_jit_rx_in_pool( (uintptr_t)fault_addr )) || in_low;   /* pool-pair-below: not a hole */
                 if (in_jit) {
                     rw_addr = rw + (fault_addr - rx);
                 } else {
@@ -6093,7 +6099,8 @@ static void *ios_mach_exception_thread( void *arg )
                                 unsigned len = bytes - done;
                                 a = ea + done;
                                 if (len > 0x4000 - (a & 0x3fff)) len = 0x4000 - (unsigned)(a & 0x3fff);
-                                part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len)
+                                part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len && ios_jit_rx_in_pool( (uintptr_t)a ) &&
+                                                  ios_jit_rx_in_pool( (uintptr_t)(a + len - 1) ))   /* pool-pair-below */
                                                  ? rw + (a - rx) : ios_jit_anon_alias_lookup( (uintptr_t)a );
                                 if (!part_rw[parts]) break;
                                 if (honor_guest_prot && ios_er_split_trap_on() &&
@@ -6185,7 +6192,8 @@ static void *ios_mach_exception_thread( void *arg )
                                 unsigned len = bytes - done;
                                 a = ea + done;
                                 if (len > 0x4000 - (a & 0x3fff)) len = 0x4000 - (unsigned)(a & 0x3fff);
-                                part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len)
+                                part_rw[parts] = (rx && rw && sz && a >= rx && a - rx <= sz - len && ios_jit_rx_in_pool( (uintptr_t)a ) &&
+                                                  ios_jit_rx_in_pool( (uintptr_t)(a + len - 1) ))   /* pool-pair-below */
                                                  ? rw + (a - rx) : ios_jit_anon_alias_lookup( (uintptr_t)a );
                                 if (!part_rw[parts]) break;
                                 if (honor_guest_prot && ios_er_split_trap_on() &&
@@ -7019,7 +7027,7 @@ wx_done: ;
                     extern void *ios_jit_rx_base_global;
                     extern size_t ios_jit_pool_size_global;
                     uint64_t rx = (uint64_t)(uintptr_t)ios_jit_rx_base_global;
-                    int in_pool_rx = (rx && fa >= rx && fa < rx + ios_jit_pool_size_global) ||
+                    int in_pool_rx = (rx && ios_jit_rx_in_pool( (uintptr_t)fa )) ||
                                      ios_jit_low_contains( (uintptr_t)fa );   /* madeira-bcd pool-low */
                     int in_band    = ios_in_fex_arena( fa );   /* ml1298b */
 
@@ -9377,7 +9385,7 @@ NTSTATUS signal_set_full_context( CONTEXT *context )
         /* madeira-bcd pool-low: FEX's code buffers in region C are pool code
          * too -- a resume there bounced through the emulation dispatcher would
          * make the guest "execute" FEX's own code. */
-        if ((rx && psz && frame->pc >= rx && frame->pc < rx + psz) ||
+        if ((rx && psz && ios_jit_rx_in_pool( (uintptr_t)frame->pc )) ||   /* pool-pair-below: a hole (exe window) is guest code */
             ios_jit_low_contains( (uintptr_t)frame->pc ))
         {
             static int bounce_saved;
@@ -11696,11 +11704,10 @@ static inline void ios_fixup_x18_for_return( ucontext_t *context )
 
     uintptr_t pc = PC_sig(context);
     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
-    size_t sz = ios_jit_pool_size_global;
 
     /* madeira-bcd pool-low: FEX code in region C needs x18 back exactly like
      * the pool tail's */
-    if ((rx && pc >= rx && pc < rx + sz) || ios_jit_low_contains( pc ))
+    if ((rx && ios_jit_rx_in_pool( (uintptr_t)pc )) || ios_jit_low_contains( pc ))
     {
         REGn_sig(17, context) = pc;
         PC_sig(context) = (uintptr_t)ios_my_trampoline;
@@ -11715,8 +11722,7 @@ static inline void ios_track_signal( int sig, ucontext_t *context )
     ios_signal_last = sig;
     uintptr_t pc = PC_sig(context);
     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
-    size_t sz = ios_jit_pool_size_global;
-    if ((rx && pc >= rx && pc < rx + sz) || ios_jit_low_contains( pc ))   /* madeira-bcd pool-low */
+    if ((rx && ios_jit_rx_in_pool( (uintptr_t)pc )) || ios_jit_low_contains( pc ))   /* madeira-bcd pool-low */
         ios_signal_in_pe++;
 }
 
@@ -14200,14 +14206,13 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
         extern size_t ios_jit_pool_size_global;
         uintptr_t sg_pc = (uintptr_t)PC_sig(context);
         uintptr_t sg_rx = (uintptr_t)ios_jit_rx_base_global;
-        size_t sg_sz = ios_jit_pool_size_global;
 
         /* ml939: only for a NON-pool PC. A pool PC has to resume through the
          * x18 trampoline, which clobbers x17 = FEX's callret stack pointer, so
          * servicing it here would trade a clean fault for silent FEX-state
          * corruption -- measured in ml938. Those come through the Mach handler
          * instead, which sets thread state directly. */
-        if (!(sg_rx && sg_pc >= sg_rx && sg_pc < sg_rx + sg_sz) &&
+        if (!(sg_rx && ios_jit_rx_in_pool( (uintptr_t)sg_pc )) &&   /* pool-pair-below */
             !ios_jit_low_contains( sg_pc ) &&   /* madeira-bcd pool-low: region C is a pool PC too */
             ios_subfloor_service( context, siginfo->si_addr, "segv", ios_jit_current_peb() ))
         {
@@ -16138,8 +16143,7 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
          * data bytes for thousands of faults. Log diagnostics and crash. */
         {
             uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
-            size_t pool_sz = ios_jit_pool_size_global;
-            if ((rx && (uintptr_t)pc >= rx && (uintptr_t)pc < rx + pool_sz) ||
+            if ((rx && ios_jit_rx_in_pool( (uintptr_t)pc )) ||   /* pool-pair-below: an exe page in the pool hole is not pool */
                 ios_jit_low_contains( (uintptr_t)pc ))   /* madeira-bcd pool-low */
             {
                 extern volatile uint64_t g_wine_return_pc;
@@ -16272,7 +16276,7 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
 
         /* madeira-bcd pool-low: a store into region C goes through its alias at
          * the same distance (rw_addr below holds for it unchanged) */
-        if ((rx && fault >= rx && fault < rx + pool_sz) || (rx && rw && ios_jit_low_contains( fault )))
+        if ((rx && ios_jit_rx_in_pool( (uintptr_t)fault )) || (rx && rw && ios_jit_low_contains( fault )))   /* pool-pair-below: the hole's RW alias is PROT_NONE */
         {
             uintptr_t rw_addr = fault - rx + rw;
             uint32_t insn = *(uint32_t *)(uintptr_t)PC_sig(bus_ctx);
@@ -16365,7 +16369,7 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
          *
          * Order: wine repair first; then a safe readability probe decides
          * honest-AV (unreadable) vs genuine-alignment 80000002 (readable). */
-        if (!is_exec_fault && !(rx && fault >= rx && fault < rx + pool_sz) &&
+        if (!is_exec_fault && !(rx && ios_jit_rx_in_pool( (uintptr_t)fault )) &&   /* pool-pair-below: a hole fault is repaired like any other */
             !(rx && rw && ios_jit_low_contains( fault )))   /* madeira-bcd pool-low */
         {
             EXCEPTION_RECORD vrec = { EXCEPTION_ACCESS_VIOLATION };

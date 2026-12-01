@@ -621,6 +621,9 @@ enum StikJITHelper {
         // pool would have had, for the check after the request.
         var pairA: (base: vm_address_t, size: vm_address_t)? = nil
         var pairSingle = 0
+        var pairBelow = false   // pool-pair-below: A below the window, B above it
+        let pairBelowOn = ["1", "on", "true", "yes"].contains((MadeiraConfig.gameValue("pool-pair-below")
+            ?? MadeiraConfig.get("pool-pair-below") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
         let earlyPoolBase = vm_address_t(madeira_early_pool_base)
         let earlyPoolSize = vm_address_t(madeira_early_pool_size)
         if earlyPoolBase != 0 && earlyPoolReleased {
@@ -631,6 +634,18 @@ enum StikJITHelper {
             earlyPoolReleased = true
             LogStore.shared.log(String(format: "ml1040: released the early pool placeholder 0x%lx+%luMB for the debugger",
                                        Int(earlyPoolBase), Int(earlyPoolSize >> 20)))
+            // [pool-b-hold] (JITAllocator.c): the run above the main thread's stack, held
+            // since image load so nothing lands where pool-split's region B goes.
+            if madeira_early_poolb_base != 0 {
+                vm_deallocate(mach_task_self_, vm_address_t(madeira_early_poolb_base), vm_size_t(madeira_early_poolb_size))
+                LogStore.shared.log(String(format: "[pool-b-hold] rev=pool-b-hold-2 released 0x%lx+%luMB (held since image load for region B; on because madeira.cfg has pool-b-hold = 1)",
+                                           Int(madeira_early_poolb_base), Int(madeira_early_poolb_size >> 20)))
+            } else if madeira_early_poolb_state == 2 {
+                LogStore.shared.log(String(format: "[pool-b-hold] rev=pool-b-hold-2 on, but nothing was held at image load: no free run of 64MB or more within 8 regions above 0x%lx, below 0x180000000",
+                                           Int(madeira_early_intruder_base)), level: .error)
+            } else if madeira_early_poolb_state == 3 {
+                LogStore.shared.log("[pool-b-hold] rev=pool-b-hold-2 on, but skipped: the placeholder was taken above a blocking mapping (early-pool-above), so there is no run above the stack to hold")
+            }
             // madeira-bcd: what the placeholder ran into at image load. Normally the
             // main thread's stack (VM tag 30); anything else that low splits the pool.
             if madeira_early_intruder_base != 0 {
@@ -828,9 +843,43 @@ enum StikJITHelper {
                             bestB = (base: bRun.base, size: bFit)
                         }
                     }
+                    // [pool-pair-below] OPT-IN (`pool-pair-below = 1` in the game's file or madeira.cfg; default off): when no
+                    // pair above the window beats the single run, take region A BELOW the window and B above it, the window
+                    // lying in the hole between them (RE Requiem 182: 364MB below + 286MB above = 650MB, against 352MB). Region A
+                    // is a run below the window, B is as takeSecondRegion picks it (the largest run above A, which must lie
+                    // above the window), and pool-mid = 1 may still add the run between them. The pair is used only when it
+                    // beats the single run by 64MB or more; the placement checks and the fallback below are the pool-pair ones.
+                    if pairA == nil && pairBelowOn {
+                        let winEnd = exeWinBase + exeWinSize
+                        for run in holes where run.base + run.size <= exeWinBase {
+                            let aFit = min(poolRunSize(available: run.size, wanted: vm_address_t(poolSize), pageFit: pageFit),
+                                           vm_address_t(poolSize))
+                            guard aFit >= 64 << 20, aFit < vm_address_t(poolSize) else { continue }
+                            let aEnd = run.base + aFit
+                            var bRun: (base: vm_address_t, size: vm_address_t) = (base: aEnd, size: run.base + run.size - aEnd)
+                            for h in holes where h.base > run.base && h.base < ceiling && min(h.base + h.size, ceiling) - h.base > bRun.size {
+                                bRun = (base: h.base, size: min(h.base + h.size, ceiling) - h.base)
+                            }
+                            guard bRun.base >= winEnd else { continue }
+                            let bFit = poolRunSize(available: bRun.size, wanted: vm_address_t(poolSize) - aFit, pageFit: pageFit)
+                            if bFit >= 64 << 20 && aFit + bFit >= singleFit + 64 << 20 && aFit + bFit > best {
+                                best = aFit + bFit
+                                pairA = (base: run.base, size: aFit)
+                                bestB = (base: bRun.base, size: bFit)
+                                pairBelow = true
+                            }
+                        }
+                        if pairBelow {
+                            LogStore.shared.log(String(format: "[pool-pair-below] A=0x%lx+%luMB below the window, B=0x%lx+%luMB above it, "
+                                + "total=%luMB (single best was %luMB at 0x%lx; pool-pair-below = 0 turns this off)",
+                                Int(pairA!.base), Int(pairA!.size >> 20), Int(bestB.base), Int(bestB.size >> 20),
+                                Int(best >> 20), Int(singleFit >> 20), Int(s.base)), level: .success)
+                        }
+                    }
                     if let pa = pairA {
                         pairSingle = Int(singleFit)
                         poolSize = Int(pa.size)
+                        if !pairBelow {
                         LogStore.shared.log(String(format: "[pool-split] ml1036 pair above the window: A=0x%lx+%luMB B=0x%lx+%luMB "
                             + "total=%luMB (single best was %luMB at 0x%lx, %@; "
                             + "pool-pair = 0 turns this off)",
@@ -839,6 +888,7 @@ enum StikJITHelper {
                             s.base + s.size <= exeWinBase ? "below the window, where the pool cannot split"
                                                           : "above the window, with a run below it the split could not reach"),
                             level: .success)
+                        }
                         if best < 500 << 20 {
                             LogStore.shared.log("⚠️ SMALL JIT POOL (\(best >> 20)MB) on this launch: expect ~1 s freezes in heavy games. "
                                 + "Quit and relaunch the app for a smooth session.", level: .error)
@@ -960,7 +1010,7 @@ enum StikJITHelper {
             let got = vm_address_t(bitPattern: p)
             if got == pa.base {
                 pairSecond = takeSecondRegion(above: got + vm_address_t(poolSize), want: requestedPoolSize - poolSize, pageFit: pageFit,
-                                              exeWindow: (exeWinBase, exeWinSize))
+                                              exeWindow: (exeWinBase, exeWinSize), gapMayHoldWindow: pairBelow)
             }
             if let second = pairSecond {
                 let midNote = poolMid.map { String(format: ", region M 0x%lx+%luMB (pool-mid)", Int($0.base), Int($0.size >> 20)) } ?? ""
@@ -974,7 +1024,9 @@ enum StikJITHelper {
                     : String(format: "region A landed at 0x%lx, not 0x%lx", Int(got), Int(pa.base))
                 LogStore.shared.log("[pool-split] ml1036 pair FAILED: \(why) — falling back to the single-region "
                     + "\(pairSingle >> 20)MB pool", level: .error)
-                if pairSingle > poolSize {
+                // pool-pair-below: when A sits at its run and only B was not taken, A alone is as large as the single
+                // run (the same run), and the replacement request would have to fit around A: keep A, B stays refused.
+                if pairSingle > poolSize && !(pairBelow && got == pa.base) {
                     // A region that missed A's run may sit in the hole the single pool
                     // needs: give it back first. Region A at its run stays held until the
                     // replacement is good (it cannot be in the way: it is above the window).
@@ -1544,7 +1596,8 @@ enum StikJITHelper {
     /// nothing else lands inside the pool's span. Returns nil, holding nothing,
     /// when no run qualifies or the region landed anywhere else.
     private static func takeSecondRegion(above aEnd: vm_address_t, want: Int, pageFit: Bool,
-                                         exeWindow: (base: vm_address_t, size: vm_address_t))
+                                         exeWindow: (base: vm_address_t, size: vm_address_t),
+                                         gapMayHoldWindow: Bool = false)
         -> (base: vm_address_t, size: vm_address_t)? {
         guard want > 0 else { return nil }
         let ceiling: vm_address_t = 0x180000000           // SHARED_REGION_BASE_ARM64
@@ -1558,7 +1611,9 @@ enum StikJITHelper {
         let size = poolRunSize(available: best.size, wanted: vm_address_t(want), pageFit: pageFit)
         // The part between the regions must never hold the executable window:
         // the fixed-base main image would then sit inside the pool's span.
-        let gapHitsWindow = aEnd < exeWindow.base + exeWindow.size && best.base > exeWindow.base
+        // pool-pair-below (opt-in, `pool-pair-below = 1`): the pool is deliberately split around the window,
+        // region A below it and B above it; the window then lies in WINE_IOS_JIT_HOLE, which ntdll never hands out.
+        let gapHitsWindow = !gapMayHoldWindow && aEnd < exeWindow.base + exeWindow.size && best.base > exeWindow.base
         guard size >= 64 << 20, !gapHitsWindow else {
             LogStore.shared.log("[pool-split] free runs above the pool: \(desc) — "
                 + (gapHitsWindow ? "the gap would hold the executable window" : "none fits 64MB")
@@ -1580,7 +1635,7 @@ enum StikJITHelper {
             return nil
         }
         let b = vm_address_t(bitPattern: p)
-        if b < aEnd || b + size > ceiling || (aEnd < exeWindow.base + exeWindow.size && b > exeWindow.base) {
+        if b < aEnd || b + size > ceiling || (!gapMayHoldWindow && aEnd < exeWindow.base + exeWindow.size && b > exeWindow.base) {
             let dkr = vm_deallocate(mach_task_self_, b, vm_size_t(size))
             LogStore.shared.log(String(format: "[pool-split] the second region landed at 0x%lx, not in the run at 0x%lx — "
                 + "released (kr=%d); the pool stays one region", Int(b), Int(best.base), dkr), level: .error)

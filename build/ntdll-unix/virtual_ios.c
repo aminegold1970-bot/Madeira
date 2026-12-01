@@ -4738,6 +4738,18 @@ void ios_pool_va_warn( const char *who, const void *addr, size_t size )
 void *ios_jit_rx_base_global = NULL;
 void *ios_jit_rw_base_global = NULL;
 size_t ios_jit_pool_size_global = 0;
+
+/* pool-pair-below: 1 for an address in the pool's RX span [rx, rx + size) that is NOT in a hole (WINE_IOS_JIT_HOLE /
+ * HOLE2, the native bounds, not the _eff ones). With `pool-pair-below = 1` the executable window lies inside the
+ * span's big hole, so "inside [rx, rx + size)" no longer means "pool memory": the hot paths in signal_arm64_ios.c and
+ * server_ios.c ask this instead. Without a hole it is exactly the old range test. Lock-free, async-signal-safe. */
+int ios_jit_rx_in_pool( uintptr_t a )
+{
+    uintptr_t rx = (uintptr_t)ios_jit_rx_base_global;
+
+    if (!rx || a < rx || a - rx >= ios_jit_pool_size_global) return 0;
+    return !IOS_POOL_IN_HOLE( a - rx );
+}
 unsigned long long ios_last_footprint_mb = 0;   /* ml668: latest phys_footprint MB (decl above) */
 int ios_fast_footprint = 0;                    /* ml670: set when d3d11 loads */
 

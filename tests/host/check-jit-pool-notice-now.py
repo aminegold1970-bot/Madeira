@@ -31,8 +31,8 @@ def body(src, sig, end="\n    }\n"):
 
 
 poll = body(lib, "    private func poll() {")
-check("poll: apply first, then the notice only while the starting screen is up, behind the switch",
-      re.search(r"let added = JITPoolAuto\.apply\(windowsPath: entry\.windowsPath, title: entry\.title\)\s*\n[^\n]*\n[^\n]*\n[^\n]*\n\s*if startingScreen, MadeiraConfig\.flag\(\"MADEIRA_JIT_POOL_NOTICE_NOW\"\) \{", poll) is not None)
+check("poll: apply first, then the notice only while the starting screen is up, behind the switch (183 auto-fix adds its startTrial line)",
+      re.search(r"let added = JITPoolAuto\.apply\(windowsPath: entry\.windowsPath, title: entry\.title, program: entry\.jitPoolAutoProgram\)\s*\n(?:[^\n]*\n){3,4}\s*if startingScreen, MadeiraConfig\.flag\(\"MADEIRA_JIT_POOL_NOTICE_NOW\"\) \{", poll) is not None)
 check("poll: the notice keeps the game and logs",
       "poolRestartEntry = entry.id" in poll and "poolRestartNote = JITPoolAuto.startMessage(entry.title, added: added)" in poll
       and "the starting screen says so now" in poll)

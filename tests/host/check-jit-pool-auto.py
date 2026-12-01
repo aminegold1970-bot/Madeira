@@ -40,7 +40,7 @@ check("poll checks once, when the pool ran out",
 check("only a library entry, not the desktop",
       re.search(r"let entry = activeEntry, entry\.desktop != true, entries\.contains\(where: \{ \$0\.id == entry\.id \}\)", poll) is not None)
 check("the game's windowsPath (GameProfile's key) and title",
-      "JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title)" in poll and "poolAutoTitle = entry.title" in poll)
+      "JITPoolAuto.apply(windowsPath: entry.windowsPath, title: entry.title, program: entry.jitPoolAutoProgram)" in poll and "poolAutoTitle = entry.title" in poll)
 begin = body(lib, "    func begin(_ entry: LibraryEntry, remember: Bool = true, dock: DockGame? = nil) {")
 check("begin resets the check", "poolAutoChecked = false; poolAutoTitle = nil" in begin)
 fin = body(lib, "    private func finish() {")
@@ -86,6 +86,25 @@ check("empty config gets both", parse(added("")) == {"pool-split": "1", "env.MAD
 check("pool-split = 0 stays 0", parse(added("pool-split = 0")) == {"pool-split": "0", "env.MADEIRA_X64_IMAGE_NOCOPY": "1"})
 check("both set: nothing to do", added("pool-split = 1\nenv.MADEIRA_X64_IMAGE_NOCOPY = 0\n") is None)
 check("other lines kept", parse(added("env.FEX_MULTIBLOCK = 1"))["env.FEX_MULTIBLOCK"] == "1")
+
+# (jit-pool-auto-launcher) launcher-type programs get pool-split only; a Steam Dock start passes no program.
+check("launcher: names and switch in JITPoolAuto",
+      'static let launcherPrograms: Set<String> = ["redprelauncher.exe", "playgtav.exe"]' in bcd
+      and 'return name.contains("launcher") || launcherPrograms.contains(name)' in bcd
+      and 'isLauncherProgram(program) && MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO_LAUNCHER")' in bcd
+      and '!(launcher && $0.key == "env.MADEIRA_X64_IMAGE_NOCOPY")' in bcd)
+check("launcher: a Steam game started through Dock passes no program (only its install folder is known)",
+      'var jitPoolAutoProgram: String { steamAppID != nil && !startsSteamGameDirectly ? "" : launchRelativePath }' in lib)
+def is_launcher(path):
+    name = re.split(r"[/\\]", path)[-1].lower()
+    return "launcher" in name or name in {"redprelauncher.exe", "playgtav.exe"}
+def missing_l(text, launcher):
+    v = parse(text)
+    return [k for k in ("pool-split", "env.MADEIRA_X64_IMAGE_NOCOPY") if k not in v and not (launcher and k == "env.MADEIRA_X64_IMAGE_NOCOPY")]
+check("launcher: REDprelauncher.exe gets pool-split only", missing_l("", is_launcher("Games/Cyberpunk 2077/REDprelauncher.exe")) == ["pool-split"])
+check("launcher: Games\\GTA\\PlayGTAV.exe is launcher-type", is_launcher("Games\\GTA\\PlayGTAV.exe"))
+check("launcher: steam.exe and an empty program are not", not is_launcher("Program Files (x86)/Steam/steam.exe") and not is_launcher(""))
+check("launcher: switch at 0 gives both lines", missing_l("", False) == ["pool-split", "env.MADEIRA_X64_IMAGE_NOCOPY"])
 
 check("the catalog lists the switch, on by default, from LibraryBCD.swift",
       re.search(r'key: "env\.MADEIRA_JIT_POOL_AUTO", [^\n]*kind: \.bool, defaultValue: "1"[^\n]*sources: \["app/Madeira/LibraryBCD\.swift"\]', cat) is not None

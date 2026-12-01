@@ -436,6 +436,8 @@ struct GetHelpTarget: Identifiable, Equatable {
     var error: String? = nil
     /// (get-help-auto) Opened over the starting screen: closing it goes back to the library.
     var onStartScreen = false
+    /// (stopped-fix) Shown again after auto-tune's scan (GetHelpCenter.autoTuneJudged).
+    var reshown = false
     /// (stopped-smart) The plain sentence the "<game> Stopped" alert showed (what Madeira knows
     /// about why it stopped); the sheet shows the same sentence on top.
     var cause: String? = nil
@@ -504,6 +506,36 @@ struct PlainDetails: View {
     struct FocusGame: Equatable { var title: String; var path: String }
     @Published var focus: FocusGame?
     func takeFocus() -> FocusGame? { defer { focus = nil }; return focus }
+    /// (stopped-fix) Fix this game in the Stopped box: env.MADEIRA_STOPPED_FIX, and the same switches as Advanced's button.
+    static var stoppedFixOn: Bool {
+        MadeiraConfig.flag("MADEIRA_STOPPED_FIX") && GetHelp.enabled && AutoTune.enabled && MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON")
+    }
+    /// (stopped-fix) AutoTune.judge reads the run's log after the Stopped box was set up (LogTrail: stopped, then ended),
+    /// so the box first shows without Fix this game. When the scan changed whether a fix is waiting for the game the box
+    /// is about, show the box again with the right buttons and first sentence.
+    private var stoppedFixShown: [UUID: Bool] = [:]
+    func stoppedShown(_ o: GetHelpTarget) {
+        if stoppedFixShown[o.id] == nil { stoppedFixShown = [o.id: AutoTune.pendingOffer(o.windowsPath) != nil] }
+    }
+    func autoTuneJudged(_ windowsPath: String) {
+        guard Self.stoppedFixOn, let o = offer, o.windowsPath == windowsPath, open == nil else { return }
+        let ready = AutoTune.pendingOffer(windowsPath) != nil
+        guard stoppedFixShown[o.id] != ready else { return }
+        LogStore.shared.log("[stopped-fix] \(o.title): Fix this game \(ready ? "is ready now" : "is gone"); the Stopped box shows again")
+        offer = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            MainActor.assumeIsolated {
+                // Not when anything happened in the gap: another game started (stopped-smart), a sheet opened, or a
+                // start error took the place of this box.
+                guard self.offer == nil, self.open == nil, self.startOpen == nil, LibraryModel.shared.current == nil,
+                      !self.shownJustNow(o.title) else { return }
+                var n = o
+                n.reshown = true
+                self.stoppedFixShown = [n.id: ready]
+                self.offer = n
+            }
+        }
+    }
     /// The sheet over the library (LibraryView, GetHelpOffer).
     @Published var open: GetHelpTarget?
     /// (get-help-auto) The sheet over the starting screen (LibraryHUD, GetHelpStartScreen).
@@ -591,6 +623,7 @@ struct PlainDetails: View {
                 shared.offer = GetHelpTarget(title: title, windowsPath: windowsPath ?? "", reason: "crash", cause: cause,
                                              noWindow: offerChecks && why.hasPrefix("it stopped before its window showed"))
                 if GetHelp.stoppedSmart { shared.focus = FocusGame(title: title, path: windowsPath ?? "") }
+                if let o = shared.offer { shared.stoppedShown(o) }   // (stopped-fix) what the box shows now
             }
         }
     }
@@ -835,6 +868,12 @@ struct GetHelpOffer: ViewModifier {
     var play: (LibraryEntry) -> Void = { _ in }
     @ObservedObject private var center = GetHelpCenter.shared
     @ObservedObject private var model = LibraryModel.shared
+    /// (stopped-fix) First sentence of the Stopped box when Fix this game has a known fix for this game.
+    private func stoppedLead(_ o: GetHelpTarget?) -> String {
+        guard let o, GetHelpCenter.stoppedFixOn, AutoTune.pendingOffer(o.windowsPath) != nil else { return "" }
+        return L("It closed the same way twice. Madeira knows one fix to try.") + " "
+    }
+
     func body(content: Content) -> some View {
         content
             // On a view of its own, so it does not take the place of the library's other alerts.
@@ -843,6 +882,16 @@ struct GetHelpOffer: ViewModifier {
                     .alert(String(format: L("%@ Stopped"), center.offer?.title ?? ""),
                            isPresented: Binding(get: { center.offer != nil && model.error == nil && model.current == nil && center.open == nil },
                                                 set: { if !$0 { center.offer = nil } })) {
+                        // (stopped-fix) After the same failure twice, when auto-tune has one fix waiting for this game.
+                        // env.MADEIRA_STOPPED_FIX = 0: not offered here.
+                        if let o = center.offer, GetHelpCenter.stoppedFixOn, AutoTune.pendingOffer(o.windowsPath) != nil {
+                            Button("Fix this game") {
+                                let r = AutoTune.fixThisGame(windowsPath: o.windowsPath, title: o.title)
+                                LogStore.shared.log("[stopped-fix] \(o.title): Fix this game from the Stopped box: \(r)")
+                                NotificationCenter.default.post(name: AutoTune.configChanged, object: o.windowsPath)
+                                center.offer = nil
+                            }
+                        }
                         Button("Get Help") {
                             center.open = center.offer
                             center.offer = nil
@@ -855,9 +904,9 @@ struct GetHelpOffer: ViewModifier {
                         }
                     } message: {
                         // stopped-smart's own sentence first; else (stopped-offer-checks) "before its window opened" when none showed.
-                        Text(center.offer?.cause ?? (center.offer?.noWindow == true
+                        Text(stoppedLead(center.offer) + (center.offer?.cause ?? (center.offer?.noWindow == true
                              ? L("It stopped before its window opened. Get Help looks at what happened and tells you what to try. It takes a few seconds.")
-                             : L("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds.")))
+                             : L("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds."))))
                     }
             }
             // (fix-check) "Did the fix work?" after the next play since Apply.

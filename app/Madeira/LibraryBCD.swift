@@ -300,15 +300,32 @@ enum D3D9Identity {
 enum JITPoolAuto {
     static let lines: [(key: String, value: String)] = [("pool-split", "1"), ("env.MADEIRA_X64_IMAGE_NOCOPY", "1")]
 
-    /// The lines `text` does not set yet.
-    static func missing(_ text: String) -> [(key: String, value: String)] {
+    /// (jit-pool-auto-launcher) A launcher-type program: its name says "launcher", or it is
+    /// one of the launchers the recommended lists carry. NOCOPY is not written for it:
+    /// Cyberpunk's redprelauncher.exe faulted in 0.2.181 logs with pool-split + NOCOPY
+    /// (pending-prs/cyberpunk-strip-nocopy; the cause of that fault is not proven) and
+    /// reached the intro video with pool-split alone. pool-split is still added.
+    /// `env.MADEIRA_JIT_POOL_AUTO_LAUNCHER = 0` brings the old behaviour back (both lines for every game).
+    /// Not steam.exe or battle.net.exe: a Dock start of a Steam game runs steam.exe, and those games
+    /// (Slay the Spire 2, Satisfactory) are the ones NOCOPY was added for.
+    static let launcherPrograms: Set<String> = ["redprelauncher.exe", "playgtav.exe"]
+    static func programName(_ path: String) -> String {
+        (path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path).lowercased()
+    }
+    static func isLauncherProgram(_ path: String) -> Bool {
+        let name = programName(path)
+        return name.contains("launcher") || launcherPrograms.contains(name)
+    }
+
+    /// The lines `text` does not set yet. `launcher`: the game's program is launcher-type, so NOCOPY is left out.
+    static func missing(_ text: String, launcher: Bool = false) -> [(key: String, value: String)] {
         let values = GameProfile.parse(text)
-        return lines.filter { values[$0.key] == nil }
+        return lines.filter { values[$0.key] == nil && !(launcher && $0.key == "env.MADEIRA_X64_IMAGE_NOCOPY") }
     }
 
     /// `text` with the missing lines added, or nil when nothing is missing.
-    static func added(to text: String) -> String? {
-        let add = missing(text)
+    static func added(to text: String, launcher: Bool = false) -> String? {
+        let add = missing(text, launcher: launcher)
         guard !add.isEmpty else { return nil }
         var out = text
         if !out.isEmpty, !out.hasSuffix("\n") { out += "\n" }
@@ -318,7 +335,8 @@ enum JITPoolAuto {
     }
 
     /// Adds the missing lines to the game's config. Returns true when it changed it.
-    static func apply(windowsPath: String, title: String) -> Bool {
+    /// `program`: what the entry starts (LibraryEntry.launchRelativePath), for the launcher check.
+    static func apply(windowsPath: String, title: String, program: String = "") -> Bool {
         guard MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO") else {
             LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; automatic settings are off (MADEIRA_JIT_POOL_AUTO=0)")
             return false
@@ -329,15 +347,20 @@ enum JITPoolAuto {
             LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its lines were tried and taken out again, so they are not added back")
             return false
         }
+        let launcher = isLauncherProgram(program) && MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO_LAUNCHER")
+        if launcher {
+            LogStore.shared.log("[jit-pool-auto] \(title): its program (\(programName(program))) is launcher-type; pool-split only, no NOCOPY (MADEIRA_JIT_POOL_AUTO_LAUNCHER=0 adds both)")
+        }
+        let already = launcher ? "its config already sets pool-split" : "its config already sets pool-split and MADEIRA_X64_IMAGE_NOCOPY"
         // (auto-lines-record) Write through Get Help's shared writer as auto-tune rule "jit-pool-auto", so the record
         // knows these two lines are Madeira's (Reset to clean state and an AutoTune takeOut can take them out, and Get Help
         // can see who added them). env.MADEIRA_JIT_POOL_AUTO_RECORD = 0: the old direct write below, no record.
         if MadeiraConfig.flag("MADEIRA_JIT_POOL_AUTO_RECORD") {
-            let add = missing(GameProfile(windowsPath: windowsPath).text).map {
+            let add = missing(GameProfile(windowsPath: windowsPath).text, launcher: launcher).map {
                 GetHelpCore.ConfigLine(key: $0.key, value: $0.value, plain: "")
             }
             guard !add.isEmpty else {
-                LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its config already sets pool-split and MADEIRA_X64_IMAGE_NOCOPY")
+                LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; \(already)")
                 return false
             }
             if case .added = GetHelp.apply(add, windowsPath: windowsPath, title: title, source: .autoTune("jit-pool-auto")) {
@@ -348,11 +371,11 @@ enum JITPoolAuto {
         }
         let file = GameProfile(windowsPath: windowsPath)
         let text = file.text
-        guard let out = added(to: text) else {
-            LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; its config already sets pool-split and MADEIRA_X64_IMAGE_NOCOPY")
+        guard let out = added(to: text, launcher: launcher) else {
+            LogStore.shared.log("[jit-pool-auto] \(title): ran out of JIT memory; \(already)")
             return false
         }
-        let keys = missing(text).map(\.key).joined(separator: ", ")
+        let keys = missing(text, launcher: launcher).map(\.key).joined(separator: ", ")
         file.text = out
         guard file.text == out else {
             LogStore.shared.log("[jit-pool-auto] \(title): could not write its config", level: .error)
@@ -376,6 +399,81 @@ enum JITPoolAuto {
     /// The alert after the session.
     static func message(_ title: String) -> String {
         "\(title) ran out of JIT memory, so Madeira gave it bigger JIT memory settings. To use them, close Madeira (swipe it away in the app switcher), open it again and start \(title)."
+    }
+}
+
+/// (game-only-probes) Log-only probes written for one game ran in every game, because the
+/// engine reads them as "on unless 0" (Raft's TlsFree walk, Overwatch's heap ring on every
+/// RtlAllocateHeap/RtlFreeHeap, the GDI+ probe in every launcher UI, Halo's block ring).
+/// Before a library launch this exports `0` for each probe whose game this is not; the game
+/// that needs a probe gets nothing exported and keeps the engine's default (on). A line in
+/// madeira.cfg or the game's own config (`env.MADEIRA_TLS_PROBE = 1`) still wins: those are
+/// exported after this. An entry that cannot be told apart (the Desktop, a store's own
+/// program with no app id) keeps every probe on, as before.
+/// `env.MADEIRA_GAME_ONLY_PROBES = 0` turns all of this off. ind-probe is a madeira.cfg key,
+/// not an env name, and the 0.2.181 catalog already says default off, so it is not handled here.
+enum GameOnlyProbes {
+    struct Probe {
+        let key: String
+        let steamIDs: Set<Int>
+        let programs: Set<String>   // lower-case file names
+        let titles: Set<String>     // lower-case, whole title
+        let words: [String]         // lower-case, anywhere in the title or path
+    }
+    static let probes: [Probe] = [
+        // Overwatch 2 (Battle.net starts it; the Steam copy is 2357570).
+        Probe(key: "MADEIRA_EC_EXIT_PROBE", steamIDs: [2357570], programs: ["overwatch.exe", "overwatch launcher.exe"], titles: [], words: ["overwatch", "battle.net"]),
+        Probe(key: "MADEIRA_EC_PTR_ORIGIN", steamIDs: [2357570], programs: ["overwatch.exe", "overwatch launcher.exe"], titles: [], words: ["overwatch", "battle.net"]),
+        // Batman: Arkham Asylum's launcher (BmLauncher.exe).
+        Probe(key: "MADEIRA_GDIP_PROBE", steamIDs: [35140], programs: ["bmlauncher.exe", "shippingpc-bmgame.exe"], titles: [], words: ["arkham asylum"]),
+        // Raft.
+        Probe(key: "MADEIRA_TLS_PROBE", steamIDs: [648800], programs: ["raft.exe"], titles: ["raft"], words: []),
+        // Halo: The Master Chief Collection.
+        Probe(key: "MADEIRA_HALO_EXIT_RING", steamIDs: [976730], programs: ["mcclauncher.exe", "mcc-win64-shipping.exe"], titles: [], words: ["master chief"]),
+    ]
+    /// Store programs: they start other games, so a probe stays on for them when no app id says which game.
+    static let hostPrograms: Set<String> = [
+        "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "galaxyclient.exe", "eadesktop.exe",
+        "ealauncher.exe", "upc.exe", "ubisoftconnect.exe",
+    ]
+    static func programName(_ path: String) -> String {
+        (path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path).lowercased()
+    }
+    /// The keys this app run exported as 0 for the last launch, so the next launch can clear them.
+    private static var exportedOff: Set<String> = []
+
+    static func owns(_ p: Probe, _ entry: LibraryEntry) -> Bool {
+        if let id = entry.steamAppID ?? entry.steamID, p.steamIDs.contains(id) { return true }
+        let programs: Set<String> = [GameOnlyProbes.programName(entry.relativePath), GameOnlyProbes.programName(entry.launchRelativePath)]
+        if !p.programs.isDisjoint(with: programs) { return true }
+        let title = entry.title.lowercased()
+        if p.titles.contains(title) { return true }
+        let hay = title + " " + entry.relativePath.lowercased()
+        return p.words.contains { hay.contains($0) }
+    }
+    /// A game known to be another one? Only then do the probes go off.
+    static func isKnownGame(_ entry: LibraryEntry) -> Bool {
+        if entry.desktop == true { return false }
+        if entry.steamAppID != nil || entry.steamID != nil { return true }
+        return hostPrograms.isDisjoint(with: [GameOnlyProbes.programName(entry.relativePath), GameOnlyProbes.programName(entry.launchRelativePath)])
+    }
+
+    /// Call on the launch worker after the entry's own environment is set, before the session starts.
+    /// `entry` nil (no library game): every probe keeps the engine's default. Returns the keys exported as 0.
+    @discardableResult
+    static func apply(_ entry: LibraryEntry?) -> [String] {
+        for key in exportedOff { unsetenv(key) }   // an earlier launch's 0 must not reach this one
+        exportedOff = []
+        guard let entry, MadeiraConfig.flag("MADEIRA_GAME_ONLY_PROBES"), isKnownGame(entry) else { return [] }
+        var off: [String] = []
+        for p in probes where !owns(p, entry) {
+            setenv(p.key, "0", 1)
+            exportedOff.insert(p.key)
+            off.append(p.key)
+        }
+        let on = probes.filter { owns($0, entry) }.map(\.key)
+        LogStore.shared.log("[game-only-probes] \(entry.title): off for this game: \(off.joined(separator: " ")); kept on: \(on.isEmpty ? "none" : on.joined(separator: " ")) (env.MADEIRA_GAME_ONLY_PROBES = 0 turns this off; a line in madeira.cfg or the game's config still wins)")
+        return off
     }
 }
 

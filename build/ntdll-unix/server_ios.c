@@ -814,6 +814,7 @@ static BOOL read_reply_data( void *buffer, size_t size )
  * that is only partly writable), the drain waits for bytes that never come; the alias case never takes this path. */
 extern void *ios_jit_rx_base_global, *ios_jit_rw_base_global;
 extern size_t ios_jit_pool_size_global;
+extern int ios_jit_rx_in_pool( uintptr_t a );   /* pool-pair-below: in the span and not in a hole */
 extern uintptr_t ios_jit_anon_alias_lookup( uintptr_t addr );
 extern void ios_jit_anon_alias_note_write( unsigned long long addr );
 
@@ -844,7 +845,7 @@ static uintptr_t ios_reply_rw_alias( uintptr_t addr )
     uintptr_t rx = (uintptr_t)ios_jit_rx_base_global, rw = (uintptr_t)ios_jit_rw_base_global;
     size_t size = ios_jit_pool_size_global;
 
-    if (rx && rw && size && addr >= rx && addr - rx < size)
+    if (rx && rw && size && ios_jit_rx_in_pool( addr ))
     {
         uintptr_t page = addr & ~(uintptr_t)(IOS_REPLY_PAGE - 1);
         if (ios_reply_own_writable() && ios_reply_host_writable( page, IOS_REPLY_PAGE )) return 0;   /* ml2230 */
