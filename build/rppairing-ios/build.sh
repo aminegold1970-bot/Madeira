@@ -13,7 +13,7 @@ set -euo pipefail
 BUILD_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$BUILD_DIR/../.." && pwd)"
 TARGET=aarch64-apple-ios
-export IPHONEOS_DEPLOYMENT_TARGET=17.0
+export IPHONEOS_DEPLOYMENT_TARGET=16.4
 
 if [[ "${GITHUB_ACTIONS:-}" == true && -s "$REPO_ROOT/app/Madeira/libmadeira_rppairing.a" &&
       -s "$REPO_ROOT/app/Madeira/legal/LICENSES-rppairing-crates.txt" ]]; then

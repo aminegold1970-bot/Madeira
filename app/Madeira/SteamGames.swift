@@ -614,7 +614,7 @@ struct SteamGamesSection: View {
             model.refresh()
             if libraryEnabled { steam.start(); steam.reconcileSession() }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { phase in
             if phase == .active {
                 model.refresh()
                 if libraryEnabled { steam.reconcileSession(); steam.refreshAfterForeground() }
@@ -1237,7 +1237,7 @@ struct SteamGameSheet: View {
                         }
                     }
                 } else {
-                    ContentUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed",
+                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description:
                                            description: Text("Refresh your Steam library and try again."))
                 }
             }

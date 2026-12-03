@@ -10,6 +10,7 @@ enum JITMethod: String, CaseIterable, Identifiable {
     case automatic
     case stikDebug
     case builtIn
+    case trollStore
 
     var id: String { rawValue }
     var title: String {
@@ -17,6 +18,7 @@ enum JITMethod: String, CaseIterable, Identifiable {
         case .automatic: return "Automatic"
         case .stikDebug: return "StikDebug"
         case .builtIn: return "Built-in StikJIT"
+        case .trollStore: return "TrollStore"
         }
     }
 }
@@ -198,11 +200,15 @@ final class JITCoordinator: ObservableObject {
 
     var resolvedMethod: JITMethod {
         guard method == .automatic else { return method }
+        if StikJITHelper.isTrollStoreInstalled { return .trollStore }
         return StikJITHelper.isAvailable ? .stikDebug : .builtIn
     }
 
     var automaticDescription: String {
-        StikJITHelper.isAvailable
+        if StikJITHelper.isTrollStoreInstalled {
+            return "TrollStore is installed, so Madeira will enable JIT through TrollStore."
+        }
+        return StikJITHelper.isAvailable
             ? L("StikDebug is installed, so Madeira will open it directly.")
             : L("StikDebug was not detected, so Madeira will use its built-in helper.")
     }
@@ -338,6 +344,29 @@ final class JITCoordinator: ObservableObject {
                 return
             }
             enableBuiltIn(completion: completion)
+        case .trollStore:
+            guard StikJITHelper.isTrollStoreInstalled else {
+                let message = "TrollStore is not installed. Install TrollStore, or choose StikDebug/Built-in StikJIT."
+                error = message
+                showSetup = true
+                completion(.failure(CoordinatorError.setupRequired(message)))
+                return
+            }
+            busy = true
+            status = "Enabling JIT with TrollStore…"
+            StikJITHelper.enableJITWithTrollStore { [weak self] result in
+                Task { @MainActor in
+                    self?.busy = false
+                    switch result {
+                    case .success:
+                        self?.status = "TrollStore enabled JIT for Madeira."
+                        self?.error = nil
+                    case .failure(let failure):
+                        self?.error = failure.localizedDescription
+                    }
+                    completion(result)
+                }
+            }
         }
     }
 

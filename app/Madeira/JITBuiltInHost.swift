@@ -49,10 +49,10 @@ enum MadeiraBuiltInJIT {
         return "Built-in JIT is available only on a physical device."
 #else
         guard #available(iOS 26.0, *) else {
-            return "Built-in JIT requires iOS 26 or later."
+            return "Built-in JIT requires iOS 26 or later. On iOS 16.4 with TrollStore, use the TrollStore JIT method instead."
         }
         if getenv("LC_HOME_PATH") != nil {
-            return "Built-in JIT is unavailable inside LiveContainer. Choose StikDebug instead."
+            return "Built-in JIT is unavailable inside LiveContainer. Choose StikDebug or TrollStore instead."
         }
         return nil
 #endif

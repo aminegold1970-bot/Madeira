@@ -110,26 +110,61 @@ static bool is_in_jit_pool(void *addr) {
     return a >= base && a < base + g_jit_pool_size;
 }
 
-// Initialize the JIT pool using Strategy 2 (debugger-allocated RX + vm_remap RW)
+// Initialize the JIT pool. Prefers debugger BRK allocation when attached;
+// falls back to MAP_JIT/debuggerless dual-mapping when CS_DEBUGGED is set
+// (TrollStore apple-magnifier JIT) but no debugger is attached.
 static bool jit_pool_init(void) {
     if (g_jit_rx_base) return true; // Already initialized
 
-    if (!jit_check_debugged()) {
-        fex_log("Cannot init JIT pool: debugger not attached");
+    const bool debugged = jit_check_debugged();
+    const bool debugger_attached = is_debugger_attached();
+    if (!debugged) {
+        fex_log("Cannot init JIT pool: process is not debugged/JIT-enabled");
         return false;
     }
 
     size_t size = JIT_POOL_SIZE;
     mach_port_t task = mach_task_self();
+    void *rx_ptr = NULL;
+    bool rx_from_mmap = false;
 
-    // Step 1: Ask debugger to allocate RX pages
-    fex_log("Requesting debugger to allocate %zu bytes of RX memory...", size);
-    void *rx_ptr = jit26_prepare_region(NULL, size);
-    if (!rx_ptr) {
-        fex_log("FAIL: Debugger RX allocation returned NULL");
-        return false;
+    if (debugger_attached) {
+        // Step 1: Ask debugger to allocate RX pages
+        fex_log("Requesting debugger to allocate %zu bytes of RX memory...", size);
+        rx_ptr = jit26_prepare_region(NULL, size);
+        if (!rx_ptr) {
+            fex_log("FAIL: Debugger RX allocation returned NULL");
+            return false;
+        }
+        fex_log("Debugger allocated RX at %p", rx_ptr);
+    } else {
+        // TrollStore/CS_DEBUGGED without debugger: BRK protocol is not serviced.
+        // Try MAP_JIT first (0x0800), then plain vm_allocate+vm_protect.
+#ifndef MAP_JIT
+#define MAP_JIT 0x0800
+#endif
+        rx_ptr = mmap(NULL, size, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+        rx_from_mmap = (rx_ptr != MAP_FAILED);
+        if (!rx_from_mmap) {
+            fex_log("mmap(MAP_JIT) failed: %s (%d); trying vm_allocate+vm_protect", strerror(errno), errno);
+            vm_address_t addr = 0;
+            kern_return_t akr = vm_allocate(task, &addr, size, VM_FLAGS_ANYWHERE);
+            if (akr == KERN_SUCCESS) {
+                kern_return_t pkr = vm_protect(task, addr, size, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+                if (pkr == KERN_SUCCESS) {
+                    rx_ptr = reinterpret_cast<void*>(addr);
+                } else {
+                    fex_log("FAIL: vm_protect(RX) for debuggerless pool: %s (kr=%d)", mach_error_string(pkr), pkr);
+                    vm_deallocate(task, addr, size);
+                    return false;
+                }
+            } else {
+                fex_log("FAIL: vm_allocate for debuggerless JIT pool: %s (kr=%d)", mach_error_string(akr), akr);
+                return false;
+            }
+        }
+        fex_log("Debuggerless/TrollStore RX allocation at %p (mmap=%d)", rx_ptr, rx_from_mmap ? 1 : 0);
     }
-    fex_log("Debugger allocated RX at %p", rx_ptr);
 
     // Step 2: vm_remap to create RW view of the same pages
     vm_address_t rw_addr = 0;
@@ -142,6 +177,8 @@ static bool jit_pool_init(void) {
     );
     if (kr != KERN_SUCCESS) {
         fex_log("FAIL: vm_remap for RW mirror: %s (kr=%d)", mach_error_string(kr), kr);
+        if (rx_from_mmap) munmap(rx_ptr, size);
+        else vm_deallocate(task, (vm_address_t)rx_ptr, size);
         return false;
     }
 
@@ -150,6 +187,8 @@ static bool jit_pool_init(void) {
     if (kr != KERN_SUCCESS) {
         fex_log("FAIL: vm_protect(RW): %s (kr=%d)", mach_error_string(kr), kr);
         vm_deallocate(task, rw_addr, size);
+        if (rx_from_mmap) munmap(rx_ptr, size);
+        else vm_deallocate(task, (vm_address_t)rx_ptr, size);
         return false;
     }
 
