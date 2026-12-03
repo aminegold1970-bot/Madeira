@@ -1,4 +1,5 @@
 import UIKit
+import Darwin
 
 /// Helper to enable JIT via StikDebug/StikJIT URL scheme.
 /// Opens StikDebug with Madeira's bundled script, polls for CS_DEBUGGED,
@@ -39,6 +40,62 @@ enum StikJITHelper {
     static var isAvailable: Bool {
         guard let url = URL(string: "stikdebug://enable-jit") else { return false }
         return UIApplication.shared.canOpenURL(url)
+    }
+
+    /// TrollStore can enable JIT by briefly attaching a debugger through its
+    /// apple-magnifier URL scheme. It leaves CS_DEBUGGED set, but it does not keep
+    /// a debugger attached, so Madeira must use a debuggerless executable-memory path.
+    static var isTrollStoreInstalled: Bool {
+        guard let url = URL(string: "apple-magnifier://enable-jit") else { return false }
+        return UIApplication.shared.canOpenURL(url)
+    }
+
+    /// Set after a successful TrollStore JIT enable for this process.
+    private(set) static var trollStoreJITEnabled = false
+
+    static func enableJITWithTrollStore(completion: @escaping (Result<Void, Error>) -> Void) {
+        guard let bundleID = Bundle.main.bundleIdentifier else {
+            completion(.failure(RequestError.invalidRequest))
+            return
+        }
+        var components = URLComponents()
+        components.scheme = "apple-magnifier"
+        components.host = "enable-jit"
+        components.queryItems = [URLQueryItem(name: "bundle-id", value: bundleID)]
+        guard let url = components.url else {
+            completion(.failure(RequestError.invalidRequest))
+            return
+        }
+        LogStore.shared.log("[jit] Opening TrollStore to enable JIT...")
+        UIApplication.shared.open(url, options: [:]) { success in
+            guard success else {
+                completion(.failure(NSError(domain: "MadeiraJIT", code: 21,
+                    userInfo: [NSLocalizedDescriptionKey: "TrollStore could not be opened. Install TrollStore, or choose StikDebug/Built-in StikJIT."])))
+                return
+            }
+            waitForTrollStoreJIT(completion: completion)
+        }
+    }
+
+    @discardableResult
+    static func waitForTrollStoreJIT(timeout: TimeInterval = 20,
+                                     completion: @escaping (Result<Void, Error>) -> Void) -> Timer {
+        let deadline = Date().addingTimeInterval(timeout)
+        let timer = Timer(timeInterval: 0.25, repeats: true) { timer in
+            if SigningStatus.current.debugged {
+                timer.invalidate()
+                trollStoreJITEnabled = true
+                jit_arm_trap_fallback()
+                LogStore.shared.log("[jit] TrollStore JIT enabled (CS_DEBUGGED set).", level: .success)
+                completion(.success(()))
+            } else if Date() >= deadline {
+                timer.invalidate()
+                completion(.failure(NSError(domain: "MadeiraJIT", code: 22,
+                    userInfo: [NSLocalizedDescriptionKey: "TrollStore did not enable JIT for Madeira. Open TrollStore, confirm the app is installed by TrollStore, then try again."])))
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
     }
 
     /// Open StikDebug with our JIT script embedded in the URL.
@@ -99,6 +156,80 @@ enum StikJITHelper {
         }
         RunLoop.main.add(timer, forMode: .common)
         return timer
+    }
+
+    /// TrollStore/JIT-debugged-without-debugger pool allocation.
+    /// TrollStore can set CS_DEBUGGED via apple-magnifier://enable-jit but does not
+    /// keep a debugger attached, so the BRK #0xf00d jit26_* protocol cannot be serviced.
+    /// We allocate executable memory directly (MAP_JIT where available, vm_remap RW alias)
+    /// and mark the process as having a usable JIT pool for this run.
+    private static func allocatePoolTrollStore(poolSize requestedPoolSize: Int) -> (rx: UnsafeMutableRawPointer, rw: UnsafeMutableRawPointer, size: Int)? {
+        let poolSize = requestedPoolSize
+        guard SigningStatus.current.debugged else {
+            poolFailure = "TrollStore JIT is not enabled. Open TrollStore and enable JIT for Madeira."
+            return nil
+        }
+        // MAP_JIT (0x0800) is the iOS W^X/JIT flag. On CS_DEBUGGED/TrollStore processes it
+        // allows executable mappings without a debugger-serviced BRK protocol.
+        let MAP_JIT_FLAG: Int32 = 0x0800
+        let prot: Int32 = PROT_READ | PROT_EXEC
+        let flags: Int32 = MAP_PRIVATE | MAP_ANON | MAP_JIT_FLAG
+        var rxPtr = mmap(nil, poolSize, prot, flags, -1, 0)
+        var usedMapJit = rxPtr != UnsafeMutableRawPointer(bitPattern: -1)
+        if !usedMapJit {
+            LogStore.shared.log("[jit-trollstore] mmap(MAP_JIT) failed: \(String(cString: strerror(errno))) (\(errno)); trying vm_allocate+vm_protect", level: .error)
+            var addr: vm_address_t = 0
+            let kr = vm_allocate(mach_task_self_, &addr, vm_size_t(poolSize), VM_FLAGS_ANYWHERE)
+            if kr == KERN_SUCCESS {
+                let pkr = vm_protect(mach_task_self_, addr, vm_size_t(poolSize), 0, vm_prot_t(VM_PROT_READ | VM_PROT_EXECUTE))
+                if pkr == KERN_SUCCESS {
+                    rxPtr = UnsafeMutableRawPointer(bitPattern: UInt(addr))
+                    usedMapJit = false
+                } else {
+                    vm_deallocate(mach_task_self_, addr, vm_size_t(poolSize))
+                    LogStore.shared.log("[jit-trollstore] vm_protect(RX) failed: \(pkr)", level: .error)
+                    rxPtr = UnsafeMutableRawPointer(bitPattern: -1)
+                }
+            } else {
+                LogStore.shared.log("[jit-trollstore] vm_allocate failed: \(kr)", level: .error)
+                rxPtr = UnsafeMutableRawPointer(bitPattern: -1)
+            }
+        }
+        guard rxPtr != UnsafeMutableRawPointer(bitPattern: -1), let rxPtr else {
+            poolFailure = "Madeira could not allocate executable memory with TrollStore JIT. Confirm TrollStore enabled JIT for this app and restart Madeira."
+            return nil
+        }
+        let rxAddr = vm_address_t(bitPattern: rxPtr)!
+        LogStore.shared.log(String(format: "[jit-trollstore] RX pool at 0x%lx (%dMB, MAP_JIT=%d)", Int(rxAddr), poolSize / 1024 / 1024, usedMapJit ? 1 : 0), level: .success)
+
+        var rwAddr: vm_address_t = 0
+        var curProt: vm_prot_t = 0
+        var maxProt: vm_prot_t = 0
+        let kr1 = vm_remap(mach_task_self_, &rwAddr, vm_size_t(poolSize), 0, VM_FLAGS_ANYWHERE,
+                           mach_task_self_, rxAddr, 0, &curProt, &maxProt, VM_INHERIT_NONE)
+        guard kr1 == KERN_SUCCESS else {
+            LogStore.shared.log("[jit-trollstore] vm_remap RW alias failed: \(kr1)", level: .error)
+            if usedMapJit { munmap(rxPtr, poolSize) } else { vm_deallocate(mach_task_self_, rxAddr, vm_size_t(poolSize)) }
+            poolFailure = "Madeira could not create a writable JIT alias (vm_remap \(kr1)). TrollStore JIT may need a debuggerless dual-map path not supported on this iOS version."
+            return nil
+        }
+        let kr2 = vm_protect(mach_task_self_, rwAddr, vm_size_t(poolSize), 0, vm_prot_t(VM_PROT_READ | VM_PROT_WRITE))
+        if kr2 != KERN_SUCCESS {
+            LogStore.shared.log("[jit-trollstore] vm_protect(RW) failed: \(kr2)", level: .error)
+            vm_deallocate(mach_task_self_, rwAddr, vm_size_t(poolSize))
+            if usedMapJit { munmap(rxPtr, poolSize) } else { vm_deallocate(mach_task_self_, rxAddr, vm_size_t(poolSize)) }
+            poolFailure = "Madeira could not make its TrollStore JIT memory writable (vm_protect \(kr2))."
+            return nil
+        }
+        let rwPtr = UnsafeMutableRawPointer(bitPattern: UInt(rwAddr))!
+        let exempt = jit_make_region_no_footprint(rwPtr, poolSize, "pool-RW-alias-trollstore")
+        poolHole = nil
+        poolHole2 = nil
+        poolLow = nil
+        LogStore.shared.log(String(format: "[jit-trollstore] JIT pool ready: RX=0x%lx RW=0x%lx size=%dMB no-footprint=%d",
+                                   Int(rxAddr), Int(rwAddr), poolSize / 1024 / 1024, exempt ? 1 : 0), level: .success)
+        trollStoreJITEnabled = true
+        return (rx: rxPtr, rw: rwPtr, size: poolSize)
     }
 
     /// Allocate a JIT memory pool via BRK #0xf00d, then detach the debugger.
@@ -213,19 +344,26 @@ enum StikJITHelper {
     private static let attachCheck = MadeiraConfig.flag("MADEIRA_JIT_ATTACH_CHECK")
 
     /// JIT can serve a launch: CS_DEBUGGED is set, and either a debugger is
-    /// attached to answer the pool request or this run's pool exists already.
-    /// CS_DEBUGGED alone is not enough: it stays set after a debugger leaves, which
-    /// is the state StikDebug's own app list (attach, then detach) leaves behind.
+    /// attached to answer the pool request, this run's pool exists already, or
+    /// TrollStore enabled JIT for this process (CS_DEBUGGED without debugger).
     /// ml1235: the flag is read without jit_check_debugged's log line; the library
     /// polls this every 2 s for the whole app run (and waitForDebugger every 0.5 s).
     static var ready: Bool {
         guard SigningStatus.current.debugged else { return false }
-        return !attachCheck || poolTaken || isDebuggerAttached()
+        if poolTaken || trollStoreJITEnabled { return true }
+        // TrollStore enables JIT by setting CS_DEBUGGED without keeping a debugger attached.
+        if wantsTrollStoreJIT { return true }
+        return !attachCheck || isDebuggerAttached()
     }
 
     /// CS_DEBUGGED is set but nothing can answer a pool request: JIT has to be
     /// enabled again, through Madeira, before a game can start.
     static var flaggedWithoutDebugger: Bool { SigningStatus.current.debugged && !ready }
+
+    static var wantsTrollStoreJIT: Bool {
+        let method = JITCoordinator.shared.resolvedMethod
+        return method == .trollStore || (method == .automatic && isTrollStoreInstalled)
+    }
 
     /// ml1234: the early pool placeholder is unmapped once per app run. A launch that
     /// fails without a debugger now leaves the app up, and a second pool request
@@ -288,6 +426,18 @@ enum StikJITHelper {
     static func allocatePool(poolSize requestedPoolSize: Int = 128 * 1024 * 1024) -> (rx: UnsafeMutableRawPointer, rw: UnsafeMutableRawPointer, size: Int)? {
         var poolSize = requestedPoolSize      // ml1036: may shrink to fit, see the hole census below
         poolFailure = nil
+        let debuggerAttached = isDebuggerAttached()
+        let trollStoreMode = !debuggerAttached && SigningStatus.current.debugged && (trollStoreJITEnabled || wantsTrollStoreJIT)
+        if trollStoreMode {
+            LogStore.shared.log("Allocating \(poolSize / 1024 / 1024)MB JIT pool via TrollStore/CS_DEBUGGED (debuggerless)...")
+            if let result = allocatePoolTrollStore(poolSize: poolSize) {
+                poolTaken = true
+                return result
+            }
+            LogStore.shared.log("TrollStore/debuggerless JIT pool allocation failed; no debugger is attached for BRK fallback.", level: .error)
+            poolFailure = poolFailure ?? "TrollStore enabled JIT, but Madeira could not create a debuggerless executable pool on this device/iOS version."
+            return nil
+        }
         LogStore.shared.log("Allocating \(poolSize / 1024 / 1024)MB JIT pool via debugger...")
         // madeira-bcd Social Club layout 2: take the [0x7000000000, +4 GB) hold
         // FIRST. Taken at alias time it lost the race on build 348 (GTA log
@@ -298,7 +448,6 @@ enum StikJITHelper {
         // idempotent once the hold is taken; a no-op without layout 2.
         _ = rwAliasHint()
 
-        let debuggerAttached = isDebuggerAttached()
         LogStore.shared.log("[jit-debugger] attached=\(debuggerAttached ? 1 : 0) at the pool request")
         // With no debugger attached, a JIT request fails the launch with a message; 0 lets it crash the app as before.
         // CS_DEBUGGED stays set after a debugger detaches (JIT enabled by a tool

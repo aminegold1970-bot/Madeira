@@ -16,6 +16,7 @@
 #include <mach-o/dyld.h>
 #include <os/log.h>
 #include <os/proc.h>
+#include <sys/sysctl.h>
 
 // csops syscall - used to check CS_DEBUGGED flag
 #ifndef CS_DEBUGGED
@@ -483,6 +484,15 @@ bool jit_check_debugged(void) {
     bool debugged = (flags & CS_DEBUGGED) != 0;
     jit_log("CS_DEBUGGED flag: %s (flags=0x%x)", debugged ? "SET" : "NOT SET", flags);
     return debugged;
+}
+
+bool is_debugger_attached(void) {
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid() };
+    struct kinfo_proc info;
+    memset(&info, 0, sizeof(info));
+    size_t size = sizeof(info);
+    if (sysctl(mib, 4, &info, &size, NULL, 0) != 0) return false;
+    return (info.kp_proc.p_flag & P_TRACED) != 0;
 }
 
 bool jit_test_mapping(void) {

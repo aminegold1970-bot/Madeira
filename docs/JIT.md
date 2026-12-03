@@ -1,16 +1,21 @@
 # JIT setup
 
-Madeira needs an attached debugger to create executable memory on iOS. It can
-use either the StikDebug app or its built-in StikJIT helper. Both methods send
-the same bundled `madeira-jit.js` debugger script to the current Madeira
-process.
+Madeira needs JIT-enabled executable memory to run its Wine/FEX runtime. On iOS 26+,
+it can use StikDebug or its built-in StikJIT helper, both attaching a debugger and
+sending the same bundled `madeira-jit.js` script. On iOS 16.4+ with TrollStore,
+Madeira can enable JIT through TrollStore's `apple-magnifier://enable-jit?...`
+scheme; TrollStore sets `CS_DEBUGGED` but does not keep a debugger attached, so
+Madeira uses a debuggerless MAP_JIT/dual-mapped executable pool path.
 
 ## Automatic selection
 
-The default **Automatic** method uses StikDebug when iOS reports that its
-`stikdebug://` URL scheme is installed. Otherwise, it uses Built-in StikJIT.
-Madeira does not silently switch methods after a failed attempt; the error is
-shown so the pairing, VPN, or Developer Disk Image problem can be fixed.
+The default **Automatic** method prefers TrollStore when its
+`apple-magnifier://enable-jit` URL scheme is installed, because it works on
+TrollStore-installed apps and does not require a persistent debugger. If
+TrollStore is not detected, it uses StikDebug when `stikdebug://` is installed;
+otherwise it uses Built-in StikJIT (iOS 26+). Madeira does not silently switch
+methods after a failed attempt; the error is shown so the pairing, VPN,
+Developer Disk Image, or TrollStore problem can be fixed.
 
 Choose a method under **Settings → JIT**, or open **JIT setup** for its guided
 setup and status. First-run setup offers three ways in, each with its own
@@ -26,6 +31,32 @@ JIT**, with a spinner, and the game's page stays open. If JIT does not come on, 
 error is shown and the game is not started; enabling JIT later starts nothing.
 This also covers JIT enabled from StikDebug's own list, which sets CS_DEBUGGED
 and leaves, so no debugger is attached.
+
+## TrollStore (iOS 16.4+)
+
+TrollStore installs can enable JIT by opening:
+
+`apple-magnifier://enable-jit?bundle-id=<Madeira bundle id>`
+
+TrollStore briefly attaches a debugger and sets `CS_DEBUGGED`, then detaches. This
+is enough for Madeira's app JIT readiness, but it is different from the
+StikDebug/Built-in flow because no debugger remains attached to service BRK
+`jit26_prepare_region` requests.
+
+For TrollStore mode, Madeira allocates a debuggerless executable pool (MAP_JIT
+where available, with a vm_remap RW alias) and exports `WINE_IOS_JIT_RX/RW/SIZE`
+to Wine/FEX as usual. This path is implemented for iOS 16.4 compatibility work,
+but it must be verified on a real iOS 16.4 TrollStore device: Apple/JIT
+entitlement/kernel behavior varies by device, iOS build, and TrollStore install
+method. If TrollStore cannot create a usable dual-mapped executable pool, use
+StikDebug/Built-in JIT on a supported iOS 26+ setup or report the device logs.
+
+Troubleshooting:
+- Confirm Madeira was installed by TrollStore and the bundle ID matches the URL.
+- Confirm TrollStore is installed and can open `apple-magnifier://enable-jit`.
+- If JIT enables but games fail before execution, collect Madeira logs showing
+  `[jit-trollstore]` and `WINE_IOS_JIT_*` and test on-device; debuggerless pool
+  behavior is not verifiable in this Linux/container environment.
 
 ## StikDebug
 

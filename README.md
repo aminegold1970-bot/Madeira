@@ -50,19 +50,13 @@ Wine's server runs as a thread instead of a separate program.
 
 ## Requirements
 
-- An iPhone on **iOS 26 or later**, the only version Madeira currently runs
-  on reliably. Development happens on recent Pro iPhones.
-- **JIT**, which iOS only allows while a debugger is attached. Madeira can use
-  [StikDebug](https://github.com/StikDebug/StikDebug) or its built-in StikJIT
-  helper. On iOS 27 the built-in helper can pair the iPhone itself, without a
-  computer.
-- An **Apple ID** to sideload the app. A free account works; its signing
-  expires after 7 days, so the app needs refreshing weekly with the installer
-  that signed it. Madeira's own refresh is off by default
-  ([details](docs/JIT.md#refreshing-the-signing)).
-  Your games and saves are kept across reinstalls.
+- **Target for this work:** iOS 16.4+ installed via **TrollStore**. This is an in-progress compatibility port; it is **not device-verified in this environment** and should not be treated as fully supported until Mac/Xcode build + real iOS 16.4 TrollStore testing pass.
+- **JIT / executable memory:** Wine/FEX require a real executable-memory path. Madeira now includes a TrollStore JIT mode using `apple-magnifier://enable-jit?bundle-id=<bundle id>`. TrollStore sets `CS_DEBUGGED` but does not keep a debugger attached, so Madeira attempts a debuggerless MAP_JIT/dual-mapped pool. Debugger-attached StikDebug/Built-in StikJIT remain supported on compatible iOS versions.
+- **Built-in StikJIT helper:** remains iOS 26+ only; on iOS 16.4 TrollStore, use TrollStore JIT or StikDebug where applicable.
+- **Graphics/runtime:** DXMT/Metal/FEX/Wine behavior is hardware- and iOS-version-dependent. Lowering deployment targets does not prove runtime compatibility.
+- **Signing/install:** TrollStore install is the intended path for iOS 16.4. Sideload/JIT/debugger flows may differ by iOS version and entitlements.
 
-Because JIT needs a debugger, Madeira cannot be offered on the App Store.
+Because JIT/executable-memory requirements are iOS-constrained, Madeira cannot be offered on the App Store.
 
 ## Installing
 
