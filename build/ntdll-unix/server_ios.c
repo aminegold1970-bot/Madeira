@@ -5262,7 +5262,10 @@ NTSTATUS unixcall_wine_server_handle_to_fd( void *args )
 int server_pipe( int fd[2] )
 {
     int ret;
-#ifdef HAVE_PIPE2
+    /* iOS 16.x does not export pipe2(). It arrives as a weak import and
+     * resolves to NULL, so calling it jumps to address zero. Always take the
+     * pipe()+FD_CLOEXEC fallback there. */
+#if defined(HAVE_PIPE2) && !defined(WINE_IOS)
     static BOOL have_pipe2 = TRUE;
 
     if (have_pipe2)
