@@ -198,8 +198,8 @@ jobs:
           git submodule update --init --depth 1 wine
           git submodule update --init --recursive --depth 1 dxmt
           tools/build/setup-llvm-mingw.sh
-          # DXMT's i386 build compiles Metal shaders: it needs the Metal toolchain
-          # and the Xcode 27 atomic fix that build-shader-headers.sh applies.
+          # DXMT's i386 build compiles Metal shaders; the helper probes the
+          # active Metal toolchain's atomic signature when generating headers.
           xcodebuild -downloadComponent MetalToolchain
           tools/build/build-shader-headers.sh
           build/wine-i386/build.sh
