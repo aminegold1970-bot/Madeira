@@ -4350,18 +4350,23 @@ struct TouchControlsOverlay: View {
 
     /// The dismissal gesture must never take a control's drag on iOS 26.
     private func editorCanvas(_ screen: CGSize) -> Path {
-        var area = Path(CGRect(origin: .zero, size: screen))
-        for control in m.controls {
-            let size = TouchControlsModel.size(control)
-            let frame = CGRect(x: CGFloat(control.nx) * screen.width - size.width / 2,
-                               y: CGFloat(control.ny) * screen.height - size.height / 2,
-                               width: size.width, height: size.height)
-            area = area.subtracting(Path(frame))
+        if #available(iOS 17.0, *) {
+            var area = Path(CGRect(origin: .zero, size: screen))
+            for control in m.controls {
+                let size = TouchControlsModel.size(control)
+                let frame = CGRect(x: CGFloat(control.nx) * screen.width - size.width / 2,
+                                   y: CGFloat(control.ny) * screen.height - size.height / 2,
+                                   width: size.width, height: size.height)
+                area = area.subtracting(Path(frame))
+            }
+            if GestureZonesModel.enabled {
+                for zone in zones.zones { area = area.subtracting(Path(zone.rect(in: screen))) }
+            }
+            return area
+        } else {
+            // iOS 16 fallback: use full screen as canvas; control drags still work via their own gestures.
+            return Path(CGRect(origin: .zero, size: screen))
         }
-        if GestureZonesModel.enabled {
-            for zone in zones.zones { area = area.subtracting(Path(zone.rect(in: screen))) }
-        }
-        return area
     }
 
     /// Every control in ONE GlassEffectContainer: on iOS 26 the system merges
@@ -4734,8 +4739,8 @@ struct TouchControlButton: View {
         .onDisappear { if control.action.isPad { padVector = .zero; isDown = false } }
         .onChange(of: m.editing) { _ in if control.action.isPad { padVector = .zero; isDown = false } }
         .onChange(of: screen) { _ in if control.action.isPad { padVector = .zero; isDown = false } }
-        .onChange(of: control.action) { old, new in
-            if old.isPad || new.isPad { padVector = .zero; isDown = false }
+        .onChange(of: control.action) { new in
+            if new.isPad { padVector = .zero; isDown = false }
         }
         .position(x: CGFloat(control.nx) * screen.width,
                   y: CGFloat(control.ny) * screen.height)
