@@ -309,7 +309,7 @@ struct GameIniFilesSection: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text((file as NSString).lastPathComponent)
-                        Text(GameIniFiles.label(file, gameFolder: gameFolder)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(GameIniFiles.label(file, gameFolder: gameFolder)).font(.caption).foregroundColor(.secondary).lineLimit(2)
                     }
                 }
             }
@@ -349,7 +349,7 @@ struct IniFilePicker: View {
                 let shown = query.isEmpty ? found : found.filter { $0.localizedCaseInsensitiveContains(query) }
                 if shown.isEmpty {
                     Text(found.isEmpty ? "No .ini files in the game's folder or Documents › My Games yet. A game often writes its files the first time it runs." : "No file matches.")
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                 }
                 ForEach(shown, id: \.self) { file in
                     Button {
@@ -357,17 +357,17 @@ struct IniFilePicker: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text((file as NSString).lastPathComponent).foregroundStyle(.primary)
-                                Text(GameIniFiles.label(file, gameFolder: gameFolder)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text((file as NSString).lastPathComponent).foregroundColor(.primary)
+                                Text(GameIniFiles.label(file, gameFolder: gameFolder)).font(.caption).foregroundColor(.secondary).lineLimit(2)
                             }
                             Spacer()
-                            if added.contains(file.lowercased()) { Image(systemName: "checkmark").foregroundStyle(.secondary) }
+                            if added.contains(file.lowercased()) { Image(systemName: "checkmark").foregroundColor(.secondary) }
                         }
                     }
                     .disabled(added.contains(file.lowercased()))
                 }
             } else {
-                HStack { ProgressView(); Text("Looking for .ini files").foregroundStyle(.secondary) }
+                HStack { ProgressView(); Text("Looking for .ini files").foregroundColor(.secondary) }
             }
         }
         .searchable(text: $query, prompt: "File name")
@@ -399,10 +399,10 @@ struct IniFileEditor: View {
 
     var body: some View {
         Form {
-            if let note { Section { Label(note, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } }
-            if let error { Section { Text(error).foregroundStyle(.red) } }
+            if let note { Section { Label(note, systemImage: "exclamationmark.triangle").foregroundColor(.orange) } }
+            if let error { Section { Text(error).foregroundColor(.red) } }
             if let document {
-                if document.settings.isEmpty { Section { Text("This file has no settings (key = value lines).").foregroundStyle(.secondary) } }
+                if document.settings.isEmpty { Section { Text("This file has no settings (key = value lines).").foregroundColor(.secondary) } }
                 ForEach(document.sections, id: \.name) { group in
                     let rows = query.isEmpty ? group.settings : group.settings.filter { $0.key.localizedCaseInsensitiveContains(query) || group.name.localizedCaseInsensitiveContains(query) }
                     if !rows.isEmpty {
@@ -450,7 +450,7 @@ struct IniFileEditor: View {
         HStack(spacing: 6) {
             Text(setting.key).font(.callout.monospaced())
             Button { info = setting } label: { Image(systemName: "info.circle") }
-                .buttonStyle(.borderless).foregroundStyle(.blue)
+                .buttonStyle(.borderless).foregroundColor(.blue)
                 .accessibilityLabel("About \(setting.key)")
         }
     }

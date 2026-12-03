@@ -72,14 +72,14 @@ struct ItchGamesSection: View {
                 if !itch.signedIn {
                     Button { sheets.itchSignIn = true } label: {
                         HStack(spacing: 14) {
-                            Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundStyle(.tint)
+                            Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundColor(.accentColor)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Sign in to itch.io").font(.headline)
                                 Text("See the games you bought or claimed on itch.io here and install them without leaving Madeira.")
-                                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                                    .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary)
                         }.padding(14)
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                     }.buttonStyle(.plain)
@@ -89,19 +89,19 @@ struct ItchGamesSection: View {
                 } else if itch.signedIn && !itch.refreshing && others.isEmpty && search.isEmpty {
                     Text(itch.libraryUpdated == nil ? "Pull down to load your itch.io library."
                          : "No Windows games yet. Games you buy or claim on itch.io show here, and so do the games in your itch.io collections. For a free game, use Find a game.")
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                 }
                 if itch.signedIn {
                     Button { sheets.itchFind = true } label: {
                         HStack(spacing: 14) {
-                            Image(systemName: "magnifyingglass.circle.fill").font(.system(size: 30)).foregroundStyle(.tint)
+                            Image(systemName: "magnifyingglass.circle.fill").font(.system(size: 30)).foregroundColor(.accentColor)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Find a game on itch.io").font(.headline)
                                 Text("Search itch.io or paste a game's link, add free games to this library and install them here.")
-                                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                                    .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary)
                         }.padding(14)
                             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                     }.buttonStyle(.plain)
@@ -112,10 +112,10 @@ struct ItchGamesSection: View {
                     } label: {
                         HStack {
                             Text("Not installed").font(.headline)
-                            Text("\(others.count)").font(.subheadline).foregroundStyle(.secondary)
+                            Text("\(others.count)").font(.subheadline).foregroundColor(.secondary)
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                                .rotationEffect(.degrees(showUninstalled ? 90 : 0)).foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(showUninstalled ? 90 : 0)).foregroundColor(.secondary)
                         }.contentShape(Rectangle()).frame(minHeight: 44)
                     }.buttonStyle(.plain)
                         .accessibilityValue(showUninstalled ? "Shown" : "Hidden")
@@ -189,7 +189,7 @@ struct ItchGameArtwork: View {
             GeometryReader { geometry in
                 ZStack {
                     Color(uiColor: .secondarySystemFill)
-                    Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
+                    Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundColor(.secondary)
                     AsyncImage(url: item.cover) { image in
                         image.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
                     } placeholder: { Color.clear }
@@ -227,7 +227,7 @@ struct ItchGameCell: View {
                         if let download { ItchDownloadStatus(download: download) } else { pills(nil, entry) }
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary)
                 }.padding(10).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
@@ -240,7 +240,7 @@ struct ItchGameCell: View {
                 }.padding(4)
             }
         }
-        .foregroundStyle(.primary)
+        .foregroundColor(.primary)
         .accessibilityElement(children: .combine)
         .task(id: entry?.id, priority: .utility) { if let id = entry?.id { await library.refreshMetadata(id) } }
     }
@@ -250,7 +250,7 @@ struct ItchGameCell: View {
             badge(ItchDownloadStatus.state(download))
         } else if item.installed != nil, let entry {
             LibraryBadges(entry: entry, note: itch.updateAvailable(item.id) ? "Update" : item.installed?.setup != nil ? "Installer" : nil)
-                .foregroundStyle(.secondary)
+                .foregroundColor(.secondary)
         } else if item.installed == nil {
             badge("Not installed")
         }
@@ -260,7 +260,7 @@ struct ItchGameCell: View {
         Text(text).font(.caption2.weight(.medium)).lineLimit(1)
             .padding(.horizontal, 5).padding(.vertical, 4)
             .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-            .foregroundStyle(.secondary)
+            .foregroundColor(.secondary)
     }
 
     @ViewBuilder private func overlay(_ download: ItchLibrary.Download?) -> some View {
@@ -269,9 +269,9 @@ struct ItchGameCell: View {
                 Color.black.opacity(0.45)
                 switch download.state {
                 case .active: ProgressView(value: download.progress.fraction).progressViewStyle(.circular).tint(.white)
-                case .queued: Image(systemName: "clock").font(.title2).foregroundStyle(.white)
-                case .paused: Image(systemName: "pause.circle.fill").font(.title).foregroundStyle(.white)
-                case .failed: Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.yellow)
+                case .queued: Image(systemName: "clock").font(.title2).foregroundColor(.white)
+                case .paused: Image(systemName: "pause.circle.fill").font(.title).foregroundColor(.white)
+                case .failed: Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundColor(.yellow)
                 }
             }
         }
@@ -298,7 +298,7 @@ struct ItchDownloadStatus: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ProgressView(value: download.progress.fraction)
-            Text(caption).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            Text(caption).font(.caption).foregroundColor(.secondary).monospacedDigit()
         }
     }
 
@@ -352,7 +352,7 @@ struct ItchGameSheet: View {
                     if let record = item.installed, record.setup != nil, itch.downloads[gameID] == nil {
                         Section("Installer") {
                             Text("This game comes with an installer. Run installer starts it in the Wine desktop, where it installs into the game's folder on its own (some installers ask a question or two). When it closes, leave the session: Madeira finds the game it installed, and from then on Play starts the game.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.footnote).foregroundColor(.secondary)
                         }
                     }
                     if let download = itch.downloads[gameID] {
@@ -367,17 +367,17 @@ struct ItchGameSheet: View {
                             case .upload(let upload):
                                 LabeledContent("File", value: upload.displayName.isEmpty ? upload.filename : upload.displayName)
                                 if upload.size > 0 { LabeledContent("Download size", value: ByteCountFormatter.string(fromByteCount: upload.size, countStyle: .file)) }
-                                if upload.demo { Text("itch.io only offers a demo of this game for Windows.").font(.caption).foregroundStyle(.secondary) }
+                                if upload.demo { Text("itch.io only offers a demo of this game for Windows.").font(.caption).foregroundColor(.secondary) }
                                 if [".exe", ".msi"].contains(where: { upload.filename.lowercased().hasSuffix($0) }) {
                                     Text("If this file is an installer, Play runs it once in the Wine desktop, into C:\\itch; after that, Play starts the game.")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .font(.caption).foregroundColor(.secondary)
                                 }
                             case .unavailable(let reason):
                                 if let owned = item.owned, !owned.owned, (owned.minPrice ?? 0) > 0 {
                                     Text("This game is not free and this itch.io account has not bought it. Buy it on its store page, then refresh the library.")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .font(.caption).foregroundColor(.secondary)
                                 } else {
-                                    Text(reason).font(.caption).foregroundStyle(.secondary)
+                                    Text(reason).font(.caption).foregroundColor(.secondary)
                                 }
                             case nil:
                                 if itch.signedIn { LabeledContent("Download size") { ProgressView() } }
@@ -389,7 +389,7 @@ struct ItchGameSheet: View {
                             Button("Remove from this library", role: .destructive) { itch.removeAdded(gameID); dismiss() }
                         }
                         Text("Games download directly from itch.io with your account into C:\\itch. Keep Madeira open while it downloads: in the background iOS allows only a short time, then the download pauses and continues when you return. A download also pauses while a game is running.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundColor(.secondary)
                     }
                 } else {
                     madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description: Text("Refresh your itch.io library and try again."))
@@ -450,7 +450,7 @@ struct ItchEntrySection: View {
         Section {
             if !itch.signedIn {
                 Text("Sign in to itch.io in Settings › itch.io to update this game. It plays without a sign-in.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
             if let download {
                 ItchDownloadStatus(download: download)
@@ -515,9 +515,9 @@ struct ItchFindView: View {
                 } footer: {
                     Text("Free games (and pay-what-you-want ones) install without buying. A paid game needs buying on itch.io first; it then shows in the library by itself, as do the games in your itch.io collections.")
                 }
-                if let failure { Section { Text(failure).foregroundStyle(.red) } }
+                if let failure { Section { Text(failure).foregroundColor(.red) } }
                 if searched && results.isEmpty && failure == nil && !busy {
-                    Section { Text("No Windows games found.").foregroundStyle(.secondary) }
+                    Section { Text("No Windows games found.").foregroundColor(.secondary) }
                 }
                 if !results.isEmpty {
                     Section("Results") {
@@ -541,7 +541,7 @@ struct ItchFindView: View {
                 Text(game.title).font(.headline).lineLimit(2)
                 Text([game.author, inLibrary != nil ? "In your library" : free ? "Free" : "Paid"]
                         .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
             Spacer(minLength: 6)
             if inLibrary != nil {
@@ -620,7 +620,7 @@ struct ItchSignInView: View {
                 } footer: {
                     Text("The key lets Madeira see your itch.io library and download your games. It stays on this device.")
                 }
-                if let failure { Section { Text(failure).foregroundStyle(.red) } }
+                if let failure { Section { Text(failure).foregroundColor(.red) } }
             }
             .navigationTitle("itch.io").navigationBarTitleDisplayMode(.inline)
             .toolbar {

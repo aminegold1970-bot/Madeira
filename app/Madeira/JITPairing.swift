@@ -342,7 +342,7 @@ struct OnDevicePairingPanel: View {
                     .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 if pairing.backgroundLimited {
                     Text("This installation can only wait about 30 seconds in the background, so go to Settings straight away.")
-                        .font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        .font(.footnote).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
                 }
                 cancel
             }
@@ -358,11 +358,11 @@ struct OnDevicePairingPanel: View {
             .frame(maxWidth: .infinity)
         case .paired(let name):
             Label("Paired with \(name)", systemImage: "checkmark.circle.fill")
-                .font(.headline).foregroundStyle(.green)
+                .font(.headline).foregroundColor(.green)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.circle.fill")
-                .font(.subheadline).foregroundStyle(.red)
+                .font(.subheadline).foregroundColor(.red)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

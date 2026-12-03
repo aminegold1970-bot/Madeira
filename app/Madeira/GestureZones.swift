@@ -297,7 +297,7 @@ private struct GestureZoneEditBox: View {
                 outline
                     .fill(Color.cyan.opacity(selected ? 0.18 : 0.08))
                     .overlay(outline.stroke(Color.cyan.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
-                    .overlay(Text(caption).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white))
+                    .overlay(Text(caption).font(.system(size: 13, weight: .semibold)).foregroundColor(.white))
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                         .onChanged { v in edit { b, i in
@@ -306,7 +306,7 @@ private struct GestureZoneEditBox: View {
                         } }
                         .onEnded { _ in base = nil })
                 if zone.locked == true {
-                    Image(systemName: "lock.fill").font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
+                    Image(systemName: "lock.fill").font(.system(size: 13)).foregroundColor(Color.white.opacity(0.8))
                         .position(x: g.size.width - 16, y: 16)
                 } else if selected {
                     ForEach(0..<Self.handles.count, id: \.self) { k in
@@ -415,7 +415,7 @@ struct GestureZonePanel: View {
                 row("Tap", menu(binding(\.tap), Self.pressChoices))
             }
             LayerButtons { mv in if let i { mv.apply(&z.zones, i) } }
-            Text("Zones always sit under buttons.").font(.caption).foregroundStyle(.white.opacity(0.6))
+            Text("Zones always sit under buttons.").font(.caption).foregroundColor(Color.white.opacity(0.6))
             HStack {
                 Text(zone.kind == .swipe ? "Swipe length" : "Sensitivity").font(.subheadline)
                 Slider(value: binding(\.sensitivity), in: 0.25...3)
@@ -423,7 +423,7 @@ struct GestureZonePanel: View {
         }
         .padding(14)
         .frame(width: min(340, screen.width - 32))
-        .foregroundStyle(.white)
+        .foregroundColor(.white)
         .background(GlassShape())
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.18), lineWidth: 1))
@@ -505,12 +505,12 @@ struct LayerButtons: View {
     let move: (LayerMove) -> Void
     var body: some View {
         HStack(spacing: 0) {
-            Text("Layer").font(.subheadline).foregroundStyle(.white.opacity(0.7))
+            Text("Layer").font(.subheadline).foregroundColor(Color.white.opacity(0.7))
             Spacer()
             ForEach(LayerMove.allCases, id: \.self) { m in
                 Button { move(m) } label: {
                     Image(systemName: m.icon).font(.system(size: 15))
-                        .foregroundStyle(.white).frame(width: 40, height: 32)
+                        .foregroundColor(.white).frame(width: 40, height: 32)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(m.label)

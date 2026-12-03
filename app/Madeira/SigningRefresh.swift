@@ -809,10 +809,10 @@ struct SigningSettingsSection: View {
                     }
                     .disabled(signing.working || signing.signInRefused || !signing.weekly)
                     if case .failed(let message) = signing.status {
-                        Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        Label(message, systemImage: "exclamationmark.triangle.fill").foregroundColor(.red)
                         if signing.deviceUnreachable { Button(LocalDevVPN.actionTitle) { LocalDevVPN.open() } }
                     } else if signing.status == .refreshed {
-                        Label("Refreshed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Label("Refreshed", systemImage: "checkmark.circle.fill").foregroundColor(.green)
                     }
                     Button("Forget Apple sign-in", role: .destructive) { signing.forgetAccount() }
                 }

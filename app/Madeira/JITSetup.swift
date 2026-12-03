@@ -588,7 +588,7 @@ struct JITSettingsSection: View {
             }
             if coordinator.method == .automatic {
                 Text(coordinator.automaticDescription)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
             if JITShortcutFile.supported, let url = JITShortcutFile.url {
                 Button {
@@ -635,7 +635,7 @@ struct JITSetupView: View {
                     }
                     if coordinator.method == .automatic {
                         Text(coordinator.automaticDescription)
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundColor(.secondary)
                     }
                     LabeledContent("StikDebug",
                                    value: StikJITHelper.isAvailable ? L("Installed") : L("Not detected"))
@@ -695,11 +695,11 @@ struct JITSetupView: View {
                     Section { HStack { ProgressView(); Text(coordinator.status ?? "Working…") } }
                 } else if let error = coordinator.error {
                     Section {
-                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundColor(.red)
                         if let problem = coordinator.connectionProblem { jitConnectionActions(problem) }
                     }
                 } else if let status = coordinator.status {
-                    Section { Label(status, systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    Section { Label(status, systemImage: "checkmark.circle.fill").foregroundColor(.green) }
                 }
                 if let txm = coordinator.txmPresent {
                     Section { LabeledContent("TXM/SPTM", value: txm ? L("Present") : L("Not present")) }

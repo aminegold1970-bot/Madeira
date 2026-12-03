@@ -331,10 +331,10 @@ struct EpicCloudSection: View {
         if setting.on, installer.installed[appName] != nil, state.phase != .unsupported {
             Section {
                 if !installer.signedIn {
-                    Text("Sign in to Epic Games to sync saves.").foregroundStyle(.secondary)
+                    Text("Sign in to Epic Games to sync saves.").foregroundColor(.secondary)
                 } else {
                     if installer.sessionRunning {
-                        Text("Close the game to sync saves.").foregroundStyle(.secondary)
+                        Text("Close the game to sync saves.").foregroundColor(.secondary)
                     }
                     rows(state).disabled(installer.sessionRunning || cloud.isBusy)
                 }
@@ -350,13 +350,13 @@ struct EpicCloudSection: View {
     @ViewBuilder private func rows(_ state: EpicCloud.State) -> some View {
         switch state.phase {
         case .idle, .checking:
-            HStack(spacing: 10) { ProgressView(); Text("Checking Epic's cloud…").foregroundStyle(.secondary) }
+            HStack(spacing: 10) { ProgressView(); Text("Checking Epic's cloud…").foregroundColor(.secondary) }
         case .downloading:
-            HStack(spacing: 10) { ProgressView(); Text("Downloading saves…").foregroundStyle(.secondary) }
+            HStack(spacing: 10) { ProgressView(); Text("Downloading saves…").foregroundColor(.secondary) }
         case .uploading:
-            HStack(spacing: 10) { ProgressView(); Text("Uploading saves…").foregroundStyle(.secondary) }
+            HStack(spacing: 10) { ProgressView(); Text("Uploading saves…").foregroundColor(.secondary) }
         case .failed(let message):
-            Text(message).font(.callout).foregroundStyle(.orange)
+            Text(message).font(.callout).foregroundColor(.orange)
             Button("Try again") { Task { await cloud.check(appName, automatic: false) } }
         case .unsupported:
             EmptyView()
@@ -368,12 +368,12 @@ struct EpicCloudSection: View {
     @ViewBuilder private func ready(_ state: EpicCloud.State) -> some View {
         switch state.verdict {
         case .conflict:
-            Label("The saves on this device and in Epic's cloud differ", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Label("The saves on this device and in Epic's cloud differ", systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Epic's cloud: \(Self.when(state.cloudDate)) · \(Self.files(state.cloudFiles)) · \(Self.size(state.cloudBytes))")
                 Text("This device: \(Self.when(state.deviceDate)) · \(Self.files(state.deviceFiles)) · \(Self.size(state.deviceBytes))")
-            }.font(.caption).foregroundStyle(.secondary)
-            Text("Nothing is changed until you choose which to keep.").font(.caption).foregroundStyle(.secondary)
+            }.font(.caption).foregroundColor(.secondary)
+            Text("Nothing is changed until you choose which to keep.").font(.caption).foregroundColor(.secondary)
             Button("Keep Epic's saves…") { confirmCloud = true }
                 .confirmationDialog("Use Epic's saves on this device? The files they replace are copied to Files › Madeira › Epic Cloud Backups first.",
                                     isPresented: $confirmCloud, titleVisibility: .visible) {
@@ -387,22 +387,22 @@ struct EpicCloudSection: View {
                     Button("Cancel", role: .cancel) {}
                 }
         case .upload:
-            Label("This device has newer saves", systemImage: "icloud.and.arrow.up").foregroundStyle(.secondary)
+            Label("This device has newer saves", systemImage: "icloud.and.arrow.up").foregroundColor(.secondary)
             summary(state)
             Button("Sync now") { Task { await cloud.syncNow(appName) } }
         case .download:
-            Label("Epic's cloud has newer saves", systemImage: "icloud.and.arrow.down").foregroundStyle(.secondary)
+            Label("Epic's cloud has newer saves", systemImage: "icloud.and.arrow.down").foregroundColor(.secondary)
             summary(state)
             Button("Sync now") { Task { await cloud.syncNow(appName) } }
         case .empty:
-            Text("No saves in Epic's cloud or on this device for this game.").foregroundStyle(.secondary)
+            Text("No saves in Epic's cloud or on this device for this game.").foregroundColor(.secondary)
             Button("Sync now") { Task { await cloud.syncNow(appName) } }
         default:
-            Label("In sync", systemImage: "checkmark.icloud").foregroundStyle(.secondary)
+            Label("In sync", systemImage: "checkmark.icloud").foregroundColor(.secondary)
             summary(state)
             Button("Sync now") { Task { await cloud.syncNow(appName) } }
         }
-        if let note = state.note { Text(note).font(.caption).foregroundStyle(.secondary) }
+        if let note = state.note { Text(note).font(.caption).foregroundColor(.secondary) }
     }
 
     @ViewBuilder private func summary(_ state: EpicCloud.State) -> some View {

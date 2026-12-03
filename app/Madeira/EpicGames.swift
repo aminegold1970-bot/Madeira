@@ -86,7 +86,7 @@ struct EpicGamesSection: View {
                     LibraryCells(items: mine, layout: layout, width: width) { item, list, dense in cell(item, list: list, dense: dense) }
                 } else if epic.signedIn && !epic.refreshing && others.isEmpty && search.isEmpty {
                     Text(epic.libraryUpdated == nil ? "Pull down to load your Epic Games library."
-                         : "No Windows games were found in this Epic Games library.").foregroundStyle(.secondary)
+                         : "No Windows games were found in this Epic Games library.").foregroundColor(.secondary)
                 }
                 if epic.signedIn && !others.isEmpty {
                     Button {
@@ -94,10 +94,10 @@ struct EpicGamesSection: View {
                     } label: {
                         HStack {
                             Text("Not installed").font(.headline)
-                            Text("\(others.count)").font(.subheadline).foregroundStyle(.secondary)
+                            Text("\(others.count)").font(.subheadline).foregroundColor(.secondary)
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                                .rotationEffect(.degrees(showUninstalled ? 90 : 0)).foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(showUninstalled ? 90 : 0)).foregroundColor(.secondary)
                         }.contentShape(Rectangle()).frame(minHeight: 44)
                     }.buttonStyle(.plain)
                         .accessibilityValue(showUninstalled ? "Shown" : "Hidden")
@@ -160,14 +160,14 @@ struct EpicSignInCard: View {
     var body: some View {
         Button(action: signIn) {
             HStack(spacing: 14) {
-                Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundStyle(.tint)
+                Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundColor(.accentColor)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Sign in to Epic Games").font(.headline)
                     Text("See your Epic Games games here and install them without leaving Madeira.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary)
             }.padding(14)
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.plain)
@@ -185,7 +185,7 @@ struct EpicGameArtwork: View {
             GeometryReader { geometry in
                 ZStack {
                     Color(uiColor: .secondarySystemFill)
-                    Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
+                    Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundColor(.secondary)
                     AsyncImage(url: item.cover) { image in
                         image.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
                     } placeholder: { Color.clear }
@@ -223,7 +223,7 @@ struct EpicGameCell: View {
                         if let download { EpicDownloadStatus(download: download) } else { pills(nil, entry) }
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary)
                 }.padding(10).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
@@ -236,7 +236,7 @@ struct EpicGameCell: View {
                 }.padding(4)
             }
         }
-        .foregroundStyle(.primary)
+        .foregroundColor(.primary)
         .accessibilityElement(children: .combine)
         // Install size and graphics API, as for any library game.
         .task(id: entry?.id, priority: .utility) { if let id = entry?.id { await library.refreshMetadata(id) } }
@@ -246,7 +246,7 @@ struct EpicGameCell: View {
         if let download {
             badge(state(download))
         } else if item.installed != nil, let entry {
-            LibraryBadges(entry: entry, note: epic.updateAvailable(item.id) ? "Update" : nil).foregroundStyle(.secondary)
+            LibraryBadges(entry: entry, note: epic.updateAvailable(item.id) ? "Update" : nil).foregroundColor(.secondary)
         } else if item.installed == nil {
             badge("Not installed")
         }
@@ -265,13 +265,13 @@ struct EpicGameCell: View {
         Text(text).font(.caption2.weight(.medium)).lineLimit(1)
             .padding(.horizontal, 5).padding(.vertical, 4)
             .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-            .foregroundStyle(.secondary)
+            .foregroundColor(.secondary)
     }
 
     private var notDownloaded: some View {
         ZStack {
             Color.black.opacity(0.4)
-            Image(systemName: "icloud.and.arrow.down").font(.largeTitle.weight(.medium)).foregroundStyle(.white.opacity(0.5))
+            Image(systemName: "icloud.and.arrow.down").font(.largeTitle.weight(.medium)).foregroundColor(Color.white.opacity(0.5))
         }
     }
 
@@ -281,9 +281,9 @@ struct EpicGameCell: View {
                 Color.black.opacity(0.45)
                 switch download.state {
                 case .active: ProgressView(value: download.progress.fraction).progressViewStyle(.circular).tint(.white)
-                case .queued: Image(systemName: "clock").font(.title2).foregroundStyle(.white)
-                case .paused: Image(systemName: "pause.circle.fill").font(.title).foregroundStyle(.white)
-                case .failed: Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.yellow)
+                case .queued: Image(systemName: "clock").font(.title2).foregroundColor(.white)
+                case .paused: Image(systemName: "pause.circle.fill").font(.title).foregroundColor(.white)
+                case .failed: Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundColor(.yellow)
                 }
             }
         }
@@ -296,7 +296,7 @@ struct EpicDownloadStatus: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ProgressView(value: download.progress.fraction)
-            Text(caption).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            Text(caption).font(.caption).foregroundColor(.secondary).monospacedDigit()
         }
     }
     private var caption: String {
@@ -354,14 +354,14 @@ struct EpicGameSheet: View {
                             Button("Cancel download", role: .destructive) { confirmCancel = true }
                             if case .failed = download.state {
                                 Text("Finished files are kept. Try again to continue where it stopped.")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundColor(.secondary)
                             }
                         }
                     }
                     Section {
                         if let freeSpace { LabeledContent("Free space on this device", value: ByteCountFormatter.string(fromByteCount: freeSpace, countStyle: .file)) }
                         Text("Games download directly from Epic with your account into C:\\Program Files\\Epic Games. On iOS 26 and later the download continues in the background, with its progress shown by iOS. On earlier iOS, keep Madeira open while it downloads: in the background iOS allows only a short time, then the download pauses and continues when you return. A download also pauses while a game is running.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundColor(.secondary)
                     }
                 } else {
                     madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description: Text("Refresh your Epic Games library and try again."))
@@ -423,7 +423,7 @@ struct EpicEntrySection: View {
         Section {
             if !epic.signedIn {
                 Text("Sign in to Epic Games in Settings › Epic Games to play online and to update this game.")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundColor(.orange)
             }
             if let download {
                 EpicDownloadStatus(download: download)
@@ -439,20 +439,20 @@ struct EpicEntrySection: View {
                 Button { epic.repair(app) } label: { Label("Repair installed files", systemImage: "arrow.triangle.2.circlepath") }
                     .disabled(!epic.signedIn)
                 Text("Checks every installed file against Epic's current build and downloads what is missing or changed.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
             if let record {
                 LabeledContent("Version", value: record.buildVersion)
                 if !record.canRunOffline {
                     Text("Epic marks this game as online only: it starts only while Madeira can reach Epic.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                 }
             }
             if LibraryEntry.epicAntiCheatOffProgram[app] != nil {
                 Toggle("Start without Easy Anti-Cheat", isOn: Binding(get: { entry.epicAntiCheatOff != false },
                                                                        set: { entry.epicAntiCheatOff = $0 ? nil : false }))
                 Text("Easy Anti-Cheat cannot run in Wine on iOS. With this on, the game starts in its own offline mode without it: offline matches, training, LAN and replays work, online matches do not.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
             LabeledContent("App name", value: app)
             if record != nil, download == nil {

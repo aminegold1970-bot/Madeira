@@ -2081,7 +2081,7 @@ struct LibraryTitleText: View {
             Text(LibraryHeaderAlignment.title).accessibilityAddTraits(.isHeader)
             Image(systemName: jit ? "bolt.fill" : "bolt")
                 .font(.system(size: LibraryHeaderAlignment.titleFont().pointSize * 0.53, weight: .thin))
-                .foregroundStyle(jit ? Color.accentColor : Color.primary)
+                .foregroundColor(jit ? Color.accentColor : Color.primary)
                 .madeiraContentTransitionReplace()
                 .alignmentGuide(.firstTextBaseline) { d in d.height / 2 + LibraryHeaderAlignment.titleFont().capHeight / 2 }
                 .accessibilityLabel(jit ? L("JIT enabled") : L("JIT not enabled"))
@@ -2364,7 +2364,7 @@ struct LibraryArtwork: View {
         GeometryReader { geometry in
         ZStack {
             Color(uiColor: .secondarySystemFill)
-            Image(systemName: entry.desktop == true ? "desktopcomputer" : "gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
+            Image(systemName: entry.desktop == true ? "desktopcomputer" : "gamecontroller.fill").font(.largeTitle).foregroundColor(.secondary)
             if let name = entry.coverFile,
                let image = UIImage(contentsOfFile: LibraryModel.documents.appendingPathComponent("madeira-art/" + URL(fileURLWithPath: name).lastPathComponent).path) {
                 Image(uiImage: image).resizable().scaledToFill()
@@ -2888,13 +2888,13 @@ struct LibraryStatus: View {
                 badge("JIT", jit)
                 badge("Memory+", memory)
                 if jit && memory {
-                    Text("Ready to play").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Ready to play").font(.footnote.weight(.semibold)).foregroundColor(.secondary)
                         .padding(.leading, 4)
                 }
             }
             if !memory {
                 Text("Memory+ requires the Increased Memory Limit entitlement in this signed copy of Madeira. Enabling JIT does not grant it. Check that your signing tool enables this capability for Madeira, then sign and install the updated app without deleting your existing installation.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -2903,8 +2903,8 @@ struct LibraryStatus: View {
     private func badge(_ label: String, _ enabled: Bool) -> some View {
         HStack(spacing: 4) {
             Image(systemName: enabled ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .foregroundStyle(enabled ? Color.green : Color.red)
-            Text(label).foregroundStyle(enabled ? .primary : .secondary)
+                .foregroundColor(enabled ? Color.green : Color.red)
+            Text(label).foregroundColor(enabled ? .primary : .secondary)
         }
         .font(.footnote)
         .padding(.horizontal, 8).padding(.vertical, 4)
@@ -2929,8 +2929,8 @@ struct LibrarySectionHeader<Trailing: View>: View {
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(title).font(.title2.bold())
-                        if let count, count > 0 { Text("\(count)").font(.subheadline).foregroundStyle(.secondary) }
-                        Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        if let count, count > 0 { Text("\(count)").font(.subheadline).foregroundColor(.secondary) }
+                        Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
                             .rotationEffect(.degrees(collapsed.wrappedValue ? 0 : 90))
                     }.contentShape(Rectangle()).frame(minHeight: 44)
                 }.buttonStyle(.plain)
@@ -2942,7 +2942,7 @@ struct LibrarySectionHeader<Trailing: View>: View {
         } else {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.title2.bold())
-                if let count, count > 0 { Text("\(count)").font(.subheadline).foregroundStyle(.secondary) }
+                if let count, count > 0 { Text("\(count)").font(.subheadline).foregroundColor(.secondary) }
                 Spacer()
                 trailing
             }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
@@ -3022,7 +3022,7 @@ struct LibraryStoreTabBar: View {
                         Button { picked.wrappedValue = tab } label: {
                             Text(tab.title).font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14).padding(.vertical, 7)
-                                .foregroundStyle(on ? Color.white : Color.primary)
+                                .foregroundColor(on ? Color.white : Color.primary)
                                 .background(Capsule().fill(on ? Color.accentColor : Color(uiColor: .tertiarySystemFill)))
                         }
                         .buttonStyle(.plain)
@@ -3238,7 +3238,7 @@ struct LibraryGroupedGames<LocalCell: View>: View {
                 if search.isEmpty {
                     madeiraUnavailableView("Make yourself at home", systemImage: "gamecontroller", description: Text("Copy a game's folder into Madeira › wine › drive_c with the Files app, then tap + and choose its .exe."))
                 } else {
-                    Text("No games match your search.").foregroundStyle(.secondary)
+                    Text("No games match your search.").foregroundColor(.secondary)
                 }
             }
             ForEach(groups) { group in
@@ -3657,7 +3657,7 @@ struct LibraryView: View {
                                 Text(search.isEmpty
                                      ? L("Copy a game's folder into Madeira › wine › drive_c with the Files app, then tap + and choose its .exe.")
                                      : L("No other games match your search."))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundColor(.secondary)
                             } else {
                                 cells(entries, width: viewport.size.width)
                             }
@@ -3736,7 +3736,7 @@ struct LibraryView: View {
                     // halo of the other tone for the moments a highlight passes under it.
                     let light = colorScheme == .light
                     Label("Desktop", systemImage: "desktopcomputer")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(light ? .black : .white)
+                        .font(.subheadline.weight(.semibold)).foregroundColor(light ? .black : .white)
                         .shadow(color: (light ? Color.white : .black).opacity(0.75), radius: 2.5)
                         .padding(.horizontal, 14).frame(minHeight: 44)
                         .background(LiquidMetalFill())
@@ -3760,7 +3760,7 @@ struct LibraryView: View {
                     if liquidMetal.on {
                         let light = colorScheme == .light
                         Label("Big Picture", systemImage: "gamecontroller")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(light ? .black : .white)
+                            .font(.subheadline.weight(.semibold)).foregroundColor(light ? .black : .white)
                             .shadow(color: (light ? Color.white : .black).opacity(0.75), radius: 2.5)
                             .padding(.horizontal, 14).frame(minHeight: 44)
                             .background(LiquidMetalFill())
@@ -3820,17 +3820,17 @@ struct LibraryView: View {
                         LibraryArtwork(entry: entry).frame(width: 28, height: 42).clipShape(RoundedRectangle(cornerRadius: 5))
                         Text(entry.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                         Spacer(minLength: 6)
-                        LibraryBadges(entry: entry).foregroundStyle(.secondary).fixedSize()
+                        LibraryBadges(entry: entry).foregroundColor(.secondary).fixedSize()
                     }.padding(.horizontal, 8).padding(.vertical, 5)
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
                 } else if list {
                     HStack(spacing: 14) {
                         LibraryArtwork(entry: entry).frame(width: 48, height: 72).clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(entry.title).font(.headline).lineLimit(2); LibraryBadges(entry: entry).foregroundStyle(.secondary)
+                            Text(entry.title).font(.headline).lineLimit(2); LibraryBadges(entry: entry).foregroundColor(.secondary)
                         }
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary)
                     }.padding(10).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
@@ -3839,10 +3839,10 @@ struct LibraryView: View {
                                 AmbientGlowItem(id: "entry-\(entry.id)", seed: entry.id.hashValue, art: .library(entry), pressed: pressed, bounds: bounds)
                             })
                         Text(entry.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                        LibraryBadges(entry: entry).foregroundStyle(.secondary)
+                        LibraryBadges(entry: entry).foregroundColor(.secondary)
                     }.padding(4)
                 }
-            }.foregroundStyle(.primary)
+            }.foregroundColor(.primary)
         }.libraryCardButtonStyle(grid: !list)
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused == entry.id && controller.connected ? Color.accentColor : .clear, lineWidth: 2))
             .id(entry.id)
@@ -3899,7 +3899,7 @@ struct ExecutableBrowser: View {
     @State private var error: String?
     var body: some View {
         List {
-            if let error { Text(error).foregroundStyle(.red) }
+            if let error { Text(error).foregroundColor(.red) }
             ForEach(files, id: \.path) { file in
                 if file.hasDirectoryPath {
                     NavigationLink { ExecutableBrowser(folder: file, select: select) } label: { Label(file.lastPathComponent, systemImage: "folder") }
@@ -3909,7 +3909,7 @@ struct ExecutableBrowser: View {
                     }
                 }
             }
-            if files.isEmpty && error == nil { Text("No executables here. Copy files into Madeira/wine/drive_c using Files.").foregroundStyle(.secondary) }
+            if files.isEmpty && error == nil { Text("No executables here. Copy files into Madeira/wine/drive_c using Files.").foregroundColor(.secondary) }
         }.navigationTitle(folder.lastPathComponent)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
         .task {
@@ -3932,7 +3932,7 @@ private struct LibraryPlayStyle: ButtonStyle {
     var pending: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.padding(.horizontal, 18).padding(.vertical, 10)
-            .foregroundStyle(.white)
+            .foregroundColor(.white)
             .background(pending || configuration.isPressed ? Color(uiColor: .darkGray) : .accentColor,
                         in: RoundedRectangle(cornerRadius: 14))
             .scaleEffect(configuration.isPressed ? 0.955 : 1)
@@ -4227,7 +4227,7 @@ struct LibraryDetail: View {
             Toggle("Frame generation (experimental)", isOn: Binding(get: { entry.frameGeneration ?? false }, set: { entry.frameGeneration = $0 ? true : nil }))
             if entry.frameGeneration == true {
                 Text("Adds a generated frame between real ones. More latency; the FPS limit is ignored.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
         } header: { Text("Display") } footer: {
             Text("MetalFX renders at the resolution above and upscales it (Direct3D 11 and 12).")
@@ -4239,10 +4239,10 @@ struct LibraryDetail: View {
             if GamepadInput.keyboardMouseAvailable {
                 ControllerModeChoice(mode: $entry.controllerMode)
                 if entry.controllerMode == "dinput" {
-                    Text("For older games that read the pad through DirectInput.").font(.caption).foregroundStyle(.secondary)
+                    Text("For older games that read the pad through DirectInput.").font(.caption).foregroundColor(.secondary)
                 }
                 if entry.controllerMode == "keys" {
-                    Text("The pad acts as keyboard and mouse. Change keys in Controller binds.").font(.caption).foregroundStyle(.secondary)
+                    Text("The pad acts as keyboard and mouse. Change keys in Controller binds.").font(.caption).foregroundColor(.secondary)
                     NavigationLink("Controller binds") {
                         Form { ControllerBindsPage(binds: $entry.controllerBinds, mouseVertical: $entry.padMouseVertical) }
                             .navigationTitle("Controller binds")
@@ -4266,7 +4266,7 @@ struct LibraryDetail: View {
             LabeledContent("Control size") {
                 Slider(value: Binding(get: { entry.controlSize ?? 1 }, set: { entry.controlSize = $0 }), in: 0.5...2)
             }
-            Text("Edit buttons from the in-game menu.").font(.caption).foregroundStyle(.secondary)
+            Text("Edit buttons from the in-game menu.").font(.caption).foregroundColor(.secondary)
         }
     }
 
@@ -4294,7 +4294,7 @@ struct LibraryDetail: View {
                     if !entry.runsInDesktop && (entry.isBatch || entry.startServices == true) {
                         // Wine stops with its first process (the ml1163 open risk).
                         Text("A batch file that exits closes the game. Start it in the Wine desktop.")
-                            .foregroundStyle(.orange)
+                            .foregroundColor(.orange)
                     }
                 }
             }
@@ -4309,7 +4309,7 @@ struct LibraryDetail: View {
                 // What the next start runs (ml1163: in the Wine desktop, a batch file or
                 // the services batch, what starts the program).
                 Text(entry.commandPreview)
-                    .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    .font(.caption.monospaced()).foregroundColor(.secondary).textSelection(.enabled)
             } header: { Text("Launch arguments") } footer: {
                 Text(entry.steamAppID == nil ? L("Passed on every start. Above: the full command.") : L("Steam adds these to the selected launch option on every start."))
             }
@@ -4388,7 +4388,7 @@ struct LibraryDetail: View {
             .disabled(syncEngine != .fastsync)
             if syncEngine != .fastsync {
                 Text("Choose Fastsync in Settings › Memory & sync to use these.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
         } header: { Text("Compatibility & performance") } footer: {
             Text("Applies at the next launch.")
@@ -4397,7 +4397,7 @@ struct LibraryDetail: View {
     private func compatLabel(_ title: String, _ note: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-            Text(note).font(.caption).foregroundStyle(.secondary)
+            Text(note).font(.caption).foregroundColor(.secondary)
         }
     }
 
@@ -4441,7 +4441,7 @@ struct LibraryDetail: View {
             if model.entries.contains(where: { $0.id == entry.id }) { GameMoveSection(entry: $entry) }
             Section { Button("Remove from library", role: .destructive) { remove = true } }
         }
-        if let error { Section { Text(error).foregroundStyle(.red) } }
+        if let error { Section { Text(error).foregroundColor(.red) } }
     }
 
     /// The game's folder under drive_c, where Settings files looks for .ini files.
@@ -4482,9 +4482,9 @@ struct LibraryDetail: View {
                             Text(entry.title).font(.title2.bold())
                             LibraryBadges(entry: entry)
                             if let appID = entry.steamAppID, let summary = SteamOwnedLibrary.shared.playtime[appID]?.summary {
-                                Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                                Text(summary).font(.subheadline).foregroundColor(.secondary)
                             } else if let played = entry.lastPlayed {
-                                Text("Last played \(played.formatted(.relative(presentation: .named)))").font(.subheadline).foregroundStyle(.secondary)
+                                Text("Last played \(played.formatted(.relative(presentation: .named)))").font(.subheadline).foregroundColor(.secondary)
                             }
                             // A game Valve's client starts (Madeira Dock): can it start without a connection?
                             if DockOffline.enabled, let appID = entry.steamAppID, !entry.startsSteamGameDirectly {
@@ -4514,7 +4514,7 @@ struct LibraryDetail: View {
                         )
                 }
                 // A Play error sits under Play.
-                if let error { Section { Text(error).foregroundStyle(.red) } }
+                if let error { Section { Text(error).foregroundColor(.red) } }
                 // A running update blocks Play: its progress shows here too.
                 if let appID = entry.steamAppID, let download = SteamOwnedLibrary.shared.downloads[appID] {
                     Section { SteamDownloadStatus(download: download) }
@@ -4689,12 +4689,12 @@ struct SteamSearchView: View {
         NavigationStack {
             List {
                 if loading { ProgressView("Searching Steam…") }
-                if let error { Text(error).foregroundStyle(.secondary) }
+                if let error { Text(error).foregroundColor(.secondary) }
                 ForEach(results) { match in
                     Button { select(match); dismiss() } label: {
                         HStack {
                             AsyncImage(url: URL(string: match.tiny_image ?? "")) { $0.resizable().scaledToFit() } placeholder: { Image(systemName: "gamecontroller") }.frame(width: 70, height: 40)
-                            Text(match.name).foregroundStyle(.primary)
+                            Text(match.name).foregroundColor(.primary)
                         }
                     }
                 }
@@ -4745,18 +4745,18 @@ struct ControllerBindsPage: View {
                 LabeledContent("Vertical speed") {
                     HStack {
                         Slider(value: Binding(get: { mouseVertical ?? 1 }, set: { mouseVertical = abs($0 - 1) < 0.01 ? nil : $0 }), in: 0.25...1.5, step: 0.05)
-                        Text("\(Int(((mouseVertical ?? 1) * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                        Text("\(Int(((mouseVertical ?? 1) * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 44, alignment: .trailing)
                     }
                 }
                 Text("Relative to horizontal. Games scale the camera's pitch and yaw differently from a mouse; lower this if the view climbs faster than it turns.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
         }
         Section {
             Button("Reset all to defaults", role: .destructive) { reset() }
                 .disabled(!changed)
             Text("Defaults: left stick WASD, right stick mouse, RT and LT click, D-pad arrows, A Space, B Ctrl, X E, Y R, LB Q, RB F, L3 Shift, R3 C, Start Esc, Select Tab. A touch control's own controller binding (control editor) applies when a row is at its default.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundColor(.secondary)
         }
     }
 
@@ -4815,8 +4815,8 @@ struct ControllerBindsPage: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(Self.describe(effective, input: name))
-                        .foregroundStyle(changed ? .primary : .secondary)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
+                        .foregroundColor(changed ? .primary : .secondary)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundColor(.secondary)
                 }
             }
         }
@@ -4897,7 +4897,7 @@ struct DockOfflineMark: View {
                 Text(Self.line(mark))
             }
             .font(.caption.weight(.medium))
-            .foregroundStyle(ready ? Color.green : Color.secondary)
+            .foregroundColor(ready ? Color.green : Color.secondary)
         }
         .buttonStyle(.plain)
         .task { preparedOnline = MadeiraDock.games(drive: MadeiraDock.drive).first { $0.id == appID }?.customExecutables ?? false }
@@ -5036,7 +5036,7 @@ struct MadeiraCredit: View {
                     Link("@\(handle)", destination: url).font(.subheadline)
                 }
             }
-            Text(role).font(.subheadline).foregroundStyle(.secondary)
+            Text(role).font(.subheadline).foregroundColor(.secondary)
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
@@ -5109,7 +5109,7 @@ struct MemoryHostTestRow: View {
         }
         .disabled(running)
         if !last.isEmpty {
-            Text(last).font(.caption).foregroundStyle(.secondary)
+            Text(last).font(.caption).foregroundColor(.secondary)
         }
     }
 }
@@ -5230,7 +5230,7 @@ struct RuntimeMemorySyncSettings: View {
                 Text("Donor pool gives the swap tier RAM that does not count against Madeira's memory limit: memory donated by Madeira's helper extension, which creates it, hands it over and exits, used before the swap file while the phone has memory to spare. It stops taking more when iOS reports memory pressure. Experimental; needs the swap tier on.")
                 Text("Sync engine: Fastsync (the default) handles events and semaphores in-process; its per-game options are in each game's details. Madsync is the older in-process engine. Wine standard sync uses neither. Only one engine runs at a time.")
                 Text("Eco mode starts every game with its threads at a low priority, which saves power but makes games run slower. Off by default. It is meant for loading screens: Eco mode in the in-game menu turns it on and off while a game runs.")
-                if changed { Text("Restart Madeira (close it from the app switcher) for these changes to apply.").foregroundStyle(.orange) }
+                if changed { Text("Restart Madeira (close it from the app switcher) for these changes to apply.").foregroundColor(.orange) }
             }
         }
         .onChange(of: refresh) { _ in
@@ -5256,12 +5256,12 @@ struct LibraryPointerSettings: View {
         }.pickerStyle(.segmented)
         Text(input.touchMode ? L("Tap the screen to position and click. Hold and move to drag. Two fingers: right click or scroll.")
              : (input.relative ? L("Drag to send relative mouse movement for mouse-look. Tap to click.") : L("Drag the pointer like a trackpad. Tap to click.")))
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundColor(.secondary)
         // A Bluetooth or USB mouse does nothing on iPhone until AssistiveTouch
         // is on (iOS routes pointer devices only through it); nothing says so.
         if UIDevice.current.userInterfaceIdiom == .phone {
             Text("Using a mouse? Turn on AssistiveTouch (Settings > Accessibility > Touch), then reopen Madeira.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundColor(.secondary)
         }
         LabeledContent("Touch sensitivity") {
             Slider(value: input.relative ? $input.sensRel : $input.sensAbs, in: 0.1...8)
@@ -5351,7 +5351,7 @@ struct GraphicsSettings: View {
     }
 
     private func note(_ text: String, warning: Bool = false) -> some View {
-        Text(text).font(.caption).foregroundStyle(warning ? Color.orange : Color.secondary)
+        Text(text).font(.caption).foregroundColor(warning ? Color.orange : Color.secondary)
     }
 
     private var d3d9Note: String {
@@ -5493,7 +5493,7 @@ struct OverlayStyleSettings: View {
                 }.pickerStyle(.segmented).frame(maxWidth: 220)
             }
             Text("1% lows: the frame rate of the slowest 1% of frames in the last ten seconds; 1% highs, the fastest. The graph shows each frame's time, newest on the right; a stall is a plateau as long as the stall.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundColor(.secondary)
             Button("Reset overlay style") {
                 layout = "grid"; scale = 1; background = "glass"; opacity = 1; labels = true; colours = false; refresh = 1; graphSeconds = 4
             }.font(.subheadline)
@@ -5719,12 +5719,12 @@ struct LibraryHUD: View {
                     // does with the game's one-time installs.
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         VStack(spacing: 8) {
-                            Text(dockStatus).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
+                            Text(dockStatus).foregroundColor(Color.white.opacity(0.8)).multilineTextAlignment(.center)
                             if let note = DockInstallers.note {
-                                Text(note).font(.caption).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center).frame(maxWidth: 360)
+                                Text(note).font(.caption).foregroundColor(Color.white.opacity(0.6)).multilineTextAlignment(.center).frame(maxWidth: 360)
                             }
                             Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
-                                .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                                .font(.caption.monospacedDigit()).foregroundColor(Color.white.opacity(0.4))
                         }
                     }
                     .frame(minHeight: 96, alignment: .top)
@@ -5732,9 +5732,9 @@ struct LibraryHUD: View {
                 } else {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         VStack(spacing: 8) {
-                            Text(launchIdleStatus).foregroundStyle(.white.opacity(0.7))
+                            Text(launchIdleStatus).foregroundColor(Color.white.opacity(0.7))
                             Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
-                                .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                                .font(.caption.monospacedDigit()).foregroundColor(Color.white.opacity(0.4))
                         }
                     }.modifier(LaunchEntrance(visible: launchVisible, step: 2, still: curtained))
                 }
@@ -5769,7 +5769,7 @@ struct LibraryHUD: View {
         }
         }
         .frame(width: geo.size.width, height: available)
-        .padding(.top, geo.safeAreaInsets.top).foregroundStyle(.white).transition(.opacity)
+        .padding(.top, geo.safeAreaInsets.top).foregroundColor(.white).transition(.opacity)
     }
     /// The landscape starting screen: a large cover left of centre, and beside it the
     /// title, what the start is doing in smaller type, and the same glyph row as the
@@ -5824,7 +5824,7 @@ struct LibraryHUD: View {
         }
         .padding(.leading, leading).padding(.trailing, geo.safeAreaInsets.trailing + 24)
         .frame(width: geo.size.width, height: available)
-        .padding(.top, geo.safeAreaInsets.top).foregroundStyle(.white)
+        .padding(.top, geo.safeAreaInsets.top).foregroundColor(.white)
     }
     /// The landscape status: a small spinner and one line of what the start is doing,
     /// the one-time-install note and the elapsed time under it; or why the Dock stopped.
@@ -5832,7 +5832,7 @@ struct LibraryHUD: View {
         if let failure = dockStart.failure {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Madeira Dock stopped").font(.headline)
-                Text(failure).font(.subheadline).foregroundStyle(.white.opacity(0.75)).frame(maxWidth: 440, alignment: .leading)
+                Text(failure).font(.subheadline).foregroundColor(Color.white.opacity(0.75)).frame(maxWidth: 440, alignment: .leading)
             }
         } else {
             TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -5840,14 +5840,14 @@ struct LibraryHUD: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small).tint(.white)
-                        Text(status).font(.subheadline).foregroundStyle(.white.opacity(0.78))
+                        Text(status).font(.subheadline).foregroundColor(Color.white.opacity(0.78))
                             .contentTransition(.opacity).animation(.easeInOut(duration: 0.3), value: status)
                     }
                     if dockStart.active, let note = DockInstallers.note {
-                        Text(note).font(.caption).foregroundStyle(.white.opacity(0.6)).frame(maxWidth: 440, alignment: .leading)
+                        Text(note).font(.caption).foregroundColor(Color.white.opacity(0.6)).frame(maxWidth: 440, alignment: .leading)
                     }
                     Text("\(Int(context.date.timeIntervalSince(model.startingSince)))s")
-                        .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                        .font(.caption.monospacedDigit()).foregroundColor(Color.white.opacity(0.4))
                 }
             }
         }
@@ -5861,7 +5861,7 @@ struct LibraryHUD: View {
                 .background(Circle().fill(Color.white.opacity(on ? 0.32 : 0.16)))
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain).foregroundStyle(.white)
+        .buttonStyle(.plain).foregroundColor(.white)
         .accessibilityLabel(label)
     }
 
@@ -5975,7 +5975,7 @@ struct LibraryHUD: View {
                     } else if model.controllerMode == "dinput" {
                         // ml1240: the DirectInput device exists only from the launch on.
                         Text("XInput and DirectInput applies to the next launch.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundColor(.secondary)
                     }
                 }
                 if GamepadInput.enabled {
@@ -5998,7 +5998,7 @@ struct LibraryHUD: View {
                 Text("CPU").font(.headline)
                 Toggle("Eco mode", isOn: Binding(get: { eco }, set: { on in eco = on; madeira_set_eco(on ? 1 : 0) }))
                 Text("Runs the game's threads at a low priority, on the efficiency cores: cooler and slower. Use it while a game loads and turn it off to play.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
                 Divider()
                 Text("Mouse & pointer").font(.headline)
                 LibraryPointerSettings()
@@ -6035,7 +6035,7 @@ struct LibraryHUD: View {
                         }.pickerStyle(.segmented).frame(maxWidth: 220)
                     }
                     Text("Both apply to Direct3D 12 games only. Capture writes the render passes of the next frame to Documents/capture and its draw list to the log. GPU sync: F1 makes every pass wait for the one before (the default), F6 waits only where the game's barriers ask, F5 makes render passes wait at the fragment stage, F0 has no sync at all (expect flicker; for tests).")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                 }
                 if let appID = model.activeEntry?.steamAppID, SteamOwnedLibrary.cloudQuitEnabled {
                     Divider()
@@ -6044,9 +6044,9 @@ struct LibraryHUD: View {
                 Divider()
                 // Red label and symbol; the menu's .primary style would otherwise win.
                 Button(role: .destructive) { model.requestQuit() } label: {
-                    Label("Quit game", systemImage: "stop.circle").foregroundStyle(.red)
+                    Label("Quit game", systemImage: "stop.circle").foregroundColor(.red)
                 }.tint(.red)
-                Text("Closes the running session. Unsaved progress will be lost.").font(.caption).foregroundStyle(.secondary)
+                Text("Closes the running session. Unsaved progress will be lost.").font(.caption).foregroundColor(.secondary)
                 if model.dockGameEnded {
                     Button {
                         LogStore.shared.log("[frontend] closing Madeira after the Dock game ended")
@@ -6055,19 +6055,19 @@ struct LibraryHUD: View {
                         Label("Close Madeira", systemImage: "checkmark.circle")
                     }
                     Text("The game and Steam have closed, and Steam has saved. Madeira runs one game each time it is opened: open it again to play.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                 } else if model.forceCloseOffered {
                     Button(role: .destructive) {
                         LogStore.shared.log("[frontend] force close: the program ignored the close request; closing Madeira", level: .error)
                         exit(0)
                     } label: {
-                        Label("Force close Madeira", systemImage: "xmark.octagon").foregroundStyle(.red)
+                        Label("Force close Madeira", systemImage: "xmark.octagon").foregroundColor(.red)
                     }.tint(.red)
                     Text("The game did not respond to Quit game. This closes Madeira at once: unsaved progress, and settings the game changed in this session, are lost.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(22)
-                .foregroundStyle(.primary)
+                .foregroundColor(.primary)
         }
         .scrollIndicators(.visible)
     }
@@ -6087,8 +6087,10 @@ struct LibraryLiveLogs: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: max(0, geo.size.height - 16), alignment: .topLeading)
-            }.defaultScrollAnchor(.bottom).padding(8)
-        }.background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 10)).foregroundStyle(.white)
+            }
+            .modifier(DefaultScrollAnchorBottomCompat())
+            .padding(8)
+        }.background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 10)).foregroundColor(.white)
             .accessibilityLabel(L("Live diagnostic log"))
     }
 }
@@ -6202,7 +6204,7 @@ struct FrameTimeGraph: View {
                 }
                 Text(top >= 1000 ? String(format: "%.0f s", top / 1000) : String(format: "%.0f ms", top))
                     .font(.system(size: 8 * scale, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.secondary).padding(.trailing, 2)
+                    .foregroundColor(.secondary).padding(.trailing, 2)
             }
             .frame(width: width, height: height)
         }
@@ -6315,11 +6317,11 @@ struct LibraryMetrics: View {
         HStack(spacing: 4 * s) {
             if let dot = c.dot { Circle().fill(dot).frame(width: 6 * s, height: 6 * s) }
             Text(c.value).font(.system(size: 13 * s, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(c.tint ?? .primary)
+                .foregroundColor(c.tint ?? .primary)
         }
     }
     private func label(_ c: Cell) -> some View {
-        Text(c.label).font(.system(size: 9 * s, weight: .medium, design: .rounded)).tracking(0.6 * s).foregroundStyle(.secondary)
+        Text(c.label).font(.system(size: 9 * s, weight: .medium, design: .rounded)).tracking(0.6 * s).foregroundColor(.secondary)
     }
     private func cell(_ c: Cell) -> some View {
         VStack(spacing: 1 * s) {

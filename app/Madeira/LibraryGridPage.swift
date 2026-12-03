@@ -594,13 +594,13 @@ struct LibraryGridPage: View {
         case .signIn:
             return AnyView(SteamSignInCard { showSignIn = true })
         case .cloudNotice(let text):
-            return AnyView(Label(text, systemImage: "exclamationmark.icloud").font(.footnote).foregroundStyle(.orange)
+            return AnyView(Label(text, systemImage: "exclamationmark.icloud").font(.footnote).foregroundColor(.orange)
                 .frame(maxWidth: .infinity, alignment: .leading))
         case .syncing(let text):
-            return AnyView(HStack(spacing: 8) { ProgressView(); Text(text) }.font(.footnote).foregroundStyle(.secondary)
+            return AnyView(HStack(spacing: 8) { ProgressView(); Text(text) }.font(.footnote).foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading))
         case .note(_, let text):
-            return AnyView(Text(text).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading))
+            return AnyView(Text(text).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading))
         case .notInstalledToggle(let count, _):
             return AnyView(LibraryGridNotInstalledToggle(count: count))
         case .emptyLibrary:
@@ -654,10 +654,10 @@ private struct LibraryGridNotInstalledToggle: View {
         } label: {
             HStack {
                 Text("Not installed").font(.headline)
-                Text("\(count)").font(.subheadline).foregroundStyle(.secondary)
+                Text("\(count)").font(.subheadline).foregroundColor(.secondary)
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                    .rotationEffect(.degrees(showUninstalled ? 90 : 0)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(showUninstalled ? 90 : 0)).foregroundColor(.secondary)
             }.contentShape(Rectangle()).frame(minHeight: 44)
         }.buttonStyle(.plain)
             .accessibilityValue(showUninstalled ? "Shown" : "Hidden")

@@ -353,7 +353,7 @@ struct SavesSection: View {
                 Label("Restore saves from a backup…", systemImage: "arrow.uturn.backward.circle")
             }
             .disabled(busy)
-            if let m = message { Text(m).font(.caption).foregroundStyle(.secondary) }
+            if let m = message { Text(m).font(.caption).foregroundColor(.secondary) }
         } header: {
             Text("Saves")
         } footer: {

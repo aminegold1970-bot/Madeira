@@ -356,10 +356,10 @@ private struct AchievementBannerView: View {
             HStack(spacing: 12) {
                 AchievementIcon(achievement: achievement, appID: appID).frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Achievement unlocked").font(.caption).foregroundStyle(.secondary)
+                    Text("Achievement unlocked").font(.caption).foregroundColor(.secondary)
                     Text(verbatim: achievement.name).font(.headline).lineLimit(1)
                     if !achievement.detail.isEmpty {
-                        Text(verbatim: achievement.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(verbatim: achievement.detail).font(.caption).foregroundColor(.secondary).lineLimit(2)
                     }
                 }
                 Spacer(minLength: 0)
@@ -373,7 +373,7 @@ private struct AchievementBannerView: View {
             Spacer()
         }
         .onAppear {
-            withAnimation(.spring(duration: 0.4)) { shown = true }
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { shown = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.8) { withAnimation(.easeIn(duration: 0.3)) { shown = false } }
         }
     }
@@ -387,7 +387,7 @@ private struct AchievementIcon: View {
             image.resizable().scaledToFit()
         } placeholder: {
             Image(systemName: achievement.unlocked != nil ? "trophy.fill" : "trophy")
-                .font(.title2).foregroundStyle(achievement.unlocked != nil ? .yellow : .secondary)
+                .font(.title2).foregroundColor(achievement.unlocked != nil ? .yellow : .secondary)
         }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .saturation(achievement.unlocked != nil ? 1 : 0)
@@ -421,14 +421,14 @@ struct SteamAchievementsSection: View {
                         VStack(alignment: .leading, spacing: 2) {
                             if a.unlocked == nil && a.hidden {
                                 Text("Hidden achievement")
-                                Text("Keep playing to reveal it.").font(.caption).foregroundStyle(.secondary)
+                                Text("Keep playing to reveal it.").font(.caption).foregroundColor(.secondary)
                             } else {
                                 Text(verbatim: a.name)
-                                if !a.detail.isEmpty { Text(verbatim: a.detail).font(.caption).foregroundStyle(.secondary) }
+                                if !a.detail.isEmpty { Text(verbatim: a.detail).font(.caption).foregroundColor(.secondary) }
                             }
                             if let when = a.unlocked, when.timeIntervalSince1970 > 0 {
                                 Text(when, format: .dateTime.day().month().year().hour().minute())
-                                    .font(.caption2).foregroundStyle(.secondary)
+                                    .font(.caption2).foregroundColor(.secondary)
                             }
                         }
                     }

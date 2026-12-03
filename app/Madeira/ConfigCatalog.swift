@@ -73,9 +73,9 @@ struct AllSettingsView: View {
             List {
                 Section {
                     Text("Every other option Madeira reads from madeira.cfg. JIT pool, video memory, the swap tier, the sync engine and eco mode are in Settings › Memory & sync; the Direct3D 9/12 routes, the Vulkan driver and windowed mode in Settings › Graphics. Most options are read when Madeira starts, so close it from the app switcher after a change. Default leaves the option out of the file. Swipe left on a row to reset it.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundColor(.secondary)
                     if changed {
-                        Text("Restart Madeira (close it from the app switcher) for changes to apply.").font(.footnote).foregroundStyle(.orange)
+                        Text("Restart Madeira (close it from the app switcher) for changes to apply.").font(.footnote).foregroundColor(.orange)
                     }
                 }
                 ForEach(ConfigCatalog.categories, id: \.self) { category in
@@ -135,14 +135,14 @@ struct ConfigOptionRow: View {
         VStack(alignment: .leading, spacing: 4) {
             control
             if !option.note.isEmpty {
-                Text(option.note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(option.note).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 if !option.title.isEmpty { Text(option.key).font(.caption2.monospaced()) }
                 if !option.defaultValue.isEmpty { Text("default \(option.defaultValue)").font(.caption2) }
-                if value != nil { Text("set").font(.caption2.weight(.semibold)).foregroundStyle(.tint) }
+                if value != nil { Text("set").font(.caption2.weight(.semibold)).foregroundColor(.accentColor) }
             }
-            .foregroundStyle(.secondary)
+            .foregroundColor(.secondary)
         }
         .swipeActions {
             if value != nil { Button("Reset", role: .destructive) { value = nil; draft = "" } }
@@ -213,7 +213,7 @@ struct SettingsSearchResults: View {
         let hits = self.hits
         Section {
             if hits.isEmpty {
-                Text("No other options match \u{201C}\(query)\u{201D}.").foregroundStyle(.secondary)
+                Text("No other options match \u{201C}\(query)\u{201D}.").foregroundColor(.secondary)
             }
             ForEach(hits.prefix(Self.limit)) { ConfigOptionRow(option: $0, value: binding($0.key)) }
         } header: {

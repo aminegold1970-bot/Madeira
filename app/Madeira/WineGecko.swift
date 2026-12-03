@@ -202,7 +202,7 @@ struct WineGeckoSettingsSection: View {
             LabeledContent("Wine Gecko", value: gecko.status)
             if let progress = gecko.progress { ProgressView(value: progress) }
             if let error = gecko.error {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).font(.caption).foregroundColor(.red)
             }
             if !gecko.busy {
                 if gecko.installed {

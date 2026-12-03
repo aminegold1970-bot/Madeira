@@ -366,17 +366,17 @@ struct ExternalGamesSheet: View {
         NavigationStack {
             List {
                 if let found {
-                    if found.isEmpty { Text("No games found. Steam games on this drive show up in the Steam section.").foregroundStyle(.secondary) }
+                    if found.isEmpty { Text("No games found. Steam games on this drive show up in the Steam section.").foregroundColor(.secondary) }
                     ForEach(found, id: \.self) { url in
                         let added = isAdded(url)
                         Button { if chosen.contains(url) { chosen.remove(url) } else { chosen.insert(url) } } label: {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(url.deletingPathExtension().lastPathComponent)
-                                    Text(String(url.path.dropFirst(root.path.count + 1))).font(.caption).foregroundStyle(.secondary)
+                                    Text(String(url.path.dropFirst(root.path.count + 1))).font(.caption).foregroundColor(.secondary)
                                 }
                                 Spacer()
-                                if added { Text("Added").foregroundStyle(.secondary) }
+                                if added { Text("Added").foregroundColor(.secondary) }
                                 else if chosen.contains(url) { Image(systemName: "checkmark") }
                             }
                         }
@@ -385,7 +385,7 @@ struct ExternalGamesSheet: View {
                 } else {
                     HStack { ProgressView(); Text("Looking for games") }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error { Text(error).foregroundColor(.red) }
             }
             .navigationTitle(folder.name)
             .toolbar {
@@ -435,7 +435,7 @@ struct ExternalDrivesSection: View {
                     Text(folder.letter.uppercased() + ":").font(.body.monospaced())
                     Text(folder.name)
                     Spacer()
-                    Text(drives.mounted[folder.id] == nil ? "Not connected" : "Connected").foregroundStyle(.secondary)
+                    Text(drives.mounted[folder.id] == nil ? "Not connected" : "Connected").foregroundColor(.secondary)
                 }
                 .swipeActions { Button("Remove", role: .destructive) { removing = folder } }
                 if drives.mounted[folder.id] != nil {
@@ -451,7 +451,7 @@ struct ExternalDrivesSection: View {
                     ForEach(drives.folders) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
             }
-            if let error { Text(error).foregroundStyle(.red) }
+            if let error { Text(error).foregroundColor(.red) }
         } header: { Text("External drives") } footer: {
             Text("Pick a folder on a USB or SSD drive, or a whole drive that already has games on it. Windows sees it as a drive letter and as C:\\External\\<name>. Find games adds the games on it to the library; Steam libraries on it (steamapps or SteamLibrary) show up in the Steam section. Install Steam games on picks where new Steam downloads go by default (each install can still pick another place); on a drive they go into <name>\\SteamLibrary. Unplugging the drive while a game runs will close it. Restart Madeira after adding a folder for Windows to list the new drive.")
         }
@@ -691,7 +691,7 @@ struct GameMoveSection: View {
                 }
                 .disabled(mover.moving != nil)
             }
-            if let error { Text(error).foregroundStyle(.red) }
+            if let error { Text(error).foregroundColor(.red) }
         } header: { Text("Install Location") } footer: {
             Text("Moving copies the game, checks the copy, then deletes the original. Keep the drive connected until it finishes.")
         }

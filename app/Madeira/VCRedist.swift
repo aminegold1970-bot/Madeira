@@ -433,7 +433,7 @@ struct VCRedistSettingsSection: View {
             if case .downloading(let f) = redist.phase { ProgressView(value: f) }
             if case .installing(let f) = redist.phase { ProgressView(value: f) }
             if let error = redist.error {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).font(.caption).foregroundColor(.red)
             }
             if !redist.busy {
                 Button { redist.install() } label: {

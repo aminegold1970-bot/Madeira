@@ -1593,7 +1593,7 @@ struct ContentView: View {
         } label: {
             Image(systemName: "ladybug")
                 .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(.white.opacity(input.diagnostics ? 1.0 : 0.35))
+                .foregroundColor(Color.white.opacity(input.diagnostics ? 1.0 : 0.35))
                 .frame(minWidth: 40, minHeight: 32)
                 .background(Color.secondary.opacity(0.25))
                 .cornerRadius(6)
@@ -4440,7 +4440,7 @@ struct TouchControlsOverlay: View {
                 } label: {
                     Text("Done")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundColor(.white)
                         .padding(.horizontal, 18)
                         .frame(height: 44)
                         .background(GlassShape())
@@ -4514,7 +4514,7 @@ struct TouchControlsOverlay: View {
             // Stroke only — never a .fill variant.
             Image(systemName: system)
                 .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(.white.opacity(dim ? 0.35 : 1.0))
+                .foregroundColor(Color.white.opacity(dim ? 0.35 : 1.0))
                 .frame(width: 44, height: 44)
                 .background(GlassShape(circle: true))
         }
@@ -4630,11 +4630,11 @@ struct TouchControlButton: View {
                 if let g = a.padGlyph {
                     Image(systemName: g)
                         .font(.system(size: size.height * 0.40, weight: .semibold))
-                        .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.88))
+                        .foregroundColor(Color.white.opacity(isDown ? 1.0 : 0.88))
                 } else {
                     Text(a.padFaceLabel)
                         .font(.system(size: size.height * (a.padFaceLabel.count > 2 ? 0.24 : 0.40), weight: .semibold))
-                        .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.92))
+                        .foregroundColor(Color.white.opacity(isDown ? 1.0 : 0.92))
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -4642,13 +4642,13 @@ struct TouchControlButton: View {
         case .small:
             Text(a.padFaceLabel)
                 .font(.system(size: size.height * 0.36, weight: .semibold))
-                .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.85))
+                .foregroundColor(Color.white.opacity(isDown ? 1.0 : 0.85))
                 .frame(width: size.width, height: size.height)
                 .glassFace(GlassShape(circle: true, solid: solid))
         case .wide:
             Text(a.padFaceLabel)
                 .font(.system(size: size.height * 0.42, weight: .semibold))
-                .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.88))
+                .foregroundColor(Color.white.opacity(isDown ? 1.0 : 0.88))
                 .frame(width: size.width, height: size.height)
                 .glassFace(GlassShape(cornerRadius: size.height * 0.30, solid: solid))
         case .capsule:
@@ -4658,7 +4658,7 @@ struct TouchControlButton: View {
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
                 .padding(.horizontal, 6)
-                .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.85))
+                .foregroundColor(Color.white.opacity(isDown ? 1.0 : 0.85))
                 .frame(width: size.width, height: size.height)
                 .glassFace(GlassShape(capsule: true, solid: solid))
         }
@@ -4671,7 +4671,7 @@ struct TouchControlButton: View {
                     Circle().fill(.white.opacity(isDown ? 0.55 : 0.25))
                         .frame(width: diameter * 0.42, height: diameter * 0.42)
                         .offset(x: padVector.width * diameter * 0.29, y: padVector.height * diameter * 0.29)
-                    Text(control.action.label).font(.caption).foregroundStyle(.white.opacity(0.8))
+                    Text(control.action.label).font(.caption).foregroundColor(Color.white.opacity(0.8))
                 }
                 .frame(width: diameter, height: diameter)
                 .glassFace(GlassShape(circle: true, solid: solid))
@@ -4695,7 +4695,7 @@ struct TouchControlButton: View {
                 Text(control.action.label)
                     .font(.system(size: diameter * (control.action.label.count > 2 ? 0.22 : 0.34),
                                   weight: .medium))
-                    .foregroundStyle(.white.opacity(isDown ? 1.0 : 0.85))
+                    .foregroundColor(Color.white.opacity(isDown ? 1.0 : 0.85))
                     .frame(width: size.width, height: size.height)
                     .glassFace(GlassShape(circle: true, solid: solid))
             }
@@ -4721,7 +4721,7 @@ struct TouchControlButton: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundColor(.white)
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(.red.opacity(0.85)))
                 }
@@ -4864,7 +4864,7 @@ struct MappingPanel: View {
                 } label: {
                     Image(systemName: control.locked == true ? "lock.fill" : "lock.open")
                         .font(.system(size: 16, weight: .regular))
-                        .foregroundStyle(.white.opacity(control.locked == true ? 1.0 : 0.38))
+                        .foregroundColor(Color.white.opacity(control.locked == true ? 1.0 : 0.38))
                         .frame(width: 44, height: 36)
                 }
                 .buttonStyle(.plain)
@@ -4894,7 +4894,7 @@ struct MappingPanel: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .foregroundStyle(.white)
+            .foregroundColor(.white)
             Rectangle().fill(.white.opacity(0.15)).frame(height: 1)
             LayerButtons { mv in if let i = m.index(of: control.id) { mv.apply(&m.controls, i) } }
                 .padding(.horizontal, 10)
@@ -4965,7 +4965,7 @@ struct MappingPanel: View {
         Button { tab = i } label: {
             Image(systemName: icon)                       // stroke, not filled
                 .font(.system(size: 16, weight: .regular))
-                .foregroundStyle(.white.opacity(tab == i ? 1.0 : 0.38))
+                .foregroundColor(Color.white.opacity(tab == i ? 1.0 : 0.38))
                 .frame(maxWidth: .infinity, minHeight: 36)
         }
         .buttonStyle(.plain)
@@ -5025,7 +5025,7 @@ struct MappingPanel: View {
             Text("Controller controls feed XInput player 1. LS and RS are analogue sticks; "
                  + "LT and RT are full-press triggers. Touch and physical controls can be used together.")
                 .font(.system(size: 11))
-                .foregroundStyle(.orange.opacity(0.95))
+                .foregroundColor(.orange.opacity(0.95))
                 .fixedSize(horizontal: false, vertical: true)
             section("Face", [("A", .pad("A")), ("B", .pad("B")), ("X", .pad("X")), ("Y", .pad("Y"))])
             section("D-pad", [("D↑", .pad("D↑")), ("D↓", .pad("D↓")),
@@ -5049,7 +5049,7 @@ struct MappingPanel: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text("Controller button for this action (keyboard & mouse mode)")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundColor(Color.white.opacity(0.45))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 6)], spacing: 6) {
                 ForEach(names, id: \.self) { name in
                     let on = control.padBinding == name
@@ -5059,7 +5059,7 @@ struct MappingPanel: View {
                     } label: {
                         Text(name == "Menu" ? "Start" : name == "View" ? "Select" : name)
                             .font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.55)
-                            .foregroundStyle(.white)
+                            .foregroundColor(.white)
                             .frame(maxWidth: .infinity, minHeight: 30)
                             .background(RoundedRectangle(cornerRadius: 7).fill(on ? Color.accentColor.opacity(0.6) : .white.opacity(0.12)))
                     }
@@ -5073,7 +5073,7 @@ struct MappingPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundColor(Color.white.opacity(0.45))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 6)], spacing: 6) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                     chip(it.0, it.1)
@@ -5092,7 +5092,7 @@ struct MappingPanel: View {
                 .font(.system(size: 12, weight: .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
-                .foregroundStyle(.white.opacity(action.isPad ? 0.55 : 1.0))
+                .foregroundColor(Color.white.opacity(action.isPad ? 0.55 : 1.0))
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .background(RoundedRectangle(cornerRadius: 7)
                     .fill(.white.opacity(on ? 0.36 : 0.12)))

@@ -408,7 +408,7 @@ struct GameSetupShareSheet: View {
         NavigationStack {
             Form {
                 if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                    Section { Text(error).foregroundColor(.red) }
                 } else if let setup {
                     Section {
                         ForEach(setup.contents.isEmpty ? ["Default settings only"] : setup.contents, id: \.self) {
@@ -474,7 +474,7 @@ struct GameSetupApplySheet: View {
                 } footer: {
                     if otherGame {
                         Text("This setup was made for \(setup.title). It may not suit \(gameTitle).")
-                            .foregroundStyle(.orange)
+                            .foregroundColor(.orange)
                     }
                 }
                 if !setup.configLines.isEmpty || !setup.iniFiles.isEmpty {
@@ -538,17 +538,17 @@ struct GameSetupInboxSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if let error { Section { Text(error).foregroundStyle(.red) } }
+                if let error { Section { Text(error).foregroundColor(.red) } }
                 Section {
                     ForEach(games) { game in
                         Button {
                             chosen = game
                         } label: {
                             HStack {
-                                Text(game.title).foregroundStyle(.primary)
+                                Text(game.title).foregroundColor(.primary)
                                 Spacer()
                                 if setup.match(steamAppID: game.steamAppID, program: GameSetup.programName(game)) > 0 {
-                                    Text("Made for this game").font(.caption).foregroundStyle(.green)
+                                    Text("Made for this game").font(.caption).foregroundColor(.green)
                                 }
                             }
                         }

@@ -631,7 +631,7 @@ struct ControlLayoutMenu: View {
                 // Same look as the overlay's glass buttons; stroke glyph only.
                 Image(systemName: "square.stack.3d.up")
                     .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(.white)
+                    .foregroundColor(.white)
                     .frame(width: 44, height: 44)
                     .background(GlassShape(circle: true))
             case .row:

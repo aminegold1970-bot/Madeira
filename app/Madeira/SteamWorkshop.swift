@@ -347,7 +347,7 @@ struct SteamWorkshopItemRow: View {
             AsyncImage(url: URL(string: item.previewURL)) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
-                Image(systemName: "square.stack.3d.up").foregroundStyle(.secondary)
+                Image(systemName: "square.stack.3d.up").foregroundColor(.secondary)
             }
             .frame(width: 56, height: 56)
             .background(Color(uiColor: .tertiarySystemFill))
@@ -357,7 +357,7 @@ struct SteamWorkshopItemRow: View {
                 Text(item.title).font(.body).lineLimit(2)
                 status
                 if !item.summary.isEmpty {
-                    Text(item.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(item.summary).font(.caption).foregroundColor(.secondary).lineLimit(2)
                 }
             }
         }
@@ -367,17 +367,17 @@ struct SteamWorkshopItemRow: View {
     @ViewBuilder private var status: some View {
         switch model.jobs[item.id] {
         case .queued:
-            Text("Waiting to download…").font(.caption).foregroundStyle(.secondary)
+            Text("Waiting to download…").font(.caption).foregroundColor(.secondary)
         case .active(let progress):
             VStack(alignment: .leading, spacing: 2) {
                 ProgressView(value: progress.fraction)
                 Text(progress.totalBytes > 0 ? "\(Int(progress.fraction * 100))% of \(workshopBytes(progress.totalBytes))" : "Preparing…")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    .font(.caption).foregroundColor(.secondary).monospacedDigit()
             }
         case .failed(let message):
-            Text(message).font(.caption).foregroundStyle(.orange)
+            Text(message).font(.caption).foregroundColor(.orange)
         case nil:
-            Text(caption).font(.caption).foregroundStyle(captionIsWarning ? Color.orange : Color.secondary)
+            Text(caption).font(.caption).foregroundColor(captionIsWarning ? Color.orange : Color.secondary)
         }
     }
 
@@ -414,12 +414,12 @@ struct SteamWorkshopSections: View {
         let pending = model.pending(appID)
         Section {
             if !installed {
-                Text("Install \(title) to download its Workshop items.").foregroundStyle(.secondary)
+                Text("Install \(title) to download its Workshop items.").foregroundColor(.secondary)
             } else if !steam.signedIn {
-                Text("Sign in to Steam (Settings › Steam) to see your Workshop items.").foregroundStyle(.secondary)
+                Text("Sign in to Steam (Settings › Steam) to see your Workshop items.").foregroundColor(.secondary)
             } else if !steam.workshopReady {
                 Text("Not available while a game runs. Steam gives your account to the game until it ends.")
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
             }
             NavigationLink {
                 SteamWorkshopBrowseView(appID: appID, title: title)
@@ -448,7 +448,7 @@ struct SteamWorkshopSections: View {
                 LabeledContent("Subscribed") { ProgressView() }
             } else if let subscribed {
                 if subscribed.isEmpty {
-                    Text("No subscribed items. Browse the Workshop to add some.").foregroundStyle(.secondary)
+                    Text("No subscribed items. Browse the Workshop to add some.").foregroundColor(.secondary)
                 }
                 ForEach(subscribed) { item in
                     row(item, subscribed: true)
@@ -557,14 +557,14 @@ struct SteamWorkshopBrowseView: View {
                     }
                 }
                 if let failure {
-                    Text(failure).font(.footnote).foregroundStyle(.orange)
+                    Text(failure).font(.footnote).foregroundColor(.orange)
                 }
                 if loading {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 } else if items.count < total, failure == nil {
                     Button("Load more") { Task { await load(reset: false) } }
                 } else if items.isEmpty, failure == nil, page > 0 {
-                    Text(order == .search ? "Nothing found." : "This game's Workshop has no items to show.").foregroundStyle(.secondary)
+                    Text(order == .search ? "Nothing found." : "This game's Workshop has no items to show.").foregroundColor(.secondary)
                 }
             } footer: {
                 if total > 0 { Text("\(items.count) of \(total)") }
@@ -586,7 +586,7 @@ struct SteamWorkshopBrowseView: View {
         if model.changing.contains(item.id) {
             ProgressView()
         } else if model.isSubscribed(item, appID: appID) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Subscribed")
+            Image(systemName: "checkmark.circle.fill").foregroundColor(.green).accessibilityLabel("Subscribed")
         } else if item.isContent || item.isCollection {
             Button("Subscribe") { Task { await model.subscribe(item, appID: appID) } }
                 .buttonStyle(.bordered).font(.callout)
@@ -630,10 +630,10 @@ struct SteamWorkshopHub: View {
             List {
                 if !steam.workshopReady {
                     Text(steam.signedIn ? "Not available while a game runs." : "Sign in to Steam (Settings › Steam) to use the Workshop.")
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                 }
                 if installed.isEmpty {
-                    Text("No Steam games are installed yet.").foregroundStyle(.secondary)
+                    Text("No Steam games are installed yet.").foregroundColor(.secondary)
                 }
                 if !withWorkshop.isEmpty {
                     Section("Games with a Workshop") { ForEach(withWorkshop) { link($0) } }
@@ -670,10 +670,10 @@ struct SteamWorkshopHub: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(game.name)
                     Text(count == 0 ? "No items installed" : count == 1 ? "1 item installed" : "\(count) items installed")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                     if pending > 0 {
                         Text(pending == 1 ? "1 item to download" : "\(pending) items to download")
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.caption).foregroundColor(.orange)
                     }
                 }
             }

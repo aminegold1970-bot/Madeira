@@ -420,11 +420,11 @@ struct AppleSignInSheet: View {
             if signIn.phase == .working {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("Signing in…").foregroundStyle(.secondary)
+                    Text("Signing in…").foregroundColor(.secondary)
                 }
             }
             if let failure = signIn.failure {
-                Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundColor(.red)
             }
         } footer: {
             Text("Sign in with the Apple ID this copy of Madeira was installed with. Madeira signs in to Apple itself: your password does not leave this device and is not kept. What is kept, in this device's Keychain, is a token for Apple's developer service. An anisette server (\(URL(string: AppleSignIn.anisetteServers[0])?.host ?? "") first) supplies the device data Apple asks for, and sees neither your Apple ID nor your password.")
@@ -436,11 +436,11 @@ struct AppleSignInSheet: View {
         // What Apple said of the last answer, until the next one is on its way.
         if let error = prompt.lastError, pending == nil {
             Section {
-                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
             }
         }
         Section {
-            Text(instructions(for: prompt)).foregroundStyle(.secondary)
+            Text(instructions(for: prompt)).foregroundColor(.secondary)
             if prompt.expectsCode {
                 TextField("6-digit code", text: $code)
                     .keyboardType(.numberPad)
@@ -457,7 +457,7 @@ struct AppleSignInSheet: View {
             if let pending {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text(status(for: pending, in: prompt)).foregroundStyle(.secondary)
+                    Text(status(for: pending, in: prompt)).foregroundColor(.secondary)
                 }
             }
         }

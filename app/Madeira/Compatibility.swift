@@ -12,9 +12,9 @@ func madeiraUnavailableView(_ title: String, systemImage: String, description: T
         VStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.system(size: 44))
-                .foregroundStyle(.secondary)
+                .foregroundColor(.secondary)
             Text(title).font(.headline)
-            if let description { description.font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+            if let description { description.font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
@@ -29,5 +29,23 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+struct DefaultScrollAnchorBottomCompat: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.defaultScrollAnchor(.bottom)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func compatForegroundColor(_ color: Color) -> some View {
+        self.foregroundColor(color)
     }
 }

@@ -173,7 +173,7 @@ struct MadeiraDockView: View {
             Form {
                 Section {
                     Text("Madeira Dock starts an installed Steam game through Valve's own Steam client, without the Steam desktop window. Valve's client signs in with your account and decides whether the game may run.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundColor(.secondary)
                 }
                 Section("Steam account") {
                     if let name = signIn.accountName {
@@ -186,7 +186,7 @@ struct MadeiraDockView: View {
                     if dock.clientInstalled {
                         Label("Valve's client components are installed", systemImage: "checkmark.circle")
                     } else if dock.preparing {
-                        HStack(spacing: 12) { ProgressView(); Text(dock.progress).foregroundStyle(.secondary) }
+                        HStack(spacing: 12) { ProgressView(); Text(dock.progress).foregroundColor(.secondary) }
                     } else {
                         Button("Download Valve's client components (about 73 MB)") { dock.prepareClient() }
                     }
@@ -195,14 +195,14 @@ struct MadeiraDockView: View {
                 }
                 Section {
                     if dock.games.isEmpty {
-                        Text("No installed Steam games were found in the Steam library in drive_c.").foregroundStyle(.secondary)
+                        Text("No installed Steam games were found in the Steam library in drive_c.").foregroundColor(.secondary)
                     }
                     ForEach(dock.games) { game in
                         Button { start(game, dock.compactPool); dismiss() } label: {
                             HStack {
                                 Text(game.name)
                                 Spacer()
-                                if !game.installed { Text("Not fully installed").font(.caption).foregroundStyle(.secondary) }
+                                if !game.installed { Text("Not fully installed").font(.caption).foregroundColor(.secondary) }
                             }
                         }
                         .disabled(!game.installed || !dock.clientInstalled || !signIn.signedIn)
@@ -230,7 +230,7 @@ struct MadeiraDockView: View {
                     Section("Dock status") { Text(status) }
                 }
                 if let error = dock.error {
-                    Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                    Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundColor(.red) }
                 }
             }
             .navigationTitle("Madeira Dock").navigationBarTitleDisplayMode(.inline)
@@ -261,7 +261,7 @@ struct DockInstallRequestRows: View {
                     Text(request == .record ? "Next start: one-time installs recorded as done."
                          : request == .resetSignOut ? "Next start: one-time installs and Rockstar sign-in removed, then installed again."
                          : "Next start: one-time installs removed, then installed again.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                     Spacer()
                     Button("Cancel") { dock.setInstallRequest(appID, nil) }.font(.caption)
                 }

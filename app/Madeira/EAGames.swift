@@ -83,7 +83,7 @@ struct EAGamesSection: View {
                     LibraryCells(items: mine, layout: layout, width: width) { item, list, dense in cell(item, list: list, dense: dense) }
                 } else if ea.signedIn && !ea.refreshing && others.isEmpty && search.isEmpty {
                     Text(ea.libraryUpdated == nil ? "Pull down to load your EA library."
-                         : "No PC games were found in this EA account.").foregroundStyle(.secondary)
+                         : "No PC games were found in this EA account.").foregroundColor(.secondary)
                 }
                 if ea.signedIn && !others.isEmpty {
                     Button {
@@ -91,10 +91,10 @@ struct EAGamesSection: View {
                     } label: {
                         HStack {
                             Text("Not installed").font(.headline)
-                            Text("\(others.count)").font(.subheadline).foregroundStyle(.secondary)
+                            Text("\(others.count)").font(.subheadline).foregroundColor(.secondary)
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                                .rotationEffect(.degrees(showUninstalled ? 90 : 0)).foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(showUninstalled ? 90 : 0)).foregroundColor(.secondary)
                         }.contentShape(Rectangle()).frame(minHeight: 44)
                     }.buttonStyle(.plain)
                         .accessibilityValue(showUninstalled ? "Shown" : "Hidden")
@@ -157,14 +157,14 @@ struct EASignInCard: View {
     var body: some View {
         Button(action: signIn) {
             HStack(spacing: 14) {
-                Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundStyle(.tint)
+                Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundColor(.accentColor)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Sign in to EA").font(.headline)
                     Text("See your EA app games here and install them without the EA app.")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary)
             }.padding(14)
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.plain)
@@ -182,7 +182,7 @@ struct EAGameArtwork: View {
             GeometryReader { geometry in
                 ZStack {
                     Color(uiColor: .secondarySystemFill)
-                    Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundStyle(.secondary)
+                    Image(systemName: "gamecontroller.fill").font(.largeTitle).foregroundColor(.secondary)
                     AsyncImage(url: item.cover) { image in
                         image.resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
                     } placeholder: { Color.clear }
@@ -220,7 +220,7 @@ struct EAGameCell: View {
                         if let download { EADownloadStatus(download: download) } else { pills(nil, entry) }
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.secondary)
                 }.padding(10).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
@@ -233,7 +233,7 @@ struct EAGameCell: View {
                 }.padding(4)
             }
         }
-        .foregroundStyle(.primary)
+        .foregroundColor(.primary)
         .accessibilityElement(children: .combine)
         .task(id: entry?.id, priority: .utility) { if let id = entry?.id { await library.refreshMetadata(id) } }
     }
@@ -242,7 +242,7 @@ struct EAGameCell: View {
         if let download {
             badge(state(download))
         } else if item.installed != nil, let entry {
-            LibraryBadges(entry: entry, note: ea.updateAvailable(item.id) ? "Update" : nil).foregroundStyle(.secondary)
+            LibraryBadges(entry: entry, note: ea.updateAvailable(item.id) ? "Update" : nil).foregroundColor(.secondary)
         } else if item.installed == nil {
             badge(item.owned?.downloadable == false ? "Not downloadable" : "Not installed")
         }
@@ -261,13 +261,13 @@ struct EAGameCell: View {
         Text(text).font(.caption2.weight(.medium)).lineLimit(1)
             .padding(.horizontal, 5).padding(.vertical, 4)
             .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-            .foregroundStyle(.secondary)
+            .foregroundColor(.secondary)
     }
 
     private var notDownloaded: some View {
         ZStack {
             Color.black.opacity(0.4)
-            Image(systemName: "icloud.and.arrow.down").font(.largeTitle.weight(.medium)).foregroundStyle(.white.opacity(0.5))
+            Image(systemName: "icloud.and.arrow.down").font(.largeTitle.weight(.medium)).foregroundColor(Color.white.opacity(0.5))
         }
     }
 
@@ -277,9 +277,9 @@ struct EAGameCell: View {
                 Color.black.opacity(0.45)
                 switch download.state {
                 case .active: ProgressView(value: download.progress.fraction).progressViewStyle(.circular).tint(.white)
-                case .queued: Image(systemName: "clock").font(.title2).foregroundStyle(.white)
-                case .paused: Image(systemName: "pause.circle.fill").font(.title).foregroundStyle(.white)
-                case .failed: Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.yellow)
+                case .queued: Image(systemName: "clock").font(.title2).foregroundColor(.white)
+                case .paused: Image(systemName: "pause.circle.fill").font(.title).foregroundColor(.white)
+                case .failed: Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundColor(.yellow)
                 }
             }
         }
@@ -296,7 +296,7 @@ struct EADownloadStatus: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ProgressView(value: download.progress.fraction)
-            Text(caption).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            Text(caption).font(.caption).foregroundColor(.secondary).monospacedDigit()
         }
     }
     private var caption: String {
@@ -354,7 +354,7 @@ struct EAGameSheet: View {
                             Button("Cancel download", role: .destructive) { confirmCancel = true }
                             if case .failed = download.state {
                                 Text("Finished files are kept. Try again to continue where it stopped.")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundColor(.secondary)
                             }
                         }
                     }
@@ -365,14 +365,14 @@ struct EAGameSheet: View {
                                 if download > 0 { LabeledContent("Download size", value: "About " + ByteCountFormatter.string(fromByteCount: download, countStyle: .file)) }
                                 if install > 0 { LabeledContent("Size on this device", value: "About " + ByteCountFormatter.string(fromByteCount: install, countStyle: .file)) }
                             case .unavailable(let reason):
-                                Text(reason).font(.caption).foregroundStyle(.secondary)
+                                Text(reason).font(.caption).foregroundColor(.secondary)
                             case nil:
                                 if ea.signedIn { LabeledContent("Download size") { ProgressView() } }
                             }
                         }
                         if let freeSpace { LabeledContent("Free space on this device", value: ByteCountFormatter.string(fromByteCount: freeSpace, countStyle: .file)) }
                         Text("Games download directly from EA with your account into C:\\Program Files\\EA Games. Keep Madeira open while it downloads: in the background iOS allows only a short time, then the download pauses and continues when you return. A download also pauses while a game is running. Games with EA's anti-cheat (Battlefield 2042 and later, EA SPORTS FC) cannot run in Madeira.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundColor(.secondary)
                     }
                 } else {
                     madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description: Text("Refresh your EA library and try again."))
@@ -434,7 +434,7 @@ struct EAEntrySection: View {
         Section {
             if !ea.signedIn {
                 Text("Sign in to EA in Settings › EA app to play or update this game. An EA game needs the sign-in to start.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
             if let download {
                 EADownloadStatus(download: download)
@@ -450,7 +450,7 @@ struct EAEntrySection: View {
                 Button { ea.repair(id) } label: { Label("Repair installed files", systemImage: "arrow.triangle.2.circlepath") }
                     .disabled(!ea.signedIn)
                 Text("Checks every installed file against EA's current build and downloads what is missing or changed.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
             }
             if let record {
                 LabeledContent("Version", value: record.version.isEmpty ? record.buildID : record.version)

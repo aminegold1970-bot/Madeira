@@ -2652,7 +2652,7 @@ struct HardwareInputSettings: View {
                   : hw.mousePath == .uikit ? "cursorarrow.click.badge.clock"
                   : "cursorarrow.motionlines")
                 .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(.white.opacity(hw.pointerLocked ? 1.0 : 0.5))
+                .foregroundColor(Color.white.opacity(hw.pointerLocked ? 1.0 : 0.5))
                 .frame(minWidth: 40, minHeight: 32)
                 .background(Color.secondary.opacity(0.25))
                 .cornerRadius(6)

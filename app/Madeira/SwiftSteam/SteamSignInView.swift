@@ -26,7 +26,7 @@ struct SteamSignInView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Sign in to Steam", systemImage: "person.crop.circle.fill").font(.title2.bold())
                         Text("Madeira keeps a Steam sign-in so it can start your Steam games with your own account.")
-                            .foregroundStyle(.secondary)
+                            .foregroundColor(.secondary)
                     }.padding(.vertical, 4)
                 }
                 if let name = steam.accountName {
@@ -43,11 +43,11 @@ struct SteamSignInView: View {
                     if method == .password { passwordSection } else { qrSection }
                 }
                 if let error = steam.signInError {
-                    Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                    Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundColor(.red) }
                 }
                 Section {
                     Text("Madeira signs in with Steam directly. Your password is sent only to Steam and is never stored. A sign-in token is kept in this device's Keychain until you sign out.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundColor(.secondary)
                 }
             }
             .navigationTitle("Steam").navigationBarTitleDisplayMode(.inline)
@@ -128,7 +128,7 @@ struct SteamSignInView: View {
                     Text(prompt.codeType == nil
                          ? "Approve this sign-in in the Steam app on your phone."
                          : "Or approve this sign-in in the Steam app.")
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                 }
             }
             Button("Start over", role: .cancel) { code = ""; steam.cancelSignIn() }
@@ -149,9 +149,9 @@ struct SteamSignInView: View {
                         Label("Open in the Steam app on this device", systemImage: "arrow.up.forward.app")
                     }
                 }
-                HStack(spacing: 12) { ProgressView(); Text("Waiting for approval…").foregroundStyle(.secondary) }
+                HStack(spacing: 12) { ProgressView(); Text("Waiting for approval…").foregroundColor(.secondary) }
             } else if steam.signInBusy {
-                HStack(spacing: 12) { ProgressView(); Text("Getting a sign-in code…").foregroundStyle(.secondary) }
+                HStack(spacing: 12) { ProgressView(); Text("Getting a sign-in code…").foregroundColor(.secondary) }
             } else {
                 Button("Get a new code") { steam.beginQR() }
             }

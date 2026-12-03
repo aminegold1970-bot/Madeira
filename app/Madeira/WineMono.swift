@@ -429,7 +429,7 @@ struct WineMonoSettingsSection: View {
             if case .downloading(let f) = mono.phase { ProgressView(value: f) }
             if case .installing(let f) = mono.phase { ProgressView(value: f) }
             if let error = mono.error {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).font(.caption).foregroundColor(.red)
             }
             if !WineMonoModel.bundled && !mono.busy {
                 if mono.installed {

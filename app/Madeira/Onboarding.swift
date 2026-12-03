@@ -233,7 +233,7 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if let position = OnboardingRules.position(of: model.step, in: model.steps), position.count > 1 {
                         Text("Step \(position.number) of \(position.count)")
-                            .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                            .font(.subheadline.weight(.medium)).foregroundColor(.secondary)
                     }
                     switch model.step {
                     case .welcome: welcome
@@ -282,7 +282,7 @@ struct OnboardingView: View {
 
     private func header(_ title: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 44)).foregroundStyle(.tint).accessibilityHidden(true)
+            Image(systemName: symbol).font(.system(size: 44)).foregroundColor(.accentColor).accessibilityHidden(true)
             Text(title).font(.title.bold()).accessibilityAddTraits(.isHeader)
         }
     }
@@ -301,7 +301,7 @@ struct OnboardingView: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             ZStack {
                 if done {
-                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.green)
+                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundColor(.green)
                 } else {
                     Text("\(number)").font(.subheadline.weight(.bold))
                 }
@@ -309,7 +309,7 @@ struct OnboardingView: View {
             .frame(width: 26, height: 26)
             .background((done ? Color.green : Color.accentColor).opacity(0.15), in: Circle()).accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(done ? .secondary : .primary)
+                .foregroundColor(done ? .secondary : .primary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(done ? Text("Done") : Text(""))
@@ -319,7 +319,7 @@ struct OnboardingView: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Image(systemName: "gamecontroller.fill").font(.system(size: 52)).foregroundStyle(.tint).accessibilityHidden(true)
+            Image(systemName: "gamecontroller.fill").font(.system(size: 52)).foregroundColor(.accentColor).accessibilityHidden(true)
             if model.since > 0 {
                 // After an update: only the pages added since this device last ran setup.
                 Text("New in Madeira").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
@@ -328,7 +328,7 @@ struct OnboardingView: View {
                 Text("Welcome to Madeira").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text("Madeira runs Windows games on your \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone").")
                     .font(.title3)
-                Text("A few optional steps get you ready:").foregroundStyle(.secondary)
+                Text("A few optional steps get you ready:").foregroundColor(.secondary)
             }
             let pages = model.steps
             let offered: [LocalizedStringKey] =
@@ -354,7 +354,7 @@ struct OnboardingView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if localDevVPNInstalled {
                 Label("LocalDevVPN is installed", systemImage: "checkmark.circle.fill")
-                    .font(.headline).foregroundStyle(.green)
+                    .font(.headline).foregroundColor(.green)
                 primary("Continue", symbol: "arrow.right") { model.next() }
             } else {
                 primary("Get LocalDevVPN", symbol: "arrow.down.app") {
@@ -415,7 +415,7 @@ struct OnboardingView: View {
             }
             if pairedOnDevice {
                 Label("Paired on this \(device)", systemImage: "checkmark.circle.fill")
-                    .font(.headline).foregroundStyle(.green)
+                    .font(.headline).foregroundColor(.green)
                 vpnNote
                 primary("Continue", symbol: "arrow.right") { useBuiltIn() }
                 secondary("Pair again") { startPairing() }
@@ -438,10 +438,10 @@ struct OnboardingView: View {
                 point(3, "Tap **Choose pairing file** and pick it.", done: fileImported)
             }
             Label("The pairing file is kept in this \(device)'s Keychain.", systemImage: "lock.fill")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundColor(.secondary)
             if fileImported {
                 Label("Pairing file imported", systemImage: "checkmark.circle.fill")
-                    .font(.headline).foregroundStyle(.green)
+                    .font(.headline).foregroundColor(.green)
                 vpnNote
                 primary("Continue", symbol: "arrow.right") { useBuiltIn() }
                 secondary("Choose another pairing file") { importPairingFile() }
@@ -449,7 +449,7 @@ struct OnboardingView: View {
                 primary("Choose pairing file", symbol: "folder") { importPairingFile() }
             }
             if let error = pairingImportError ?? jit.error {
-                Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
+                Label(error, systemImage: "exclamationmark.circle.fill").foregroundColor(.red)
             }
             secondary("Back to options") { leaveGuide() }
         }
@@ -484,24 +484,24 @@ struct OnboardingView: View {
         } icon: {
             Image(systemName: "network")
         }
-        .font(.subheadline).foregroundStyle(.secondary)
+        .font(.subheadline).foregroundColor(.secondary)
     }
 
     private func jitChoice(_ title: String, symbol: String, detail: String, done: Bool, enabled: Bool = true,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.title2).foregroundStyle(.tint).frame(width: 36)
+                Image(systemName: symbol).font(.title2).foregroundColor(.accentColor).frame(width: 36)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline).foregroundStyle(.primary)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(title).font(.headline).foregroundColor(.primary)
+                    Text(detail).font(.subheadline).foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 if done {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
                 } else {
-                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").foregroundColor(.secondary)
                 }
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -599,9 +599,9 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Label("Your password goes only to Steam and is never saved.", systemImage: "lock.fill")
                 Label("The sign-in is kept in this device's Keychain until you sign out.", systemImage: "iphone")
-            }.font(.subheadline).foregroundStyle(.secondary)
+            }.font(.subheadline).foregroundColor(.secondary)
             if let name = signIn.accountName {
-                Label("Signed in as \(name)", systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.green)
+                Label("Signed in as \(name)", systemImage: "checkmark.circle.fill").font(.headline).foregroundColor(.green)
                 primary("Continue", symbol: "arrow.right") { model.next() }
                 secondary("Use a different account") {
                     LogStore.shared.log("[onboarding] sign-in replaced")
@@ -620,16 +620,16 @@ struct OnboardingView: View {
             Text("Madeira Dock starts your installed Steam games through Valve's own Steam client, without the Steam desktop window. It needs the client's components, which Madeira downloads from Valve.")
             if dock.clientInstalled {
                 Label("Valve's client components are installed.", systemImage: "checkmark.circle.fill")
-                    .font(.headline).foregroundStyle(.green)
+                    .font(.headline).foregroundColor(.green)
                 primary("Continue", symbol: "arrow.right") { model.next() }
             } else {
                 Text("About 73 MB from Valve's update servers, checked against pinned SHA-256 sums. No Windows session runs for this.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundColor(.secondary)
                 if dock.preparing {
-                    HStack(spacing: 12) { ProgressView(); Text(dock.progress).foregroundStyle(.secondary) }
+                    HStack(spacing: 12) { ProgressView(); Text(dock.progress).foregroundColor(.secondary) }
                 } else {
                     if let error = dock.error {
-                        Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
+                        Label(error, systemImage: "exclamationmark.circle.fill").foregroundColor(.red)
                     }
                     primary(dock.error == nil ? "Download components" : "Try again", symbol: "arrow.down.circle.fill") {
                         LogStore.shared.log("[onboarding] components download")
@@ -650,20 +650,20 @@ struct OnboardingView: View {
             Text("Some Windows games are built on Microsoft's .NET Framework. Madeira runs them on Wine Mono, the Wine project's open-source .NET runtime.")
             if mono.installed {
                 Label("Wine Mono is installed.", systemImage: "checkmark.circle.fill")
-                    .font(.headline).foregroundStyle(.green)
+                    .font(.headline).foregroundColor(.green)
                 primary("Continue", symbol: "arrow.right") { model.next() }
             } else {
                 Text("Madeira downloads it from WineHQ: about 42 MB, about 130 MB once installed. Most games do not need it; you can also add it later in Settings.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundColor(.secondary)
                 switch mono.phase {
                 case .downloading(let f), .installing(let f):
                     VStack(alignment: .leading, spacing: 8) {
                         ProgressView(value: f)
-                        Text(mono.status).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                        Text(mono.status).font(.subheadline).foregroundColor(.secondary).monospacedDigit()
                     }
                 case .idle:
                     if let error = mono.error {
-                        Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
+                        Label(error, systemImage: "exclamationmark.circle.fill").foregroundColor(.red)
                     }
                     primary(mono.error == nil ? "Download Wine Mono" : "Try again", symbol: "arrow.down.circle.fill") {
                         LogStore.shared.log("[onboarding] Wine Mono download")
@@ -685,20 +685,20 @@ struct OnboardingView: View {
             Text("Many Windows games are built with Microsoft Visual C++ and need its 2015-2022 runtime. Madeira downloads Microsoft's own installers and takes the runtime out of them, for 64-bit and 32-bit games alike. Games find it at their next start.")
             if redist.complete {
                 Label("The Visual C++ 2015-2022 runtime is installed.", systemImage: "checkmark.circle.fill")
-                    .font(.headline).foregroundStyle(.green)
+                    .font(.headline).foregroundColor(.green)
                 primary("Continue", symbol: "arrow.right") { model.next() }
             } else {
                 Text("About \(VCRedistPin.totalMegabytes) MB from Microsoft's download servers, checked against pinned SHA-256 sums. No Windows session runs for this. The files stay as Microsoft shipped them, under Microsoft's licence terms for the redistributable.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundColor(.secondary)
                 switch redist.phase {
                 case .downloading(let f), .installing(let f):
                     VStack(alignment: .leading, spacing: 8) {
                         ProgressView(value: f)
-                        Text(redist.status).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                        Text(redist.status).font(.subheadline).foregroundColor(.secondary).monospacedDigit()
                     }
                 case .idle:
                     if let error = redist.error {
-                        Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
+                        Label(error, systemImage: "exclamationmark.circle.fill").foregroundColor(.red)
                     }
                     primary(redist.error == nil ? "Download and install" : "Try again", symbol: "arrow.down.circle.fill") {
                         LogStore.shared.log("[onboarding] Visual C++ runtime install")
@@ -725,7 +725,7 @@ struct OnboardingView: View {
             if model.steps.contains(.vcRedist) {
                 Text("Settings › Visual C++ runtimes installs Microsoft's runtime again, or removes it.")
             }
-            Text("You can run this setup again from Settings › JIT or Settings › Steam.").foregroundStyle(.secondary)
+            Text("You can run this setup again from Settings › JIT or Settings › Steam.").foregroundColor(.secondary)
             primary("Go to your library", symbol: "square.grid.2x2.fill") { model.finish() }
         }
     }
@@ -782,7 +782,7 @@ struct SteamSettingsSection: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .multilineTextAlignment(.trailing)
-                            .foregroundStyle(lanHost.isEmpty || SteamLANSetting.isValidAddress(lanHost) ? Color.primary : Color.red)
+                            .foregroundColor(lanHost.isEmpty || SteamLANSetting.isValidAddress(lanHost) ? Color.primary : Color.red)
                     }
                     .onChange(of: lanHost) { value in
                         let trimmed = value.trimmingCharacters(in: .whitespaces)
@@ -793,7 +793,7 @@ struct SteamSettingsSection: View {
             if MadeiraDock.enabled {
                 Button { open(.dock) } label: { Label("Madeira Dock", systemImage: "shippingbox") }
                 if let status = dock.status {
-                    Text(status).font(.caption).foregroundStyle(.secondary)
+                    Text(status).font(.caption).foregroundColor(.secondary)
                 }
             }
             if onboarding.available {
