@@ -199,7 +199,7 @@ enum StikJITHelper {
             poolFailure = "Madeira could not allocate executable memory with TrollStore JIT. Confirm TrollStore enabled JIT for this app and restart Madeira."
             return nil
         }
-        let rxAddr = vm_address_t(bitPattern: rxPtr)!
+        let rxAddr = vm_address_t(UInt(bitPattern: rxPtr))
         LogStore.shared.log(String(format: "[jit-trollstore] RX pool at 0x%lx (%dMB, MAP_JIT=%d)", Int(rxAddr), poolSize / 1024 / 1024, usedMapJit ? 1 : 0), level: .success)
 
         var rwAddr: vm_address_t = 0
@@ -361,8 +361,16 @@ enum StikJITHelper {
     static var flaggedWithoutDebugger: Bool { SigningStatus.current.debugged && !ready }
 
     static var wantsTrollStoreJIT: Bool {
-        let method = JITCoordinator.shared.resolvedMethod
-        return method == .trollStore || (method == .automatic && isTrollStoreInstalled)
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated {
+                let method = JITCoordinator.shared.resolvedMethod
+                return method == .trollStore || (method == .automatic && isTrollStoreInstalled)
+            }
+        }
+        return DispatchQueue.main.sync {
+            let method = JITCoordinator.shared.resolvedMethod
+            return method == .trollStore || (method == .automatic && isTrollStoreInstalled)
+        }
     }
 
     /// ml1234: the early pool placeholder is unmapped once per app run. A launch that
