@@ -2274,7 +2274,13 @@ struct LibraryNavSearch: UIViewControllerRepresentable {
             let layer = bar.layer
             let now = layer.convertTime(CACurrentMediaTime(), from: nil)
             let squeezed = 0.985, inTime = 0.12
-            let back = CASpringAnimation(perceptualDuration: 0.5, bounce: 0.5)
+            let back: CASpringAnimation
+            if #available(iOS 17.0, *) {
+                back = CASpringAnimation(perceptualDuration: 0.5, bounce: 0.5)
+            } else {
+                back = CASpringAnimation(mass: 1, stiffness: 100, damping: 10, initialVelocity: 0)
+                back.duration = 0.5
+            }
             back.keyPath = "transform.scale"
             back.fromValue = squeezed
             back.toValue = 1
@@ -2633,7 +2639,7 @@ struct AmbientGlow: View {
             // In the dark the light adds to the page (plusLighter): a very bright artwork's
             // light is brought down at the top (AmbientGlow.metal) so it does not glare.
             // ml1219: off on a light page, where a knee of 0 left every pixel as it was.
-            .colorEffect(ShaderLibrary.ambientKnee(.float(0.3)), isEnabled: dark)
+            .modifier(AmbientKneeCompat(enabled: dark))
             .mask { AmbientMovie.mask(f.light) }
             .mask {
                 let turn = reduceMotion ? 0 : 1.2 * sin(t * 0.12 + Double(seed % 97))
@@ -2789,8 +2795,7 @@ struct LiquidMetalFill: View {
                 // Kept small, so the shader's float time stays precise.
                 let time = Float(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600))
                 Rectangle()
-                    .colorEffect(ShaderLibrary.liquidMetal(.float2(geometry.size), .float(reduceMotion ? 0 : time),
-                                                           .float(Float(displayScale)), .float(scheme == .light ? 1 : 0)))
+                    .modifier(LiquidMetalCompat(size: geometry.size, time: reduceMotion ? 0 : time, displayScale: Float(displayScale), light: scheme == .light))
             }
         }
         .allowsHitTesting(false)

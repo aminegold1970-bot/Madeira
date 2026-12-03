@@ -51,7 +51,11 @@ final class LibraryGridZoomCover: UIView {
         dim.addSubview(mark)
         apply(overlay)
         layoutArt()
-        if let traits { traitOverrides.userInterfaceStyle = traits.userInterfaceStyle }
+        if let traits {
+            if #available(iOS 17.0, *) {
+                traitOverrides.userInterfaceStyle = traits.userInterfaceStyle
+            }
+        }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 

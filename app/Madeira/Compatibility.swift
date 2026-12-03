@@ -49,3 +49,30 @@ extension View {
         self.foregroundColor(color)
     }
 }
+
+struct AmbientKneeCompat: ViewModifier {
+    let enabled: Bool
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.colorEffect(ShaderLibrary.ambientKnee(.float(0.3)), isEnabled: enabled)
+        } else {
+            content
+        }
+    }
+}
+
+struct LiquidMetalCompat: ViewModifier {
+    let size: CGSize
+    let time: Float
+    let displayScale: Float
+    let light: Bool
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.colorEffect(ShaderLibrary.liquidMetal(.float2(size), .float(time), .float(displayScale), .float(light ? 1 : 0)))
+        } else {
+            content
+        }
+    }
+}
