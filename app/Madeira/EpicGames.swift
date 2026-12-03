@@ -364,8 +364,7 @@ struct EpicGameSheet: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else {
-                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description:
-                                           description: Text("Refresh your Epic Games library and try again."))
+                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description: Text("Refresh your Epic Games library and try again."))
                 }
             }
             .navigationTitle("Epic Games").navigationBarTitleDisplayMode(.inline)

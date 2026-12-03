@@ -1237,8 +1237,7 @@ struct SteamGameSheet: View {
                         }
                     }
                 } else {
-                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description:
-                                           description: Text("Refresh your Steam library and try again."))
+                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description: Text("Refresh your Steam library and try again."))
                 }
             }
             .navigationTitle("Steam").navigationBarTitleDisplayMode(.inline)

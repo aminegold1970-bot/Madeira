@@ -378,8 +378,7 @@ struct GOGGameSheet: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else {
-                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description:
-                                           description: Text("Refresh your GOG library and try again."))
+                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description: Text("Refresh your GOG library and try again."))
                 }
             }
             .navigationTitle("GOG").navigationBarTitleDisplayMode(.inline)

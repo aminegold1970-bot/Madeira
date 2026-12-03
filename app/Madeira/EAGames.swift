@@ -375,8 +375,7 @@ struct EAGameSheet: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else {
-                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description:
-                                           description: Text("Refresh your EA library and try again."))
+                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description: Text("Refresh your EA library and try again."))
                 }
             }
             .navigationTitle("EA app").navigationBarTitleDisplayMode(.inline)

@@ -392,8 +392,7 @@ struct ItchGameSheet: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else {
-                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description:
-                                           description: Text("Refresh your itch.io library and try again."))
+                    madeiraUnavailableView("Game unavailable", systemImage: "questionmark.square.dashed", description: Text("Refresh your itch.io library and try again."))
                 }
             }
             .navigationTitle("itch.io").navigationBarTitleDisplayMode(.inline)
