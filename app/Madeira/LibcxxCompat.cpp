@@ -17,9 +17,11 @@ public:
 extern "C" {
 
 // Mach-O symbol: __ZTSNSt3__13pmr15memory_resourceE
-const char _ZTSNSt3__13pmr15memory_resourceE[] = "NSt3__13pmr15memory_resourceE";
+__attribute__((visibility("default"), used))
+char _ZTSNSt3__13pmr15memory_resourceE[] = "NSt3__13pmr15memory_resourceE";
 
 // Mach-O symbol: __ZTINSt3__13pmr15memory_resourceE
-const MadeiraMemoryResourceTypeInfo _ZTINSt3__13pmr15memory_resourceE;
+__attribute__((visibility("default"), used))
+MadeiraMemoryResourceTypeInfo _ZTINSt3__13pmr15memory_resourceE;
 
 } // extern "C"
