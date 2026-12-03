@@ -2274,19 +2274,26 @@ struct LibraryNavSearch: UIViewControllerRepresentable {
             let layer = bar.layer
             let now = layer.convertTime(CACurrentMediaTime(), from: nil)
             let squeezed = 0.985, inTime = 0.12
-            let back: CASpringAnimation
+            let back: CABasicAnimation
             if #available(iOS 17.0, *) {
-                back = CASpringAnimation(perceptualDuration: 0.5, bounce: 0.5)
+                let spring = CASpringAnimation(perceptualDuration: 0.5, bounce: 0.5)
+                spring.keyPath = "transform.scale"
+                spring.fromValue = squeezed
+                spring.toValue = 1
+                spring.beginTime = now + inTime
+                spring.duration = spring.settlingDuration
+                spring.fillMode = .backwards
+                back = spring
             } else {
-                back = CASpringAnimation(mass: 1, stiffness: 100, damping: 10, initialVelocity: 0)
-                back.duration = 0.5
+                let ease = CABasicAnimation(keyPath: "transform.scale")
+                ease.fromValue = squeezed
+                ease.toValue = 1
+                ease.beginTime = now + inTime
+                ease.duration = 0.5
+                ease.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                ease.fillMode = .backwards
+                back = ease
             }
-            back.keyPath = "transform.scale"
-            back.fromValue = squeezed
-            back.toValue = 1
-            back.beginTime = now + inTime
-            back.duration = back.settlingDuration
-            back.fillMode = .backwards   // holds the squeezed size until it starts
             let inward = CABasicAnimation(keyPath: "transform.scale")
             inward.fromValue = 1
             inward.toValue = squeezed
