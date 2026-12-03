@@ -105,6 +105,11 @@
 		A1000005 /* EntitlementChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000A /* EntitlementChecker.swift */; };
 		A1000006 /* FEXBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = A200000B /* FEXBridge.mm */; };
 		A1000099 /* LibcxxCompat.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2000099 /* LibcxxCompat.cpp */; };
+		A100F001 /* ObeliskLinux.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F001 /* ObeliskLinux.swift */; };
+		A100F002 /* ObeliskLinuxDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F002 /* ObeliskLinuxDisplay.swift */; };
+		A100F003 /* LinuxSwap.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F003 /* LinuxSwap.swift */; };
+		A100F004 /* LinuxLaunchProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F004 /* LinuxLaunchProgress.swift */; };
+		A100F005 /* SessionInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F005 /* SessionInput.swift */; };
 		A1000010 /* libFEXCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000010 /* libFEXCore.a */; };
 		A1000011 /* libFEXCore_Base.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000011 /* libFEXCore_Base.a */; };
 		A1000012 /* libfmt.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000012 /* libfmt.a */; };
@@ -396,6 +401,11 @@
 		A200000B /* FEXBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = FEXBridge.mm; sourceTree = "<group>"; };
 		A200000C /* FEXBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FEXBridge.h; sourceTree = "<group>"; };
 		A2000099 /* LibcxxCompat.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = LibcxxCompat.cpp; sourceTree = "<group>"; };
+		A200F001 /* ObeliskLinux.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObeliskLinux.swift; sourceTree = "<group>"; };
+		A200F002 /* ObeliskLinuxDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObeliskLinuxDisplay.swift; sourceTree = "<group>"; };
+		A200F003 /* LinuxSwap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxSwap.swift; sourceTree = "<group>"; };
+		A200F004 /* LinuxLaunchProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxLaunchProgress.swift; sourceTree = "<group>"; };
+		A200F005 /* SessionInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionInput.swift; sourceTree = "<group>"; };
 		A2000010 /* libFEXCore.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libFEXCore.a; path = "../../FEX/build-ios/FEXCore/Source/libFEXCore.a"; sourceTree = "<group>"; };
 		A2000011 /* libFEXCore_Base.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libFEXCore_Base.a; path = "../../FEX/build-ios/FEXCore/Source/libFEXCore_Base.a"; sourceTree = "<group>"; };
 		A2000012 /* libfmt.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libfmt.a; path = "../../FEX/build-ios/External/fmt/libfmt.a"; sourceTree = "<group>"; };
@@ -762,6 +772,11 @@
 				A200000B /* FEXBridge.mm */,
 				A200000C /* FEXBridge.h */,
 				A2000099 /* LibcxxCompat.cpp */,
+				A200F001 /* ObeliskLinux.swift */,
+				A200F002 /* ObeliskLinuxDisplay.swift */,
+				A200F003 /* LinuxSwap.swift */,
+				A200F004 /* LinuxLaunchProgress.swift */,
+				A200F005 /* SessionInput.swift */,
 				A200001E /* WineServerBridge.m */,
 				A200001F /* WineServerBridge.h */,
 				A2000030 /* WineProcessBridge.m */,
@@ -922,6 +937,7 @@
 				A30000E2 /* Bundle Wine Mono */,
 				B3000003 /* Embed JIT Helper */,
 				B3000007 /* Embed StikJIT */,
+				A300F001 /* Bundle optional Obelisk core */,
 				A30000D1 /* Sign bundled dylibs */,
 				36C67A194E1AE021D3C5121B /* Embed Foundation Extensions */,
 			);
@@ -1037,6 +1053,19 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		A300F001 /* Bundle optional Obelisk core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			outputPaths = ();
+			name = "Bundle optional Obelisk core";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nbash \"$SRCROOT/../tools/obelisk/bundle-core.sh\"\n";
+		};
+
 		A30000D1 /* Sign bundled dylibs */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1228,6 +1257,11 @@
 				A1000005 /* EntitlementChecker.swift in Sources */,
 				A1000006 /* FEXBridge.mm in Sources */,
 				A1000099 /* LibcxxCompat.cpp in Sources */,
+				A100F001 /* ObeliskLinux.swift in Sources */,
+				A100F002 /* ObeliskLinuxDisplay.swift in Sources */,
+				A100F003 /* LinuxSwap.swift in Sources */,
+				A100F004 /* LinuxLaunchProgress.swift in Sources */,
+				A100F005 /* SessionInput.swift in Sources */,
 				A1000020 /* WineServerBridge.m in Sources */,
 				A1000030 /* WineProcessBridge.m in Sources */,
 				A1000033 /* wine_stubs.c in Sources */,

@@ -448,7 +448,20 @@ struct EpicEntrySection: View {
                         .font(.caption).foregroundColor(.secondary)
                 }
             }
-            if LibraryEntry.epicAntiCheatOffProgram[app] != nil {
+            // ADR-0036: engine chosen per game.
+            Picker("Engine", selection: Binding(get: { entry.engine ?? "ios" },
+                                                set: { entry.engine = $0 == "ios" ? nil : $0 })) {
+                Text("Wine iOS").tag("ios")
+                if ObeliskLinuxSession.bundled { Text("Wine Linux").tag("linux") }
+            }
+            if entry.runsOnWineLinux {
+                Text("Wine Linux (experimental) runs the game in a Linux environment with Easy Anti-Cheat, from its own Linux prefix. Madeira has to restart before switching engines.")
+                    .font(.caption).foregroundColor(.secondary)
+            } else {
+                Text("Wine iOS is Madeira's own engine.")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            if LibraryEntry.epicAntiCheatOffProgram[app] != nil, !entry.runsOnWineLinux {
                 Toggle("Start without Easy Anti-Cheat", isOn: Binding(get: { entry.epicAntiCheatOff != false },
                                                                        set: { entry.epicAntiCheatOff = $0 ? nil : false }))
                 Text("Easy Anti-Cheat cannot run in Wine on iOS. With this on, the game starts in its own offline mode without it: offline matches, training, LAN and replays work, online matches do not.")

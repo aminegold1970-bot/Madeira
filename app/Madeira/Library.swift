@@ -334,6 +334,13 @@ struct LibraryEntry: Codable, Identifiable {
     /// which leaves out the launcher's .NET runtime: it crashed in Wine Mono once
     /// the game had quit, so the session never ended cleanly.
     static let epicAntiCheatOffProgram: [String: String] = ["Sugar": "RocketLeague.exe"]
+    /// The engine this game runs on (ADR-0036): nil or "ios" is Wine iOS,
+    /// "linux" is Wine Linux (ObeliskLinux.swift), offered only in builds that bundle it.
+    /// One engine per app run. Optional, so older files decode.
+    var engine: String?
+    var runsOnWineLinux: Bool { engine == "linux" }
+    /// Wine Linux starts the game with its anti-cheat; never epicAntiCheatOffProgram.
+    static let wineLinuxEpicProgram: [String: String] = ["Sugar": "Binaries/Win64/RocketLeague_EAC.exe"]
     /// Fastsync's per-game switches, used only while Settings › Sync engine is
     /// Fastsync: "Fast synchronization" (nil = on; off gives this game Wine's
     /// standard sync) and "Fast semaphore waits" (nil = off). Optional, so older
@@ -1748,8 +1755,8 @@ final class LibraryModel: ObservableObject {
         padAssist = entry.padAssist
         GamepadInput.shared.setPadAssist(padAssist)
         MetalHostView.shared.isHidden = false
-        ProMotionIntent.apply(mode: entry.effectiveFPSMode)
-        ThermalPacing.shared.begin()
+        if entry.runsOnWineLinux { ProMotionIntent.shared.setActive(true) }
+        else { ProMotionIntent.apply(mode: entry.effectiveFPSMode); ThermalPacing.shared.begin() }
         if remember { var played = entry; played.lastPlayed = Date(); save(played) }
         launchDismissLogged = false
         DockStartScreen.shared.begin(dock, at: launchStarted)
@@ -1758,6 +1765,16 @@ final class LibraryModel: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.poll() }
     }
     private func poll() {
+        if activeEntry?.runsOnWineLinux == true {
+            let linux = ObeliskLinuxSession.shared
+            if launching && linux.gameReady {
+                linux.confirmFirstFrame()
+                showGameView(reason: "linux-confirmed-present")
+                sessionMessage = ""
+            }
+            else if launching && Date().timeIntervalSince(launchStarted) > 30 { launchSlow = true }
+            return
+        }
         let dockStart = DockStartScreen.shared
         if dockStart.active {
             // A Dock start: the desktop's own frames (explorer, the host's console window)
@@ -1875,6 +1892,13 @@ final class LibraryModel: ObservableObject {
         LibraryKeyboard.hide()
         quitRequested = true
         if quitRequestedAt == nil { quitRequestedAt = Date() }
+        if activeEntry?.runsOnWineLinux == true {
+            ObeliskLinuxSession.shared.requestGameStop()
+            sessionMessage = L("Close requested. Waiting for Wine Linux…")
+            menu = false
+            fputs("[frontend] graceful close requested (linux)\n", stderr)
+            return
+        }
         // Ask the application to close (Alt+F4) through the normal input queue,
         // so it can save; the surface stays up until the native session ends.
         winios_post_key(0x12, 1); winios_post_key(0x73, 1)
@@ -6415,7 +6439,7 @@ struct LibraryMetrics: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(parts.joined(separator: ", "))
             .onAppear {
-                lastCount = madeira_shown_frame_count(); lastTime = Date(); UIDevice.current.isBatteryMonitoringEnabled = true
+                lastCount = ObeliskLinuxSession.shared.isGameSession ? ObeliskLinuxSession.sessionShownFrames() : madeira_shown_frame_count(); lastTime = Date(); UIDevice.current.isBatteryMonitoringEnabled = true
                 applyGPUMeter()
             }
             .onDisappear { UIDevice.current.isBatteryMonitoringEnabled = false; madeira_gpu_meter_enable(0) }
@@ -6423,7 +6447,7 @@ struct LibraryMetrics: View {
             .onReceive(ticks) { now in
                 tick += 1
                 guard tick % max(1, Int((refresh / 0.5).rounded())) == 0 else { return }
-                let count = madeira_shown_frame_count(); let dt = now.timeIntervalSince(lastTime)
+                let count = ObeliskLinuxSession.shared.isGameSession ? ObeliskLinuxSession.sessionShownFrames() : madeira_shown_frame_count(); let dt = now.timeIntervalSince(lastTime)
                 let frames = count >= lastCount ? count - lastCount : 0
                 fps = Double(frames) / max(0.001, dt); lastCount = count; lastTime = now
                 // Over the last ten seconds, so a stall stays in the figure for a while.

@@ -1440,14 +1440,20 @@ struct ContentView: View {
     /// library's menu button, starting screen and in-game menu drawn above it by
     /// TouchControlsOverlay (LibraryHUD), in the window above the game surface.
     private var sessionBody: some View {
-        ZStack {
-            Color.black
-            MadeiraMetalView()
-                .onAppear { TouchControlsHost.attach() }
-                .onReceive(NotificationCenter.default.publisher(
-                    for: UIDevice.orientationDidChangeNotification)) { _ in
-                    TouchControlsHost.attach()   // re-frame to the new bounds
+        Group {
+            if obeliskLinux.isGameSession {
+                ObeliskLinuxDesktopView()
+            } else {
+                ZStack {
+                    Color.black
+                    MadeiraMetalView()
+                        .onAppear { TouchControlsHost.attach() }
+                        .onReceive(NotificationCenter.default.publisher(
+                            for: UIDevice.orientationDidChangeNotification)) { _ in
+                            TouchControlsHost.attach()   // re-frame to the new bounds
+                        }
                 }
+            }
         }
         .ignoresSafeArea()
         .background(Color.black)
@@ -2567,11 +2573,24 @@ struct ContentView: View {
     /// applies the entry's launch profile and runs the same full sequence as the
     /// developer interface's buttons.
     private func launchLibraryEntry(_ entry: LibraryEntry) {
+        guard !ObeliskLinuxSession.shared.requiresRestart else {
+            library.restartNotice = "Restart Madeira before switching from Linux to Wine iOS."
+            return
+        }
         // madeira-bcd: a game seen for the first time starts with Madeira's recommended
         // settings (GameRecommendationsApply.swift).
         var entry = entry
         let isNew = !library.entries.contains { $0.id == entry.id }
         if GameRecommendations.prepare(&entry, new: isNew) { library.save(entry) }
+        // ADR-0036: a game set to Wine Linux takes its own route, JIT first.
+        if entry.runsOnWineLinux {
+            guard ObeliskLinuxSession.bundled else {
+                library.error = "This build of Madeira has no Wine Linux engine. Set the game back to Wine iOS."; return
+            }
+            guard jitReadyForLaunch(inLibrary: true, entry: entry.id, then: { startWineLinuxEntry(entry) }) else { return }
+            startWineLinuxEntry(entry)
+            return
+        }
         // A Steam game starts through Madeira Dock with its own launch profile (SteamGames.swift),
         // unless its Game details page chose "The game": then its own program starts below, like
         // any library game (SteamDirectStart).
@@ -2607,6 +2626,35 @@ struct ContentView: View {
         // continues from here once it is on.
         guard jitReadyForLaunch(inLibrary: true, entry: entry.id, then: { startLibraryEntry(entry) }) else { return }
         startLibraryEntry(entry)
+    }
+
+    /// ADR-0036: an Epic game under Wine Linux. Only Epic games for now.
+    private func startWineLinuxEntry(_ entry: LibraryEntry) {
+        guard let app = entry.epicAppName, let record = EpicLibrary.shared.installed[app] else {
+            library.error = "Wine Linux starts Epic games only for now."; return
+        }
+        guard !record.requiresOwnershipToken else {
+            library.error = "This Epic game needs an ownership token, which Wine Linux does not pass yet."; return
+        }
+        let size = entry.resolution.split(separator: "x").compactMap { Int($0) }
+        var game = ObeliskLinuxGame(
+            key: app, title: entry.title,
+            folder: LibraryModel.drive.appendingPathComponent(record.folder, isDirectory: true),
+            program: LibraryEntry.wineLinuxEpicProgram[app] ?? record.launchExe,
+            arguments: [], width: size.count == 2 ? size[0] : 1280, height: size.count == 2 ? size[1] : 720,
+            arenaMB: 768)
+        if let problem = ObeliskLinuxSession.missing(for: game) { library.error = problem; return }
+        logStore.log("[obelisk-linux] play \(app) program=\(game.program)")
+        Task { @MainActor in
+            do {
+                game.arguments = try await EpicLibrary.shared.launchArgumentList(appName: app)
+            } catch {
+                library.error = "Epic sign-in arguments failed: \(error.localizedDescription)"; return
+            }
+            ObeliskLinuxSession.shared.startGame(game, entry: entry)
+            game.arguments = []
+            if !ObeliskLinuxSession.shared.running { library.error = ObeliskLinuxSession.shared.status }
+        }
     }
 
     /// The rest of Play, with JIT on: checks the entry's launch profile and starts it.
