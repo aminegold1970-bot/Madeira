@@ -210,7 +210,7 @@ final class LibraryGridCardCell: LibraryGridHeldCell {
             // Press: spring(response: 0.26, dampingFraction: 0.86) in, spring(response: 0.42, dampingFraction: 0.58) back.
             let pressed = isHighlighted
             let scale = LibraryCardArtworkPress.pressedScale
-            let animations = {
+            let animations: () -> Void = {
                 self.cover?.transform = pressed ? CGAffineTransform(scaleX: scale, y: scale) : .identity
             }
             if #available(iOS 17.0, *) {
