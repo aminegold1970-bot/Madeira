@@ -1929,6 +1929,10 @@ final class LibraryModel: ObservableObject {
             save(entry)
         }
     }
+    func finishLinuxSession() {
+        guard activeEntry?.runsOnWineLinux == true else { return }
+        finish()
+    }
     private func finish() {
         if sawProcess, let next = steamRunRequest() { restartNotice = next }
         else if sawProcess, let report = exitReport() { error = report }
