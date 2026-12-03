@@ -161,13 +161,16 @@ final class LibraryGridHostController: UIViewController, UICollectionViewDelegat
                 if let key = cell.coverSourceKey, keys.contains(key) { cell.refreshCover() }
             }
         }
-        // Dynamic Type: the trait (the system setting, and any override above the page).
-        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _: UITraitCollection) in
-            self.contentSizeChanged()
+        // Dynamic Type and light/dark handled in traitCollectionDidChange for iOS 16.4 compatibility.
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            contentSizeChanged()
         }
-        // Light / dark: the stage's covers carry the style they were built for.
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
-            self.modelDidChange()
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            modelDidChange()
         }
     }
 

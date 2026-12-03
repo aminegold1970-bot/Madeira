@@ -34,11 +34,17 @@ final class LibraryGridLabelView: UIView {
         isOpaque = false
         contentMode = .redraw
         isUserInteractionEnabled = false
-        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
-            self.setNeedsDisplay()
-        }
+        // iOS 16.4: trait changes handled in traitCollectionDidChange
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory ||
+            previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            setNeedsDisplay()
+        }
+    }
 
     override func draw(_ rect: CGRect) {
         guard let label else { return }

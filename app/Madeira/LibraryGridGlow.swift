@@ -246,12 +246,17 @@ final class LibraryGlowView: UIView {
         for view in pair { addSubview(view) }
         // A cover that arrives (or a better size): the card's light is made from it.
         LibraryCoverCache.shared.updates.receive(on: DispatchQueue.main).sink { [weak self] key in self?.coverLanded(key) }.store(in: &cancellables)
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in self.markDirty() }
+        // iOS 16.4: handled in traitCollectionDidChange
         for name in [UIApplication.didReceiveMemoryWarningNotification, LibraryGridArm.releaseMemory] {
             NotificationCenter.default.publisher(for: name).sink { [weak self] _ in self?.releaseTextures() }.store(in: &cancellables)
         }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle { markDirty() }
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
