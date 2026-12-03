@@ -290,7 +290,7 @@ enum ItchKeyStore {
         if basicStatus == errSecSuccess { return true }
         do {
             try data.write(to: fallbackURL, options: [.atomic, .completeFileProtection])
-            LogStore.shared.log("[itch] keychain unavailable (osstatus=\(status)/\(basicStatus)); saved key to protected file", level: .warning)
+            LogStore.shared.log("[itch] keychain unavailable (osstatus=\(status)/\(basicStatus)); saved key to protected file", level: .error)
             return true
         } catch {
             LogStore.shared.log("[itch] key save failed: keychain osstatus=\(status)/\(basicStatus) file=\(error.localizedDescription)", level: .error)
