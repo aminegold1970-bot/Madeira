@@ -28,7 +28,9 @@ enum ItchAPIError: LocalizedError {
         case .signedOut: return "Sign in to itch.io in Settings › itch.io."
         case .badKey: return "itch.io did not accept this API key. Make a new one on itch.io (Settings › API keys) and paste it again."
         case .http(let code): return "itch.io answered with an error (HTTP \(code)). Try again later."
-        case .invalid(let what): return "itch.io sent something Madeira could not read (\(what))."
+        case .invalid(let what):
+            if what == "keychain" { return "Could not save the itch.io API key on this device. Try reinstalling Madeira, or check iOS privacy/storage settings." }
+            return "itch.io sent something Madeira could not read (\(what))."
         case .noWindowsUpload: return "This game has no Windows download on itch.io."
         }
     }
@@ -246,32 +248,61 @@ enum ItchFormat {
 }
 
 /// The Keychain item: service `madeira.itch.key`, this device only, while unlocked.
+/// Some iOS/TrollStore installs reject Keychain writes; fall back to a protected
+/// file in Application Support so sign-in still works.
 enum ItchKeyStore {
     private static let service = "madeira.itch.key"
     private static let account = "api-key"
+    private static var fallbackURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let dir = base.appendingPathComponent("Madeira", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent(".itch-api-key")
+    }
 
     static func load() -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                     kSecAttrAccount as String: account, kSecReturnData as String: true,
                                     kSecMatchLimit as String: kSecMatchLimitOne]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
+           let key = String(data: data, encoding: .utf8), !key.isEmpty {
+            return key
+        }
+        guard let data = try? Data(contentsOf: fallbackURL), let key = String(data: data, encoding: .utf8), !key.isEmpty else { return nil }
+        return key
     }
 
     @discardableResult static func save(_ key: String) -> Bool {
         delete()
+        let data = Data(key.utf8)
         let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                   kSecAttrAccount as String: account, kSecValueData as String: Data(key.utf8),
+                                   kSecAttrAccount as String: account, kSecValueData as String: data,
                                    kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
                                    kSecAttrSynchronizable as String: false]
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        let status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecSuccess { return true }
+        // Retry without synchronizable/accessible attributes - some environments reject them.
+        let basic: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account, kSecValueData as String: data]
+        let basicStatus = SecItemAdd(basic as CFDictionary, nil)
+        if basicStatus == errSecSuccess { return true }
+        do {
+            try data.write(to: fallbackURL, options: [.atomic, .completeFileProtection])
+            LogStore.shared.log("[itch] keychain unavailable (osstatus=\(status)/\(basicStatus)); saved key to protected file", level: .warning)
+            return true
+        } catch {
+            LogStore.shared.log("[itch] key save failed: keychain osstatus=\(status)/\(basicStatus) file=\(error.localizedDescription)", level: .error)
+            return false
+        }
     }
 
     static func delete() {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                     kSecAttrAccount as String: account]
         SecItemDelete(query as CFDictionary)
+        try? FileManager.default.removeItem(at: fallbackURL)
     }
 }
 
@@ -290,7 +321,10 @@ actor ItchAPI {
         let candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty, candidate.count < 256, !candidate.contains(where: { $0.isWhitespace }) else { throw ItchAPIError.badKey }
         let name = try await profileName(key: candidate)
-        guard ItchKeyStore.save(candidate) else { throw ItchAPIError.invalid("keychain") }
+        guard ItchKeyStore.save(candidate) else {
+            LogStore.shared.log("[itch] sign-in failed: keychain and file fallback both failed", level: .error)
+            throw ItchAPIError.invalid("keychain")
+        }
         key = candidate
         return name
     }
