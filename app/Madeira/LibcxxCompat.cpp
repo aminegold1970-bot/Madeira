@@ -24,4 +24,10 @@ char _ZTSNSt3__13pmr15memory_resourceE[] = "NSt3__13pmr15memory_resourceE";
 __attribute__((visibility("default"), used))
 MadeiraMemoryResourceTypeInfo _ZTINSt3__13pmr15memory_resourceE;
 
+// iOS 16's libc++ also lacks the base-object destructor. The base is empty,
+// so a no-op with the Itanium ABI name is sufficient for derived destructors.
+// Mach-O symbol: __ZNSt3__13pmr15memory_resourceD2Ev
+__attribute__((visibility("default"), used))
+void _ZNSt3__13pmr15memory_resourceD2Ev(void *) noexcept {}
+
 } // extern "C"
