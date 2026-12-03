@@ -1305,6 +1305,12 @@ OVERLAY = {
                 "note": "Default off. 1: of FEX's records about each recovered invalid instruction (C000001D) only the first 16 "
                         "and every 1024th are kept, and of the shared-trap ILL reports the first 8 and every 1024th; only the "
                         "log changes. For a game that recovers thousands a second. Read before guest threads start."},
+    "env.MADEIRA_REAP_PC0_FEX_HOLD": {"category": "Exceptions & threads", "title": "Experiment: reap FEX hold at PC 0",
+                "kind": "bool", "default": "0", "sources": ["build/ntdll-unix/signal_arm64_ios.c"],
+                "note": "Default off. 1: on a guest-exception redirect at host PC 0 only, if the target TEB has a "
+                        "stamped FEX shared hold, Madeira uses the native lock reaper and clears the TEB stamp. "
+                        "Experimental: if the guest exception later resumes the interrupted FEX frame, this can "
+                        "double-unlock. Use only for a controlled on-device A/B; inspect [redirect-hold] logs."},
     "env.MADEIRA_RESERVED_REMAP": {"category": "Memory & JIT pool", "title": "Last resort for a refused window placement",
                 "kind": "bool", "default": "1",
                 "note": "Default on, and only on the path that already fails: when the system refuses every placement of a "

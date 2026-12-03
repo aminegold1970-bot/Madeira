@@ -9657,6 +9657,89 @@ static int ios_storm_end_child_only( thread_t thread, uintptr_t thread_teb, uint
     return 1;
 }
 
+/* A Mach-to-guest exception redirect may abandon an interrupted FEX host
+ * frame, but the guest can also resume it later. Reaping a live thread's
+ * stamped hold is therefore unsafe as a default: it could double-unlock if
+ * the original FEX path resumes. Keep the diagnostic always available and
+ * gate the risky PC-0 experiment behind MADEIRA_REAP_PC0_FEX_HOLD=1.
+ *
+ * This uses the native reaper also used by ios_lock_census. Do not call the
+ * FEX PE export here: the Mach exception server is a different thread, and
+ * the export's normal unlock bookkeeping is tied to the current TEB. */
+static void ios_try_reap_redirected_fex_shared_hold( uintptr_t teb, uint64_t pc, uintptr_t fault_addr )
+{
+    extern void ios_wpm_reap_shared( unsigned long long mutex_addr, unsigned int depth,
+                                     unsigned long long abandoned_teb );
+    static unsigned redirect_hold_logs;
+    static int reap_pc0_hold = -1;
+    uint64_t self = 0, held_lock = 0, zero_stamp = 0;
+    uint32_t depth = 0, zero_depth = 0;
+    unsigned char rwx_read = 0;
+    mach_vm_size_t got = 0;
+    kern_return_t stamp_kr, depth_kr;
+
+    if (reap_pc0_hold < 0)
+    {
+        const char *e = getenv( "MADEIRA_REAP_PC0_FEX_HOLD" );
+        reap_pc0_hold = e && e[0] == '1' && !e[1];
+    }
+
+    if (!teb || teb > UINTPTR_MAX - 0x1700) return;
+    if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(teb + 0x30),
+                                sizeof(self), (mach_vm_address_t)&self, &got ) != KERN_SUCCESS ||
+        got != sizeof(self) || self != teb ||
+        mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(teb + 0x16f8),
+                                sizeof(held_lock), (mach_vm_address_t)&held_lock, &got ) != KERN_SUCCESS ||
+        got != sizeof(held_lock) ||
+        mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(teb + 0x16f0),
+                                sizeof(depth), (mach_vm_address_t)&depth, &got ) != KERN_SUCCESS ||
+        got != sizeof(depth) ||
+        mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(teb + 0x1700),
+                                sizeof(rwx_read), (mach_vm_address_t)&rwx_read, &got ) != KERN_SUCCESS ||
+        got != sizeof(rwx_read))
+        return;
+
+    if (!held_lock && !depth && !rwx_read) return;
+    if (rwx_read || !held_lock || !depth || depth > 0xffff)
+    {
+        if (redirect_hold_logs++ < 16)
+            dprintf( 2, "[redirect-hold] not reaped teb=0x%llx lock=0x%llx depth=%u rwx_read=%u "
+                        "(requires a stamped shared hold)\n",
+                     (unsigned long long)teb, (unsigned long long)held_lock, depth,
+                     (unsigned)rwx_read );
+        return;
+    }
+
+    /* Small Life's captured wedge repeatedly redirects at host PC 0 while
+     * reporting this shared hold. Do not generalize the recovery to other
+     * PCs, and do not mutate lock state unless the caller explicitly opts in
+     * for an on-device A/B. */
+    if (pc != 0 || !reap_pc0_hold)
+    {
+        if (redirect_hold_logs++ < 16)
+            dprintf( 2, "[redirect-hold] observed lock=0x%llx depth=%u teb=0x%llx pc=0x%llx "
+                        "addr=0x%llx — diagnostic only (PC0 reaper requires "
+                        "MADEIRA_REAP_PC0_FEX_HOLD=1)\n",
+                     (unsigned long long)held_lock, depth, (unsigned long long)teb,
+                     (unsigned long long)pc, (unsigned long long)fault_addr );
+        return;
+    }
+
+    ios_wpm_reap_shared( held_lock, depth, (unsigned long long)teb );
+    /* The target is suspended. Clear the stamp first so a later census cannot
+     * try to release this already-reaped hold again. */
+    stamp_kr = mach_vm_write( mach_task_self(), (mach_vm_address_t)(teb + 0x16f8),
+                              (vm_offset_t)(uintptr_t)&zero_stamp, sizeof(zero_stamp) );
+    depth_kr = mach_vm_write( mach_task_self(), (mach_vm_address_t)(teb + 0x16f0),
+                              (vm_offset_t)(uintptr_t)&zero_depth, sizeof(zero_depth) );
+    if (redirect_hold_logs++ < 16)
+        dprintf( 2, "[redirect-hold] reaped FEX shared hold lock=0x%llx depth=%u teb=0x%llx "
+                    "pc=0x%llx addr=0x%llx clear=(%d,%d)\n",
+                 (unsigned long long)held_lock, depth, (unsigned long long)teb,
+                 (unsigned long long)pc, (unsigned long long)fault_addr,
+                 (int)stamp_kr, (int)depth_kr );
+}
+
 static int ios_mach_deliver_guest_exception_inner( thread_t thread, arm_thread_state64_t *state,
                                                    arm_neon_state64_t *neon, int have_neon,
                                                    int exception, uintptr_t fault_addr,
@@ -9901,30 +9984,6 @@ static int ios_mach_deliver_guest_exception_inner( thread_t thread, arm_thread_s
             if (!teb) return 0;
         }
         thread_teb = (uintptr_t)teb;
-    }
-
-    /* iOS-Madeira ml413 (#60/#66): xtajit64 stamps TEB->Instrumentation[8]
-     * (+0x16f8) with the mutex address while a thread holds a FEX shared lock
-     * (CodeInvalidationMutex read hold during CompileCode). Redirecting such a
-     * thread to KiUserExceptionDispatcher abandons the compile without
-     * unwinding — the read hold leaks and every later writer/reader parks
-     * forever (the ml413 wedge: word=0x40010001). Log-only for now: prove or
-     * refute this path before changing delivery behavior. */
-    {
-        static int deliver_hold_logs;
-        uint64_t held_lock = 0;
-        if (thread_teb)
-            held_lock = *(volatile uint64_t *)((char *)(uintptr_t)thread_teb + 0x16f8);
-        if (held_lock && deliver_hold_logs < 16)
-        {
-            deliver_hold_logs++;
-            dprintf( 2, "[deliver-hold] teb=0x%llx tid=%04x HOLDS FEX shared lock @0x%llx at guest redirect "
-                        "(pc=0x%llx addr=0x%llx) — this delivery leaks the read hold\n",
-                     (unsigned long long)thread_teb,
-                     *(volatile unsigned int *)((char *)(uintptr_t)thread_teb + 0x48),
-                     (unsigned long long)held_lock,
-                     (unsigned long long)pc, (unsigned long long)fault_addr );
-        }
     }
 
     /* fabricate a ucontext over the fetched thread state so the existing
@@ -10278,6 +10337,10 @@ dispatch:
         }
         return 0;
     }
+
+    /* Only reap after frame placement succeeds: earlier declines, in-place
+     * emulations, and page-service retries keep their original FEX context. */
+    ios_try_reap_redirected_fex_shared_hold( thread_teb, pc, fault_addr );
 
     SP_sig(&uc) = (ULONG_PTR)frame_addr;
     PC_sig(&uc) = (ULONG_PTR)dispatcher;
