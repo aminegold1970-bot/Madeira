@@ -72,6 +72,7 @@ class RuntimeTests(unittest.TestCase):
                 self.write('app/Madeira/' + path, fixture(path))
         self.write('tools/build/runtime-components.py', b'coordinator')
         self.write('tools/check-wine-media-dlls.py', (ROOT / 'tools/check-wine-media-dlls.py').read_bytes())
+        self.write('tools/build/write-macos-native-meson-file.sh', b'meson native helper')
         self.write('build/madeira-dock/build.sh', b'dock recipe')
         self.write('build/windows-runtime/build.sh', b'windows recipe')
         self.write('build/moltenvk-ios/build.sh', b'moltenvk recipe')
@@ -364,7 +365,6 @@ exit 86
     def test_all_source_change_permutations(self):
         recipes = [('build/madeira-dock/build.sh', {'dock'}),
                    ('build/windows-runtime/build.sh', {'windows'}),
-                   ('tools/build/write-macos-native-meson-file.sh', {'windows'}),
                    ('build/moltenvk-ios/build.sh', {'moltenvk', 'zink'}),
                    ('build/mesa-ios/build.sh', {'zink'}),
                    ('build/mesa-d3d12/build.sh', {'mesa-d3d12'}),
@@ -387,6 +387,13 @@ exit 86
         self.assertEqual(keys, {n: runtime.input_key(n, self.sdk) for n in keys})
         for name in keys:
             self.assertNotEqual(keys[name], runtime.input_key(name, 'different-sdk'))
+
+    def test_macos_meson_helper_only_invalidates_windows_runtime(self):
+        keys = {name: runtime.input_key(name, self.sdk) for name in runtime.CONTRACT}
+        self.write('tools/build/write-macos-native-meson-file.sh', b'changed meson helper')
+        changed = {name for name in keys
+                   if runtime.input_key(name, self.sdk) != keys[name]}
+        self.assertEqual(changed, {'windows'})
 
 
 if __name__ == '__main__':
