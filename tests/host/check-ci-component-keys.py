@@ -24,7 +24,10 @@ assert all('restore-keys:' not in block for block in jobs.values()), \
 assert "key: plan19-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-llvm-ios-15.0.7-${{ hashFiles('tools/build/build-llvm-ios.sh') }}" in jobs['llvm'], \
     'LLVM cache key must track the exact runner, SDK, and build recipe'
 assert "github.event.before == '3b08f328e5c2a7ffa28f9f17ff95257dd07004a4'" in jobs['i386'] and \
-       "hashFiles('tools/build/write-macos-native-meson-file.sh') == '8473ca126811e95c29bae3fe0717a2dc74780f739e4baeabd3d3a23511f9a740'" in jobs['i386'], \
+       "github.event.before == '481f19501c039bf9f808eccfa5807be24cb7f4ef'" in jobs['i386'] and \
+       "hashFiles('tools/build/write-macos-native-meson-file.sh') == '09ac3de5f5e6c977f0a4274e08de8ae5e5d7176228af35028298367bd9df5524'" in jobs['i386'] and \
+       'key: plan20-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}' in jobs['i386'] and \
+       'key: plan20-${{ steps.sdk.outputs.key }}-${{ needs.i386.outputs.key }}' in jobs['app'], \
     'the legacy i386 cache may migrate only from its known parent and unchanged helper'
 cache_lines = {name: re.findall(r'^          key: (.+)$', block, re.M) for name, block in jobs.items()}
 recipes = {name: re.search(r'run: echo "key=([^"\n]+)"', jobs[name])[1] for name in ['fex', 'i386']}

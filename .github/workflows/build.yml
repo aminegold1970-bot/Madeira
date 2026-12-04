@@ -179,7 +179,7 @@ jobs:
       - id: cache
         uses: actions/cache@v4
         with:
-          key: plan19-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}
+          key: plan20-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}
           path: app/Madeira/i386-windows
       # One-shot migration of the i386 cache built by the previous main run.
       # Reuse only when every old-key input and the formerly omitted helper
@@ -188,7 +188,7 @@ jobs:
       - id: legacy-key
         run: echo "key=plan19-${{ steps.sdk.outputs.key }}-i386-windows-$(git rev-parse HEAD:wine)-$(git rev-parse HEAD:dxmt)-${{ hashFiles('build/wine-i386/**', 'build/dxmt-patches/**', 'tools/build/setup-llvm-mingw.sh', 'tools/build/build-shader-headers.sh') }}" >> "$GITHUB_OUTPUT"
       - id: cache-legacy
-        if: steps.cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.event.before == '3b08f328e5c2a7ffa28f9f17ff95257dd07004a4' && hashFiles('build/wine-i386/**', 'build/dxmt-patches/**', 'tools/build/setup-llvm-mingw.sh', 'tools/build/build-shader-headers.sh') == 'ab7f7b7f500f550316d92affd727be9804b84923b760564b55787130074aad51' && hashFiles('tools/build/write-macos-native-meson-file.sh') == '8473ca126811e95c29bae3fe0717a2dc74780f739e4baeabd3d3a23511f9a740'
+        if: steps.cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.event.before == '3b08f328e5c2a7ffa28f9f17ff95257dd07004a4' || github.event.before == '481f19501c039bf9f808eccfa5807be24cb7f4ef') && hashFiles('build/wine-i386/**', 'build/dxmt-patches/**', 'tools/build/setup-llvm-mingw.sh', 'tools/build/build-shader-headers.sh') == 'ab7f7b7f500f550316d92affd727be9804b84923b760564b55787130074aad51' && hashFiles('tools/build/write-macos-native-meson-file.sh') == '09ac3de5f5e6c977f0a4274e08de8ae5e5d7176228af35028298367bd9df5524'
         uses: actions/cache/restore@v4
         with:
           key: ${{ steps.legacy-key.outputs.key }}
@@ -303,7 +303,7 @@ jobs:
       - id: cache-i386
         uses: actions/cache/restore@v4
         with:
-          key: plan19-${{ steps.sdk.outputs.key }}-${{ needs.i386.outputs.key }}
+          key: plan20-${{ steps.sdk.outputs.key }}-${{ needs.i386.outputs.key }}
           path: app/Madeira/i386-windows
       # These artifacts belong to this workflow run and the planned SDK.
       - name: Recover LLVM outputs from this run
