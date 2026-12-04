@@ -39,6 +39,7 @@
       "madeira-d3d12/tests/windows/**",
       "tools/build/build-wine.sh",
       "tools/build/setup-llvm-mingw.sh",
+      "tools/build/write-macos-native-meson-file.sh",
       "tools/build/build-shader-headers.sh",
       "tools/build/build-llvm-ios.sh",
       "build/dxmt-ios/build.sh",

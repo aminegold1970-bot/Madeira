@@ -132,6 +132,7 @@ if [ -z "${SKIP_DXMT:-}" ] && [ $# -eq 0 ]; then
     # This repository's DXMT changes (build/dxmt-patches/README.md) go in first.
     bash "$R/build/dxmt-patches/apply.sh"
     X="$B/dxmt-cross-i386.txt"
+    NATIVE="$B/dxmt-native.ini"
     cat > "$X" <<EOF
 [binaries]
 c = '$TC/i686-w64-mingw32-clang'
@@ -150,10 +151,11 @@ cpu_family = 'x86'
 cpu = 'i686'
 endian = 'little'
 EOF
+    bash "$R/tools/build/write-macos-native-meson-file.sh" "$NATIVE"
     cd "$D"
     if [ ! -f build-pe-i386/build.ninja ]; then
         SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" \
-        meson setup --cross-file "$X" --native-file build-osx.txt --buildtype release \
+        meson setup --cross-file "$X" --native-file "$NATIVE" --buildtype release \
             -Dwine_build_path="$B" -Dwine_builtin_dll=true build-pe-i386
     fi
     SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson compile -C build-pe-i386
