@@ -364,6 +364,7 @@ exit 86
     def test_all_source_change_permutations(self):
         recipes = [('build/madeira-dock/build.sh', {'dock'}),
                    ('build/windows-runtime/build.sh', {'windows'}),
+                   ('tools/build/write-macos-native-meson-file.sh', {'windows'}),
                    ('build/moltenvk-ios/build.sh', {'moltenvk', 'zink'}),
                    ('build/mesa-ios/build.sh', {'zink'}),
                    ('build/mesa-d3d12/build.sh', {'mesa-d3d12'}),
