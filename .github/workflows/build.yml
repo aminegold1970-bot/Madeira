@@ -9,17 +9,15 @@ on:
 permissions:
   contents: read
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-
 concurrency:
   group: ipa-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 # A complete IPA cache is scoped by the checked-out tree and build environment.
 # Native libraries and runtime components have separate source/SDK caches.
-# macos-15-intel avoids the constrained arm64 pool; pin Xcode 26.3 so every job
-# uses the same SDK. The optional iOS 27 field is compile-guarded.
+# macos-15-intel avoids the constrained arm64 pool. The SDK cache key captures
+# the runner's selected Xcode and SDK versions. The optional iOS 27 field is
+# compile-guarded.
 
 jobs:
   plan:
