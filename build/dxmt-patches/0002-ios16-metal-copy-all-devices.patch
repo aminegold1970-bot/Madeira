@@ -1,0 +1,26 @@
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -296,6 +296,21 @@ _MTLCopyAllDevices(void *obj) {
+     params->ret = (wmtr_call(RM_OP_COPY_ALL_DEVICES, 0, 0, &r, sizeof r, 0) == RM_OK) ? r.handle : 0;
+     return STATUS_SUCCESS;
+   }
+-  params->ret = (obj_handle_t)MTLCopyAllDevices();
++  /* iOS gained MTLCopyAllDevices in 18.0. A direct reference is a strong
++   * Metal import and aborts app launch on older supported iOS releases, even
++   * though this local path is not reached until a Metal device is requested.
++   * Use it when present; on earlier iOS, expose the system-default device
++   * through the same retained-array contract. */
++  typedef NSArray *(*copy_all_devices_fn)(void);
++  copy_all_devices_fn copy_all_devices =
++      (copy_all_devices_fn)dlsym(RTLD_DEFAULT, "MTLCopyAllDevices");
++  if (copy_all_devices) {
++    params->ret = (obj_handle_t)copy_all_devices();
++  } else {
++    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++    NSArray *devices = [[NSArray alloc] initWithObjects:device, nil];
++    [device release];
++    params->ret = (obj_handle_t)devices;
++  }
+   return STATUS_SUCCESS;
+ }

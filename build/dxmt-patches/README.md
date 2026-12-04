@@ -12,6 +12,7 @@ patch that is already applied, and `apply.sh --revert` takes them out. The
 | Patch | What it fixes |
 |---|---|
 | `0001-d3d9-index-range-per-draw.patch` | A 32-bit Direct3D 9 indexed draw copies only the index bytes it reads, instead of the whole index buffer before every draw after a lock (Call of Duty: Black Ops drew at 2 to 20 FPS). `env.MADEIRA_D3D9_INDEX_RANGE = 0` goes back to the whole copy. Checked by `tests/host/check-d3d9-index-range.py` |
+| `0002-ios16-metal-copy-all-devices.patch` | Avoids a launch-time strong import of `MTLCopyAllDevices` (iOS 18+) on the app's iOS 16.4+ path. It resolves the API at runtime and falls back to the system-default Metal device on older iOS. Checked by `tests/host/check-dxmt-metal-api-compat.py` |
 
 A patch must apply on the current `dxmt` pin. When the pin moves, rebase the
 patches onto it (or drop a patch the new pin already covers).
