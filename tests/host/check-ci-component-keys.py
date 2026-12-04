@@ -43,6 +43,7 @@ cases = {
     'dxmt-patches': ('build/dxmt-patches/0001-d3d9-index-range-per-draw.patch', {'i386', 'dxmt', 'ipa'}),
     'llvm': ('tools/build/build-llvm-ios.sh', {'llvm', 'dxmt', 'ipa'}),
     'mingw': ('tools/build/setup-llvm-mingw.sh', {'mingw', 'wine-host', 'i386', 'ipa'}),
+    'meson-native-helper': ('tools/build/write-macos-native-meson-file.sh', {'i386', 'ipa'}),
     'crypto': ('build/gnutls-ios/build.sh', {'gnutls', 'ipa'}),
     'media': ('build/ffmpeg/src/ffmpeg-7.1.5.tar.xz', {'ffmpeg', 'ipa'}),
     'fonts': ('build/freetype-ios/build.sh', {'freetype', 'ipa'}),
