@@ -20,7 +20,9 @@ DEST="$R/app/Madeira/vulkan/arm64ec-windows" \
     bash "$R/build/wine-pe/build-modules.sh" winevulkan vulkan-1
 
 # This repository's DXMT changes (build/dxmt-patches/README.md) go into these DLLs too.
-bash "$R/build/dxmt-patches/apply.sh"
+# Apply only shared DXMT fixes for Windows PE runtime builds. iOS-only patches
+# live in build/dxmt-patches-ios and must not change the cached Windows runtime key.
+bash "$R/build/dxmt-patches/apply.sh" --common
 for arch in arm64ec aarch64; do
     W="$R/wine/build-arm64ec"
     [ "$arch" != aarch64 ] || W="$R/wine/build-macos"
