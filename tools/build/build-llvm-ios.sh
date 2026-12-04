@@ -7,11 +7,33 @@ HOST="$ROOT/toolchains/llvm-host-build"
 IOS="$ROOT/toolchains/llvm-ios-build"
 TAG=llvmorg-15.0.7
 
+verify_cache_manifest() {
+  if command -v shasum >/dev/null 2>&1; then
+    (cd "$IOS" && shasum -a 256 -c .madeira-cache.sha256)
+  elif command -v sha256sum >/dev/null 2>&1; then
+    (cd "$IOS" && sha256sum -c .madeira-cache.sha256)
+  else
+    return 1
+  fi
+}
+
+write_cache_manifest() {
+  if command -v shasum >/dev/null 2>&1; then
+    (cd "$IOS" && shasum -a 256 lib/libLLVM*.a)
+  elif command -v sha256sum >/dev/null 2>&1; then
+    (cd "$IOS" && sha256sum lib/libLLVM*.a)
+  else
+    echo "ERROR: shasum or sha256sum is required to validate the LLVM cache" >&2
+    return 1
+  fi
+}
+
 # CI restores archives and headers, not the LLVM Git checkout.
 if [[ "${GITHUB_ACTIONS:-}" == true && -s "$IOS/.madeira-cache.sha256" &&
       -s "$IOS/lib/libLLVMCore.a" && -s "$IOS/lib/libLLVMSupport.a" &&
+      -s "$IOS/lib/libLLVMPasses.a" && -s "$IOS/lib/libLLVMBitWriter.a" &&
       -f "$IOS/include/llvm/Config/llvm-config.h" && -f "$SRC/llvm/include/llvm/IR/Module.h" ]] &&
-   (cd "$IOS" && shasum -a 256 -c .madeira-cache.sha256 >/dev/null 2>&1); then
+   verify_cache_manifest >/dev/null 2>&1; then
   echo "Using the input-matched LLVM iOS cache"
   exit 0
 fi
@@ -67,9 +89,11 @@ cmake -S "$SRC/llvm" -B "$IOS" -G Ninja \
   -DLLVM_ENABLE_ZLIB=OFF \
   -DLLVM_TARGETS_TO_BUILD=""
 
-cmake --build "$IOS" --parallel "$JOBS"
-compgen -G "$IOS/lib/libLLVM*.a" >/dev/null || {
-  echo "ERROR: LLVM iOS build produced no static LLVM libraries" >&2
-  exit 1
-}
-(cd "$IOS" && shasum -a 256 lib/libLLVM*.a) > "$IOS/.madeira-cache.sha256"
+cmake --build "$IOS" --parallel "$JOBS" --target LLVMPasses LLVMBitWriter
+for library in libLLVMCore.a libLLVMSupport.a libLLVMPasses.a libLLVMBitWriter.a; do
+  [[ -s "$IOS/lib/$library" ]] || {
+    echo "ERROR: LLVM iOS build did not produce $library" >&2
+    exit 1
+  }
+done
+write_cache_manifest > "$IOS/.madeira-cache.sha256"

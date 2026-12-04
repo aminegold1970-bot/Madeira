@@ -17,9 +17,14 @@ assert 'WANT_STAMP="$(printf \'%s\\n\' "$GOT" "${CONFIG_ARGS[@]}")"' in ffmpeg_b
 ffmpeg_version = re.search(r'^FFMPEG_VERSION=([^\s]+)$', ffmpeg_build, re.M)[1]
 assert f'FFmpeg {ffmpeg_version} (' in (root / 'app/Madeira/licenses/THIRD-PARTY-NOTICES.txt').read_text(), \
     'bundled notices must name the FFmpeg version being built'
-assert 'restore-keys:' not in workflow, 'cache reuse must use exact input keys'
 parts = re.split(r'^  ([a-z0-9_-]+):\n', workflow.split('jobs:\n', 1)[1], flags=re.M)
 jobs = dict(zip(parts[1::2], parts[2::2]))
+assert jobs['llvm'].count('restore-keys:') == 1, \
+    'only LLVM may restore a target-superset cache'
+assert all('restore-keys:' not in block for name, block in jobs.items() if name != 'llvm'), \
+    'all non-LLVM caches must use exact input keys'
+assert 'plan19-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-llvm-ios-15.0.7-' in jobs['llvm'], \
+    'LLVM fallback must retain the exact runner and SDK inputs'
 cache_lines = {name: re.findall(r'^          key: (.+)$', block, re.M) for name, block in jobs.items()}
 recipes = {name: re.search(r'run: echo "key=([^"\n]+)"', jobs[name])[1] for name in ['fex', 'i386']}
 templates = {name: cache_lines[name][0] for name in ['llvm', 'fex', 'i386']}

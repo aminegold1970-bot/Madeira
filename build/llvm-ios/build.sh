@@ -7,8 +7,9 @@
 #   LLVM_ENABLE_TERMINFO=OFF  otherwise LLVMSupport finds the SDK's libcurses and
 #                             the app link fails on _setupterm/_tigetnum/...
 #   library targets only      LLVM's remaining tools (llvm-ar, ...) link with
-#                             -Wl,--gc-sections, which Apple ld rejects; airconv
-#                             needs only the libLLVM*.a archives.
+#                             -Wl,--gc-sections, which Apple ld rejects.
+#   two target roots only     airconv needs LLVMPasses and LLVMBitWriter, not
+#                             every LLVM library, tool, and execution engine.
 set -euo pipefail
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 T="$R/toolchains"
@@ -35,11 +36,15 @@ cmake -G Ninja -S "$T/llvm-project/llvm" -B "$T/llvm-ios-build" \
     -DCMAKE_MACOSX_BUNDLE=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF \
     -DLLVM_ENABLE_TERMINFO=OFF -DTERMINFO_LIB=TERMINFO_LIB-NOTFOUND
 
-LIBS=$(ninja -C "$T/llvm-ios-build" -t targets all | grep -o '^lib/libLLVM[A-Za-z0-9_]*\.a' | sort -u)
-[ -n "$LIBS" ] || { echo "ERROR: no LLVM library targets found" >&2; exit 1; }
-ninja -C "$T/llvm-ios-build" -j "$JOBS" $LIBS
+ninja -C "$T/llvm-ios-build" -j "$JOBS" LLVMPasses LLVMBitWriter
+for library in libLLVMCore.a libLLVMSupport.a libLLVMPasses.a libLLVMBitWriter.a; do
+    [ -s "$T/llvm-ios-build/lib/$library" ] || {
+        echo "ERROR: LLVM iOS build did not produce $library" >&2
+        exit 1
+    }
+done
 
 if nm "$T/llvm-ios-build/lib/libLLVMSupport.a" 2>/dev/null | grep -q "U _setupterm"; then
     echo "ERROR: LLVMSupport still references terminfo"; exit 1
 fi
-echo "Built $(ls "$T"/llvm-ios-build/lib/libLLVM*.a | wc -l | tr -d ' ') LLVM libraries"
+echo "Built required LLVM iOS targets: LLVMPasses and LLVMBitWriter"

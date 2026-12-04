@@ -14,7 +14,8 @@ with tempfile.TemporaryDirectory(prefix='madeira-ci-llvm-') as tmp:
     build = fixture / 'toolchains/llvm-ios-build'
     for path in [src / 'llvm/include/llvm/IR/Module.h',
                  build / 'include/llvm/Config/llvm-config.h',
-                 build / 'lib/libLLVMCore.a', build / 'lib/libLLVMSupport.a']:
+                 build / 'lib/libLLVMCore.a', build / 'lib/libLLVMSupport.a',
+                 build / 'lib/libLLVMPasses.a', build / 'lib/libLLVMBitWriter.a']:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b'cache fixture\n')
     manifest = build / '.madeira-cache.sha256'
@@ -37,6 +38,14 @@ with tempfile.TemporaryDirectory(prefix='madeira-ci-llvm-') as tmp:
     result = run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert not trace.exists(), 'a complete restored cache must not clone or rebuild LLVM'
+    build_script = helper.read_text()
+    assert '--target LLVMPasses LLVMBitWriter' in build_script, \
+        'CI should build only the LLVM target roots airconv links'
+    assert 'cmake --build "$IOS" --parallel "$JOBS"\n' not in build_script, \
+        'CI must not build all 1,600+ default LLVM targets'
+    workflow = (root / '.github/workflows/build.yml').read_text()
+    assert 'plan19-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-llvm-ios-15.0.7-' in workflow, \
+        'the LLVM cache should retain a validated prior target superset'
     archive = build / 'lib/libLLVMCore.a'
     archive.write_bytes(b'corrupt cache\n')
     assert run().returncode != 0, 'a damaged archive must not count as a cache hit'
