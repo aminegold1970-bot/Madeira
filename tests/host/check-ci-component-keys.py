@@ -25,6 +25,7 @@ assert "key: plan19-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.ke
     'LLVM cache key must track the exact runner, SDK, and build recipe'
 assert "github.event.before == '3b08f328e5c2a7ffa28f9f17ff95257dd07004a4'" in jobs['i386'] and \
        "github.event.before == '481f19501c039bf9f808eccfa5807be24cb7f4ef'" in jobs['i386'] and \
+       "github.event.before == 'b6a9cc239d352dc546dc2392d41add6e09c24d0f'" in jobs['i386'] and \
        "hashFiles('tools/build/write-macos-native-meson-file.sh') == '09ac3de5f5e6c977f0a4274e08de8ae5e5d7176228af35028298367bd9df5524'" in jobs['i386'] and \
        'key: plan20-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}' in jobs['i386'] and \
        'key: plan20-${{ steps.sdk.outputs.key }}-${{ needs.i386.outputs.key }}' in jobs['app'], \

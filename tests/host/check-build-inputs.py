@@ -14,8 +14,10 @@ root = Path(__file__).resolve().parents[2]
 workflow = (root / '.github/workflows/build.yml').read_text()
 assert 'scripts/' not in workflow and 'research/dxmt' not in workflow
 assert workflow.count('key: ${{ steps.key.outputs.key }}\n    steps:') == 2
-assert workflow.count('key: plan19-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}') == 2
-assert workflow.count('key: plan19-${{ steps.sdk.outputs.key }}-${{ needs.') == 2
+assert workflow.count('key: plan19-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}') == 1
+assert workflow.count('key: plan20-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}') == 1
+assert workflow.count('key: plan19-${{ steps.sdk.outputs.key }}-${{ needs.') == 1
+assert workflow.count('key: plan20-${{ steps.sdk.outputs.key }}-${{ needs.') == 1
 script = (root / 'tools/build/ci-input-key.sh').read_text()
 assert workflow.count('run: bash tools/build/ci-input-key.sh') == 7
 assert workflow.count('MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}') == 6

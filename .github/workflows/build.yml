@@ -188,7 +188,7 @@ jobs:
       - id: legacy-key
         run: echo "key=plan19-${{ steps.sdk.outputs.key }}-i386-windows-$(git rev-parse HEAD:wine)-$(git rev-parse HEAD:dxmt)-${{ hashFiles('build/wine-i386/**', 'build/dxmt-patches/**', 'tools/build/setup-llvm-mingw.sh', 'tools/build/build-shader-headers.sh') }}" >> "$GITHUB_OUTPUT"
       - id: cache-legacy
-        if: steps.cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.event.before == '3b08f328e5c2a7ffa28f9f17ff95257dd07004a4' || github.event.before == '481f19501c039bf9f808eccfa5807be24cb7f4ef') && hashFiles('build/wine-i386/**', 'build/dxmt-patches/**', 'tools/build/setup-llvm-mingw.sh', 'tools/build/build-shader-headers.sh') == 'ab7f7b7f500f550316d92affd727be9804b84923b760564b55787130074aad51' && hashFiles('tools/build/write-macos-native-meson-file.sh') == '09ac3de5f5e6c977f0a4274e08de8ae5e5d7176228af35028298367bd9df5524'
+        if: steps.cache.outputs.cache-hit != 'true' && github.event_name == 'push' && (github.event.before == '3b08f328e5c2a7ffa28f9f17ff95257dd07004a4' || github.event.before == '481f19501c039bf9f808eccfa5807be24cb7f4ef' || github.event.before == 'b6a9cc239d352dc546dc2392d41add6e09c24d0f') && hashFiles('build/wine-i386/**', 'build/dxmt-patches/**', 'tools/build/setup-llvm-mingw.sh', 'tools/build/build-shader-headers.sh') == 'ab7f7b7f500f550316d92affd727be9804b84923b760564b55787130074aad51' && hashFiles('tools/build/write-macos-native-meson-file.sh') == '09ac3de5f5e6c977f0a4274e08de8ae5e5d7176228af35028298367bd9df5524'
         uses: actions/cache/restore@v4
         with:
           key: ${{ steps.legacy-key.outputs.key }}
