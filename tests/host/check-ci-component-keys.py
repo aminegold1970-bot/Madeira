@@ -23,6 +23,9 @@ assert all('restore-keys:' not in block for block in jobs.values()), \
     'cache reuse must use exact input keys'
 assert "key: plan19-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-llvm-ios-15.0.7-${{ hashFiles('tools/build/build-llvm-ios.sh') }}" in jobs['llvm'], \
     'LLVM cache key must track the exact runner, SDK, and build recipe'
+assert "github.event.before == '3b08f328e5c2a7ffa28f9f17ff95257dd07004a4'" in jobs['i386'] and \
+       "hashFiles('tools/build/write-macos-native-meson-file.sh') == '8473ca126811e95c29bae3fe0717a2dc74780f739e4baeabd3d3a23511f9a740'" in jobs['i386'], \
+    'the legacy i386 cache may migrate only from its known parent and unchanged helper'
 cache_lines = {name: re.findall(r'^          key: (.+)$', block, re.M) for name, block in jobs.items()}
 recipes = {name: re.search(r'run: echo "key=([^"\n]+)"', jobs[name])[1] for name in ['fex', 'i386']}
 templates = {name: cache_lines[name][0] for name in ['llvm', 'fex', 'i386']}
