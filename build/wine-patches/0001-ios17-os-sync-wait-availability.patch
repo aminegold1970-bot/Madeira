@@ -1,0 +1,28 @@
+diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+index cdee6ebb536..1925e9bf63e 100644
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -156,7 +156,13 @@ extern int __ulock_wake( uint32_t operation, void *addr, uint64_t wake_value );
+ static inline int futex_wait( const LONG *addr, int val, struct timespec *timeout )
+ {
+ #ifdef MAC_OS_VERSION_14_4
+-    if (__builtin_available( macOS 14.4, * ))
++    /* ml2291: `macOS 14.4, *` is TRUE on every non-macOS Apple platform, so on
++     * an iPhone this called os_sync_wait_on_address* unguarded.  Those symbols
++     * are weak_import in os/os_sync_wait_on_address.h and do not exist before
++     * iOS 17.4, so the GOT slot is NULL and the call stub's `br x16` jumped to
++     * 0x0: the pc=0 / x16=0 / lr=NtWaitForAlertByThreadId+0x774 fault storm
++     * that killed every threadpool worker as soon as it parked.  Name iOS. */
++    if (__builtin_available( macOS 14.4, iOS 17.4, * ))
+     {
+         /* 18446744073 seconds could overflow a uint64_t in nanoseconds */
+         if (timeout && timeout->tv_sec < 18446744073)
+@@ -195,7 +201,7 @@ static inline int futex_wait( const LONG *addr, int val, struct timespec *timeou
+ static inline int futex_wake_one( const LONG *addr )
+ {
+ #ifdef MAC_OS_VERSION_14_4
+-    if (__builtin_available( macOS 14.4, * ))
++    if (__builtin_available( macOS 14.4, iOS 17.4, * ))   /* ml2291: see futex_wait */
+         return os_sync_wake_by_address_any( (void *)addr, 4, OS_SYNC_WAKE_BY_ADDRESS_NONE );
+ #endif
+     return __ulock_wake( UL_COMPARE_AND_WAIT, (void *)addr, 0 );

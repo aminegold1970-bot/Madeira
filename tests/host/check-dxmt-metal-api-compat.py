@@ -29,10 +29,13 @@ assert "dxmt-patches-ios" in script
 assert "apply.sh\" --ios" in ios_build
 assert "apply.sh\" --common" in i386_build
 assert "apply.sh\" --common" in windows_build
-# iOS-only DXMT patches must not invalidate unrelated Windows/i386 caches.
+# iOS-only DXMT patches must affect dxmt-ios cache key, but not unrelated Windows/i386 caches.
 assert "build/dxmt-patches/*.patch" in workflow
-assert "dxmt-patches-ios" not in workflow
-windows_runtime = runtime.split('"windows"', 1)[1].split('"dock"', 1)[0]
-assert '"build/dxmt-patches/*.patch"' in windows_runtime
-assert "dxmt-patches-ios" not in windows_runtime
+dxmt_ios_line = [l for l in workflow.splitlines() if "key: plan19-" in l and "dxmt-ios-" in l and "hashFiles('build/dxmt-ios/build.sh'" in l][0]
+assert "build/dxmt-patches-ios/**" in dxmt_ios_line
+i386_lines = [l for l in workflow.splitlines() if "i386-windows-" in l and "hashFiles(" in l]
+assert i386_lines and all("build/dxmt-patches-ios" not in l for l in i386_lines)
+windows_runtime_manifest = runtime.split('"windows"', 1)[1].split('"dock"', 1)[0]
+assert '"build/dxmt-patches/*.patch"' in windows_runtime_manifest
+assert "dxmt-patches-ios" not in windows_runtime_manifest
 print("DXMT Metal API compatibility patch keeps the iOS 16.4 path launch-safe")

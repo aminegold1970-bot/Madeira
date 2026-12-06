@@ -6214,18 +6214,38 @@ int ios_jit_pool_image_pc(uintptr_t pc, uintptr_t *pe_addr_out)
     }
     return 0;
 }
-/* Is this executing address inside a pool copy of FEX's own module? Lock-free
- * read, like ios_jit_pool_image_pc. Translated guest code is never inside an
- * image copy, so it always returns 0 for x64-JIT addresses. */
+/* Is this executing address inside code that FEX itself is running -- either a
+ * pool copy of FEX's own module (xtajit64.dll) or one of the code buffers FEX
+ * emitted translated guest code into (an ios_tail_carve)? Lock-free reads, like
+ * ios_jit_pool_image_pc.
+ *
+ * The Mach write-fault path uses this to decide whether a store into an
+ * alias-backed guest page may be completed here or must be dispatched to the
+ * guest. A store from translated guest code is still "ours": the alias path can
+ * write it and advance PC. Dispatching such a store back into FEX's SMC handler
+ * is only useful when that handler can complete the write, and on iOS it cannot:
+ * the guest page stays RX by design, so the retry re-faults. For the SIMD store
+ * in the iOS-16 Unity/Mono fill (stur q0,[x0,#-16], 0x3c9f0000 -- see the
+ * compat-lawncare log) HandleRWXAccessViolation invalidates, then neither the
+ * SMC fast path nor HandleUnalignedAccess decodes the encoding, and FEX reports
+ * "Unhandled JIT SIGBUS" while the bytes never land through that path. Treating
+ * live tail carves as FEX code lets ios_alias_write() complete those stores.
+ *
+ * Free carves are not executing; a busy carve lock falls back to the old
+ * dispatch (return 0) rather than blocking a fault handler. */
 int ios_jit_pool_pc_is_fex(uintptr_t pc)
 {
     int i;
+    unsigned idx;
+    int carve_free = 0;
     for (i = 0; i < ios_jit_mapping_count; i++)
     {
         uintptr_t jb = (uintptr_t)ios_jit_mappings[i].jit_base;
         if (ios_jit_mappings[i].pe_base && pc >= jb && pc < jb + ios_jit_mappings[i].size)
             return ios_jit_mappings[i].is_fex;
     }
+    if (ios_tail_carve_lookup_trylock( (unsigned long long)pc, &idx, NULL, NULL, &carve_free ) == 1)
+        return !carve_free;
     return 0;
 }
 void *ios_jit_pool_copy_owner(const void *addr, void **pe_base_out)
