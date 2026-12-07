@@ -1,21 +1,37 @@
 #!/usr/bin/env python3
-"""Keep DXMT's iOS 16.4 startup path free of a strong iOS-18 Metal import."""
+"""Keep DXMT's iOS 16.4 startup path free of a strong newer-than-16.4 Metal import."""
 
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "build/dxmt-patches-ios/0002-ios16-metal-copy-all-devices.patch"
-text = PATCH.read_text()
-added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
-removed = "\n".join(line[1:] for line in text.splitlines() if line.startswith("-"))
 
+
+def added_removed(name):
+    text = (ROOT / "build/dxmt-patches-ios" / name).read_text()
+    added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+"))
+    removed = "\n".join(line[1:] for line in text.splitlines() if line.startswith("-"))
+    return added, removed
+
+
+added, removed = added_removed("0002-ios16-metal-copy-all-devices.patch")
 assert 'dlsym(RTLD_DEFAULT, "MTLCopyAllDevices")' in added
 assert "MTLCopyAllDevices();" in removed
 assert "MTLCopyAllDevices();" not in added
 assert "MTLCreateSystemDefaultDevice()" in added
 assert "[[NSArray alloc] initWithObjects:device, nil]" in added
 assert "[device release]" in added
+
+# iOS 16.5 dyld aborted launch on the strong MTLResidencySetDescriptor class
+# import even though the @available guard never reaches that branch there.
+added, removed = added_removed("0003-ios16-residency-set-class.patch")
+assert 'objc_lookUpClass("MTLResidencySetDescriptor")' in added
+assert "[[MTLResidencySetDescriptor alloc] init]" in removed
+assert "[[MTLResidencySetDescriptor alloc] init]" not in added
+assert "[[descriptorClass alloc] init]" in added
+# The guard itself stays as upstream wrote it; only the class reference moves
+# behind a runtime lookup.
+assert "iOS 18.0" in (ROOT / "build/dxmt-patches-ios/0003-ios16-residency-set-class.patch").read_text()
 
 script = (ROOT / "build/dxmt-patches/apply.sh").read_text()
 ios_build = (ROOT / "build/dxmt-ios/build.sh").read_text()
