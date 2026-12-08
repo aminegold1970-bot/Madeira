@@ -42,8 +42,9 @@ PY
 
 # iOS 16.4 target: embedded metallib/air must load on the app's min OS (iOS 16.4).
 # macOS/metal3.1 builds are rejected by iOS 16 devices at runtime.
+# Use metal2.4 (not 3.0): A13 devices (iPhone SE 2 / iPhone12,8) do not support Metal 3.
 METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
-METAL_FLAGS=(-std="${DXMT_METAL_STD:-metal3.0}" --target="${DXMT_METAL_TARGET:-air64-apple-ios16.4}")
+METAL_FLAGS=(-std="${DXMT_METAL_STD:-metal2.4}" --target="${DXMT_METAL_TARGET:-air64-apple-ios16.4}")
 if xcrun -sdk "$METAL_SDK" metal -o "$PROBE_AIR_5" -c "$TESS_SRC_5" "${METAL_FLAGS[@]}" >/dev/null 2>"$PROBE_LOG_5"; then
   TESS_SRC="$TESS_SRC_5"
   echo "Metal atomic signature: five arguments"

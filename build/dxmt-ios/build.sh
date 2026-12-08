@@ -202,8 +202,8 @@ compile_objc "$DXMT_SRC/winemetal/unix/cache.c"          cache
 
 echo "=== airconv shader headers ==="
 # iOS 16.4 target: macOS metallibs are rejected by iOS ("library format not supported...").
-# metal3.0 / ios16.4 is supported by our min OS (iOS 16.4) and keeps these shaders compatible.
-DXMT_METAL_STD="${DXMT_METAL_STD:-metal3.0}"
+# metal2.4 / ios16.4 is supported by our min OS and A13 (iPhone SE 2) GPUs and keeps these shaders compatible.
+DXMT_METAL_STD="${DXMT_METAL_STD:-metal2.4}"
 DXMT_METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
 DXMT_METAL_TARGET="${DXMT_METAL_TARGET:-air64-apple-ios16.4}"
 mkdir -p "$BUILD_DIR/shader-headers"
@@ -264,11 +264,13 @@ echo "=== MADEIRA: dxmt_madeira_native -- internal command library ==="
 # supported on this OS" (a device on iOS 26.1 running a build from a macOS 27
 # toolchain). The library then does not exist, no Direct3D device can be
 # created, and every game that needs one fails to start. dxmt_command.metal
-# needs nothing past Metal 2.4 / 3.0 (iOS 16). Build for iPhoneOS + the app's
+# needs nothing past Metal 2.4 (iOS 16). Use metal2.4 (not 3.0): A13 devices
+# such as iPhone SE 2 / iPhone12,8 do not support Metal 3 and reject metal3.0
+# metallibs. Build for iPhoneOS + the app's
 # min iOS target so the embedded metallib loads on iOS 16.4/16.5 devices.
 # The script's own timestamp is part of the cache check so a flag change here
 # regenerates the header.
-DXMT_METAL_STD="${DXMT_METAL_STD:-metal3.0}"
+DXMT_METAL_STD="${DXMT_METAL_STD:-metal2.4}"
 DXMT_METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
 DXMT_METAL_TARGET="${DXMT_METAL_TARGET:-air64-apple-ios16.4}"
 if [ ! -f "$BUILD_DIR/shader-headers/dxmt_command.h" ] \
