@@ -201,13 +201,17 @@ compile_objc "$DXMT_SRC/winemetal/unix/winemetal_unix.c" winemetal_unix
 compile_objc "$DXMT_SRC/winemetal/unix/cache.c"          cache
 
 echo "=== airconv shader headers ==="
-DXMT_METAL_STD="${DXMT_METAL_STD:-metal3.1}"
+# iOS 16.4 target: macOS metallibs are rejected by iOS ("library format not supported...").
+# metal3.0 / ios16.4 is supported by our min OS (iOS 16.4) and keeps these shaders compatible.
+DXMT_METAL_STD="${DXMT_METAL_STD:-metal3.0}"
+DXMT_METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
+DXMT_METAL_TARGET="${DXMT_METAL_TARGET:-air64-apple-ios16.4}"
 mkdir -p "$BUILD_DIR/shader-headers"
 for name in air_msad air_samplepos air_tessellation; do
     src="$DXMT_SRC/airconv/shaders/$name.metal"
     dst="$BUILD_DIR/shader-headers/$name.h"
     if [ ! -f "$dst" ] || [ "$src" -nt "$dst" ] || [ "$0" -nt "$dst" ]; then
-        xcrun -sdk macosx metal -std="$DXMT_METAL_STD" --target=air64-apple-macos14.0 \
+        xcrun -sdk "$DXMT_METAL_SDK" metal -std="$DXMT_METAL_STD" --target="$DXMT_METAL_TARGET" \
             -o "$BUILD_DIR/shader-headers/$name.air" -c "$src"
         xxd -n "$name" -i "$BUILD_DIR/shader-headers/$name.air" "$dst"
     fi
@@ -260,22 +264,23 @@ echo "=== MADEIRA: dxmt_madeira_native -- internal command library ==="
 # supported on this OS" (a device on iOS 26.1 running a build from a macOS 27
 # toolchain). The library then does not exist, no Direct3D device can be
 # created, and every game that needs one fails to start. dxmt_command.metal
-# needs nothing past Metal 3.1 (iOS 17), the same version the Windows Metal
-# tools used for the committed header. The AIR target is pinned with it, as in
-# DXMT's meson build (the container format must also be one the OS reads). The
-# script's own timestamp is part of
-# the cache check so that a flag change here regenerates the header.
-DXMT_METAL_STD="${DXMT_METAL_STD:-metal3.1}"
+# needs nothing past Metal 2.4 / 3.0 (iOS 16). Build for iPhoneOS + the app's
+# min iOS target so the embedded metallib loads on iOS 16.4/16.5 devices.
+# The script's own timestamp is part of the cache check so a flag change here
+# regenerates the header.
+DXMT_METAL_STD="${DXMT_METAL_STD:-metal3.0}"
+DXMT_METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
+DXMT_METAL_TARGET="${DXMT_METAL_TARGET:-air64-apple-ios16.4}"
 if [ ! -f "$BUILD_DIR/shader-headers/dxmt_command.h" ] \
    || [ "$DXMT_SRC/dxmt/dxmt_command.metal" -nt "$BUILD_DIR/shader-headers/dxmt_command.h" ] \
    || [ "$0" -nt "$BUILD_DIR/shader-headers/dxmt_command.h" ]; then
     mkdir -p "$BUILD_DIR/shader-headers"
     (cd "$BUILD_DIR/shader-headers" \
-     && xcrun -sdk macosx metal -std="$DXMT_METAL_STD" --target=air64-apple-macos14.0 \
+     && xcrun -sdk "$DXMT_METAL_SDK" metal -std="$DXMT_METAL_STD" --target="$DXMT_METAL_TARGET" \
           -o dxmt_command.air -c "$DXMT_SRC/dxmt/dxmt_command.metal" \
-     && xcrun -sdk macosx metallib -o dxmt_command.metallib dxmt_command.air \
+     && xcrun -sdk "$DXMT_METAL_SDK" metallib -o dxmt_command.metallib dxmt_command.air \
      && xxd -n dxmt_command -i dxmt_command.metallib dxmt_command.h)
-    echo "  dxmt_command.h                           OK (-std=$DXMT_METAL_STD)"
+    echo "  dxmt_command.h                           OK (-std=$DXMT_METAL_STD sdk=$DXMT_METAL_SDK target=$DXMT_METAL_TARGET)"
 else
     echo "  dxmt_command.h                           CACHED"
 fi

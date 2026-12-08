@@ -40,11 +40,14 @@ legacy.write_text(s.replace(call5, call4))
 extended.write_text(s.replace(call4, call5))
 PY
 
-METAL_FLAGS=(-std=metal3.1 --target=air64-apple-macos14.0)
-if xcrun -sdk macosx metal -o "$PROBE_AIR_5" -c "$TESS_SRC_5" "${METAL_FLAGS[@]}" >/dev/null 2>"$PROBE_LOG_5"; then
+# iOS 16.4 target: embedded metallib/air must load on the app's min OS (iOS 16.4).
+# macOS/metal3.1 builds are rejected by iOS 16 devices at runtime.
+METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
+METAL_FLAGS=(-std="${DXMT_METAL_STD:-metal3.0}" --target="${DXMT_METAL_TARGET:-air64-apple-ios16.4}")
+if xcrun -sdk "$METAL_SDK" metal -o "$PROBE_AIR_5" -c "$TESS_SRC_5" "${METAL_FLAGS[@]}" >/dev/null 2>"$PROBE_LOG_5"; then
   TESS_SRC="$TESS_SRC_5"
   echo "Metal atomic signature: five arguments"
-elif xcrun -sdk macosx metal -o "$PROBE_AIR_4" -c "$TESS_SRC_4" "${METAL_FLAGS[@]}" >/dev/null 2>"$PROBE_LOG_4"; then
+elif xcrun -sdk "$METAL_SDK" metal -o "$PROBE_AIR_4" -c "$TESS_SRC_4" "${METAL_FLAGS[@]}" >/dev/null 2>"$PROBE_LOG_4"; then
   TESS_SRC="$TESS_SRC_4"
   echo "Metal atomic signature: four arguments"
 else
@@ -57,6 +60,6 @@ for name in "${SHADERS[@]}"; do
   shader_src="$SRC/$name.metal"
   [[ "$name" != air_tessellation ]] || shader_src="$TESS_SRC"
   echo "shader $name: compiling"
-  xcrun -sdk macosx metal -o "$OUT/$name.air" -c "$shader_src" "${METAL_FLAGS[@]}"
+  xcrun -sdk "$METAL_SDK" metal -o "$OUT/$name.air" -c "$shader_src" "${METAL_FLAGS[@]}"
   xxd -n "$name" -i "$OUT/$name.air" "$OUT/$name.h"
 done
