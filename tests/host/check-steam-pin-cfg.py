@@ -32,6 +32,11 @@ cv = (app / 'ContentView.swift').read_text(encoding='utf-8')
 catalog = (root / 'build/tools/gen-config-catalog.py').read_text(encoding='utf-8')
 check('static func syncPinCfg(prefix: String, enabled: Bool, log: (String) -> Void)' in sr, 'SteamRuntimeFiles.syncPinCfg exists')
 check('BootStrapperInhibitAll=Enable' in sr, 'steam.cfg text inhibits the bootstrapper')
+check('keptClientSHA256.contains(' in sr and '"669fa08e259277fbf5a1dfe15ce88afe734e89151194304b44d92f418dcc985b"' in sr
+      and '[clientSHA256,' in sr, 'kept builds: January (installed) and Nov 13 2026 (Dock adapter 202611)')
+dock = (root / 'madeira-dock/src/client_layout.c').read_text(encoding='utf-8')
+check(all(h in dock for h in re.findall(r'"([0-9a-f]{64})"', sr[sr.index('keptClientSHA256'):sr.index('keptClientSHA256') + 400])),
+      'every kept build has a Dock layout')
 call = cv.find('SteamRuntimeFiles.syncPinCfg(')
 check(call > 0 and 'MadeiraConfig.flag("MADEIRA_STEAM_PIN_CLIENT", fallback: true)' in cv[call:call + 400],
       'session start calls it with env.MADEIRA_STEAM_PIN_CLIENT (default on)')
@@ -54,7 +59,7 @@ var lines: [String] = []
 func rd() -> String { (try? String(contentsOfFile: cfg, encoding: .utf8)) ?? "<none>" }
 SteamRuntimeFiles.syncPinCfg(prefix: p, enabled: true, log: { lines.append($0) })
 print("noDll=\\(rd() == "<none>")")
-FileManager.default.createFile(atPath: d + "/steamclient64.dll", contents: Data([1]))
+_ = FileManager.default.createFile(atPath: d + "/steamclient64.dll", contents: Data([1]))
 SteamRuntimeFiles.syncPinCfg(prefix: p, enabled: true, log: { lines.append($0) })
 print("wrote=\\(rd() == SteamRuntimeFiles.pinCfgText)")
 SteamRuntimeFiles.syncPinCfg(prefix: p, enabled: true, log: { lines.append($0) })

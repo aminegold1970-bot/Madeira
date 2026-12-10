@@ -28,6 +28,11 @@ enum SteamRuntimeFiles {
                 sha256: "1369615c795b60de822876b4dc4042186cf58d0dc8f63ea1371167f667e16925")
     ]
     static let clientSHA256 = "71b391fe9f3e2006cbc81a5c75eef3eb4186012deabfdb2c8b7e8d4850ecf640"
+    /// (keep-nov-client) Client builds Dock supports and Madeira keeps from self-updating
+    /// (steam-pin-client, steam-pin-cfg; no reseed offered): the January build Madeira installs,
+    /// and the Nov 13 2026 build (Dock adapter 202611, madeira-dock/docs/CLIENT_LAYOUTS.md).
+    static let keptClientSHA256: Set<String> = [clientSHA256,
+        "669fa08e259277fbf5a1dfe15ce88afe734e89151194304b44d92f418dcc985b"]
     static let relativeRoot = "Program Files (x86)/Steam"
     static let windowsRoot = "C:\\Program Files (x86)\\Steam"
 
@@ -143,11 +148,11 @@ enum SteamRuntimeFiles {
         try need(cursor == end)
     }
 
-    /// (steam-pin-client) Whether the file at `path` is exactly the pinned client build.
+    /// (steam-pin-client) Whether the file at `path` is exactly one of the kept client builds (keep-nov-client).
     static func isPinnedClient(atPath path: String) -> Bool {
         #if canImport(CryptoKit)
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return false }
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == clientSHA256
+        return keptClientSHA256.contains(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
         #else
         return false
         #endif
