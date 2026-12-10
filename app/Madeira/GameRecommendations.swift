@@ -1748,6 +1748,9 @@ extension GameRecommendations {
                    programs: [], steamPrograms: ["raidou tmotsa.exe"], list: raidouRemastered),
         SteamTitle(appIDs: [1235140], folders: ["yakuza like a dragon"],
                    programs: [], steamPrograms: ["yakuzalikeadragon.exe"], list: yakuzaLikeADragon),
+        // (raw-abs-delta) BmLauncher.exe is not listed here: Arkham City's list has it, and the app ID or folder matches first.
+        SteamTitle(appIDs: [35140], folders: ["batman arkham asylum goty", "batman arkham asylum"],
+                   programs: [], steamPrograms: ["shippingpc-bmgame.exe"], list: batmanArkhamAsylum),
         SteamTitle(appIDs: [200260, 57400], folders: ["batman arkham city goty", "batman arkham city"],
                    programs: [], steamPrograms: ["batmanac.exe", "bmlauncher.exe"], list: batmanArkhamCityGoty),
         SteamTitle(appIDs: [3375780], folders: ["trails in the sky 1st chapter"],
@@ -2799,6 +2802,17 @@ extension GameRecommendations {
         env.MADEIRA_JIT_DUMP = 0
         """,
         olderNvidia: true)
+
+    /// Batman: Arkham Asylum (GOTY, Steam App ID 35140). Added 2026-12-01 for raw-abs-delta (build 185): its title
+    /// screen keeps its own cursor from raw mouse input, so a touch tap on CLICK TO START missed (183 iPad log).
+    /// Not device-tested with this line yet.
+    static let batmanArkhamAsylum = GameRecommendation(
+        id: "batman-arkham-asylum", title: "Batman: Arkham Asylum", version: 1,
+        config: """
+        # Madeira's recommended settings for Batman: Arkham Asylum.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_RAW_ABS_DELTA = 1
+        """)
 
     /// Trails in the Sky 1st Chapter (Steam App ID 3375780). Ported on 2026-10-26 from thebcd69's (BCD) tested list for
     /// it (its version 1); not device-tested here.
