@@ -2958,9 +2958,81 @@ static struct object *fd_get_sync( struct object *obj )
     return grab_object( fd->sync );
 }
 
+/* acf-write-log: who writes Steam's install records (appmanifest_*.acf and its
+ * temporaries), and what the file holds right after the writer closes or renames it
+ * (size, NUL bytes). Logging only: it reads the file and changes nothing.
+ * env.MADEIRA_ACF_LOG = 0 turns it off. */
+static int acf_log_wanted( const char *path )
+{
+    static int on = -1;
+    const char *base;
+
+    if (!path) return 0;
+    base = strrchr( path, '/' );
+    base = base ? base + 1 : path;
+    if (strncasecmp( base, "appmanifest_", 12 )) return 0;
+    if (on < 0)
+    {
+        char buf[16];
+        const char *v = ios_srv_switch( "MADEIRA_ACF_LOG", buf, sizeof(buf) );
+        on = !(v && v[0] == '0');
+    }
+    return on;
+}
+
+static void acf_log( const char *what, const char *path, unsigned int open_pid,
+                     unsigned int access, unsigned int disposition )
+{
+    static unsigned int lines;
+    char image[64] = "?", data[4096];
+    const char *base;
+    long long size = -1, nul = 0, first_nul = -1, at = 0;
+    unsigned int pid = 0, i;
+    struct stat st;
+    int fd, saved = errno;
+
+    if (lines >= 600) return;
+    lines++;
+    if (current && current->process)
+    {
+        struct process *process = current->process;
+        pid = process->id;
+        if (process->image)
+        {
+            unsigned int n = process->imagelen / sizeof(WCHAR), start = 0, j = 0;
+            for (i = 0; i < n; i++) if (process->image[i] == '\\') start = i + 1;
+            for (i = start; i < n && j < sizeof(image) - 1; i++)
+                image[j++] = process->image[i] < 127 ? (char)process->image[i] : '?';
+            image[j] = 0;
+        }
+    }
+    if (!stat( path, &st )) size = st.st_size;
+    if (size >= 0 && (fd = open( path, O_RDONLY | O_NONBLOCK )) != -1)
+    {
+        ssize_t got;
+        while (at < (1 << 20) && (got = read( fd, data, sizeof(data) )) > 0)
+        {
+            for (i = 0; i < got; i++)
+                if (!data[i]) { nul++; if (first_nul < 0) first_nul = at + i; }
+            at += got;
+        }
+        close( fd );
+    }
+    base = strrchr( path, '/' );
+    fprintf( stderr, "[acf-write] %s %s %s pid=%04x(%s) opened-by=%04x access=%08x disposition=%u "
+             "size=%lld read=%lld nul=%lld first-nul=%lld t=%lld\n", what, base ? base + 1 : path,
+             strstr( path, "/drive_c/" ) ? "internal" : "drive", pid, image, open_pid, access,
+             disposition, size, at, nul, first_nul, (long long)time( NULL ) );
+    errno = saved;
+}
+
 static void fd_destroy( struct object *obj )
 {
     struct fd *fd = (struct fd *)obj;
+
+    if (fd->unix_name && (fd->access & (FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE)) &&
+        acf_log_wanted( fd->unix_name ))
+        acf_log( "close", fd->unix_name, fd->open_pid, fd->access, 0 );
 
     free_async_queue( &fd->read_q );
     free_async_queue( &fd->write_q );
@@ -3695,6 +3767,8 @@ struct fd *open_fd( struct fd *root, const char *name, struct unicode_str nt_nam
     }
 #endif
 
+    if ((access & (FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE)) && acf_log_wanted( fd->unix_name ))
+        acf_log( "open", fd->unix_name, fd->open_pid, access, disposition );
     if (root_fd != -1) fchdir( server_dir_fd ); /* go back to the server dir */
     return fd;
 
@@ -4634,8 +4708,11 @@ static void set_fd_name( struct fd *fd, struct fd *root, const char *nameptr, da
     if (rename( fd->unix_name, name ))
     {
         file_set_error();
+        if (acf_log_wanted( name )) acf_log( "rename-FAILED", name, fd->open_pid, fd->access, 0 );
         goto failed;
     }
+    if (acf_log_wanted( fd->unix_name )) acf_log( "renamed-away", fd->unix_name, fd->open_pid, fd->access, 0 );
+    if (acf_log_wanted( name )) acf_log( "renamed-to", name, fd->open_pid, fd->access, 0 );
     dircache_changed();
 
     if (is_file_executable( fd->unix_name ) != is_file_executable( name ) && !fstat( fd->unix_fd, &st ))
