@@ -418,7 +418,8 @@ final class MetalBackedView: UIView {
     /// left-button only, so these go through winios_pointer with ABSOLUTE.
     private func tmAbsoluteClick(down: UInt32, up: UInt32, at p: CGPoint) {
         let (x, y) = mapPoint(p)
-        tapClick(down: { $0.postSurfacePointer(x, y, down | $0.F_ABS) },
+        tapClick(pre: premoveAt(x, y),
+                 down: { $0.postSurfacePointer(x, y, down | $0.F_ABS) },
                  up: { $0.postSurfacePointer(x, y, up | $0.F_ABS) })
     }
 
@@ -477,6 +478,19 @@ final class MetalBackedView: UIView {
     /// The tap now moves first and presses `env.MADEIRA_TAP_PREMOVE_MS` later (default 80).
     /// Off: `env.MADEIRA_TAP_PREMOVE_MS = 0`.
     private static var tapPremoveLogged = 0
+
+    /// pointer-premove (R-W1): trackpad taps, two-finger right click and Touch-mode
+    /// right/middle taps (tmAbsoluteClick) sent the pointer jump and the press back
+    /// to back; only the Touch-mode left tap moved first. Off: `env.MADEIRA_POINTER_PREMOVE = 0`
+    /// (game config or madeira.cfg). Lead time is the same env.MADEIRA_TAP_PREMOVE_MS.
+    private static func pointerPremoveOn() -> Bool {
+        MadeiraConfig.gameValue("env.MADEIRA_POINTER_PREMOVE").map { $0 != "0" }
+            ?? (MadeiraConfig.get("env.MADEIRA_POINTER_PREMOVE") != "0")
+    }
+    private func premoveAt(_ x: Int32, _ y: Int32) -> ((MetalBackedView) -> Void)? {
+        guard Self.pointerPremoveOn() else { return nil }
+        return { $0.postSurfacePointer(x, y, $0.F_MOVE | $0.F_ABS) }
+    }
     private static func tapPremove() -> Double {
         let raw = MadeiraConfig.gameValue("env.MADEIRA_TAP_PREMOVE_MS") ?? MadeiraConfig.get("env.MADEIRA_TAP_PREMOVE_MS")
         let ms = raw.flatMap(Double.init) ?? 80
@@ -1020,7 +1034,8 @@ final class MetalBackedView: UIView {
             if activeTouches(event).isEmpty {
                 if !twoFingerMoved && now - twoFingerStartTime < 0.40
                     && !InputSettings.shared.relative {   // ml643: see touchesBegan
-                    tapClick(down: { $0.postPointer($0.F_RDOWN) }, up: { $0.postPointer($0.F_RUP) })
+                    tapClick(pre: premoveAt(Int32(Self.cursor.x), Int32(Self.cursor.y)),
+                             down: { $0.postPointer($0.F_RDOWN) }, up: { $0.postPointer($0.F_RUP) })
                 }
                 twoFingerActive = false
             }
@@ -1043,7 +1058,8 @@ final class MetalBackedView: UIView {
         // weapon. Left/right click are on-screen buttons there instead.
         if !movedBeyondSlop && now - touchStartTime < 0.5 && !InputSettings.shared.relative {
             fputs("[trackpad] ended: click\n", stderr)
-            tapClick(down: { $0.postPointer($0.F_LDOWN) }, up: { $0.postPointer($0.F_LUP) })
+            tapClick(pre: premoveAt(Int32(Self.cursor.x), Int32(Self.cursor.y)),
+                     down: { $0.postPointer($0.F_LDOWN) }, up: { $0.postPointer($0.F_LUP) })
         }
     }
 
