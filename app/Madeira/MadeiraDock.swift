@@ -45,14 +45,10 @@ struct DockGame: Identifiable, Equatable, Sendable, Codable {
 /// (manifest-keep) A record that is there but cannot be read or parsed keeps the game's last good entry, marked
 /// "needs repair", instead of dropping the game and offering Install (Dec 10 2026: garbled appmanifest files on a
 /// drive; games left the library one scan at a time). Nothing is written to any library: the last good readings are
-/// kept in the app's own settings. Every skipped record is logged. On in internal test builds, off in public ones;
-/// off: env.MADEIRA_MANIFEST_KEEP = 0.
+/// kept in the app's own settings. Every skipped record is logged. Off in every build until the drive investigation
+/// says it is safe; on: env.MADEIRA_MANIFEST_KEEP = 1.
 enum ManifestKeep {
-    static var enabled: Bool { SteamSignIn.flag("MADEIRA_MANIFEST_KEEP", default: testBuild) }
-    private static let testBuild: Bool = {
-        let value = "\(Bundle.main.infoDictionary?["MadeiraTestBuild"] ?? "")"
-        return value == "1" || value == "true"
-    }()
+    static var enabled: Bool { SteamSignIn.flag("MADEIRA_MANIFEST_KEEP", default: false) }
     private static let key = "madeiraManifestLastGood.v1"
     private static let lock = NSLock()
     private static var last: [String: DockGame] = UserDefaults.standard.data(forKey: key)

@@ -157,8 +157,8 @@ OVERLAY = {
                 "note": "Default on. Fixes Dock result 41 (launch-install-directory-mismatch) for games on an external drive (187/188): when Valve's client gives the install folder with other text than C:\\External\\..., the Dock opens both and accepts them only if they are the same directory (volume + file index). The lengths and common prefix are logged as numbers. 0: text-only check, as before."},
     # (dock-wait-library) build/dock-patches/0011 (madeira-dock src/launch.c).
     "env.MADEIRA_DOCK_WAIT_LIBRARY": {"category": "Steam & Dock", "title": "Dock: wait for Steam to load the drive library", "kind": "bool", "default": "0",
-                "note": "Internal test builds turn it on. When Steam names a folder that does not exist while the game is on the drive (code 41), "
-                        "Dock keeps asking for up to 60 s. env.MADEIRA_DOCK_WAIT_LIBRARY = 0 turns it off."},
+                "note": "When Steam names a folder that does not exist while the game is on the drive (code 41), "
+                        "Dock keeps asking for up to 60 s. Off in every build; env.MADEIRA_DOCK_WAIT_LIBRARY = 1 turns it on."},
     "env.MADEIRA_DOCK_STEAM_RUN": {"category": "Steam & Dock", "kind": "bool", "default": "1",
                 "note": "On by default: when a game in a Madeira Dock session asks Steam to start another game "
                         "(steam.exe with steam://run/<App ID>, as Black Ops II's campaign does for Zombies), "
@@ -1798,11 +1798,11 @@ _RE9 = "exe:re9.exe steam:3764200"
 _FH6 = "exe:ForzaHorizon6.exe steam:2483190"
 _AOT = "steam:526870 steam:294100 steam:1030300"          # aot-diskcache retest row 126: Satisfactory, RimWorld, Silksong
 TEST_DEFAULTS = {
+    # (batch 2) manifest-keep, dock-wait-library, installscript-scan-light and steam-offline have NO row: off in every
+    # build until the drive investigation says they are safe.
+    # acf-write-log is not here: it is in the wineserver and returns with batch 3.
     # every game: log only, or inert by itself
     "env.MADEIRA_LOG_OUTBOX": ("1", "safe"),                  # log-outbox: test builds send their logs; public builds off
-    "env.MADEIRA_MANIFEST_KEEP": ("1", "safe"),               # manifest-keep: read side only, keeps a game listed when its record is unreadable
-    "env.MADEIRA_DOCK_WAIT_LIBRARY": ("1", "safe"),           # dock-wait-library: acts only where the launch would stop with code 41
-    "env.MADEIRA_INSTALLSCRIPT_SCAN_LIGHT": ("1", "safe"),    # installscript-scan-light: the Dock sheet's count only; a start's installs unchanged
     # per game: traces
     "env.DXMT_D11_TEX_TRACE": ("1", "safe", "exe:t6sp.exe exe:t6mp.exe exe:t6zm.exe steam:202970 steam:202990 steam:212910"),
     "env.MADEIRA_NEEDLE_SCAN": ("1", "safe", _BO3),
@@ -1818,6 +1818,12 @@ OVERLAY.setdefault("env.MADEIRA_LOG_OUTBOX", {"category": "App & front end", "ti
                    "note": "(log-outbox) On in internal test builds, off in public builds. 1: crash reports, Get Help reports and logs after a crash are saved and uploaded until the server has them. 0: off."})
 OVERLAY.setdefault("env.MADEIRA_TEST_DEFAULTS", {"category": "App & front end", "title": "Test build: queued fixes start on", "kind": "bool", "default": "1",
                    "note": "(test-defaults) Only in internal test builds (Info.plist MadeiraTestBuild = 1): the switches the build notes list start ON unless a config line sets them. 0: a test build reads the public defaults. Public builds: no effect."})
+OVERLAY.setdefault("env.MADEIRA_MANIFEST_KEEP", {"category": "Steam & Dock", "title": "Keep games whose Steam record cannot be read", "kind": "bool", "default": "0",
+                   "note": "(manifest-keep) Off in every build until the drive check. 1: a game whose appmanifest cannot be read stays listed from its last good reading, marked needs repair; nothing is downloaded over it."})
+OVERLAY.setdefault("env.MADEIRA_INSTALLSCRIPT_SCAN_LIGHT", {"category": "Steam & Dock", "title": "Lighter install-script scan", "kind": "bool", "default": "0",
+                   "note": "(installscript-scan-light) Off in every build until the drive check. 1: the Dock sheet's count of one-time installs walks one game at a time, once per app run, and not a drive library while a game runs. 0: as before."})
+OVERLAY.setdefault("env.MADEIRA_STEAM_OFFLINE", {"category": "Steam & Dock", "title": "Start Steam offline", "kind": "bool", "default": "0",
+                   "note": "(steam-offline, untested) A game's own line. 1: the Dock start asks Valve's client for its offline sign-in although there is a network. Needs one earlier online start."})
 # A third item = the games a switch starts ON for (exe:<file name> and/or steam:<app id>),
 # per game at launch (TestDefaults.applyForGame); without it the switch is ON for every game (log only / inert).
 for _k, _t in TEST_DEFAULTS.items():
@@ -1838,14 +1844,6 @@ def category(path):
         ("Library", "App & front end"), ("FPSOverlay", "App & front end"), ("app/Madeira", "App & front end"),
         ("ntdll", "Wine core (ntdll)"), ("wine/dlls", "Wine libraries"), ("build/", "Wine core (ntdll)"),
     ]
-OVERLAY.setdefault("env.MADEIRA_MANIFEST_KEEP", {"category": "Steam & Dock", "title": "Keep games whose Steam record cannot be read", "kind": "bool", "default": "0",
-                   "note": "(manifest-keep) On in internal test builds, off in public builds. 1: a game whose appmanifest cannot be read stays listed from its last good reading, marked needs repair; nothing is downloaded over it."})
-OVERLAY.setdefault("env.MADEIRA_INSTALLSCRIPT_SCAN_LIGHT", {"category": "Steam & Dock", "title": "Lighter install-script scan", "kind": "bool", "default": "0",
-                   "note": "(installscript-scan-light) On in internal test builds, off in public builds. 1: the Dock sheet's count of one-time installs walks one game at a time, once per app run, and not a drive library while a game runs. 0: as before."})
-OVERLAY.setdefault("env.MADEIRA_STEAM_OFFLINE", {"category": "Steam & Dock", "title": "Start Steam offline", "kind": "bool", "default": "0",
-                   "note": "(steam-offline, untested) A game's own line. 1: the Dock start asks Valve's client for its offline sign-in although there is a network. Needs one earlier online start."})
-OVERLAY.setdefault("env.MADEIRA_ACF_LOG", {"category": "Steam & Dock", "title": "Log writes to Steam install records", "kind": "bool", "default": "1",
-                   "note": "(acf-write-log) Logging only: who writes appmanifest files, and their size and NUL bytes afterwards. 0 turns it off."})
     for needle, name in rules:
         if needle in p:
             return name
