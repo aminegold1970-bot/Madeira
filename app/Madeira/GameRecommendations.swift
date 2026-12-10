@@ -1721,6 +1721,8 @@ extension GameRecommendations {
                    programs: ["theescapists2.exe"], steamPrograms: [], list: escapists2),
         SteamTitle(appIDs: [105600], folders: ["terraria"],
                    programs: ["terraria.exe"], steamPrograms: [], list: terraria),
+        SteamTitle(appIDs: [294100], folders: ["rimworld"],
+                   programs: [], steamPrograms: ["rimworldwin64.exe"], list: rimWorld),
         SteamTitle(appIDs: [], folders: ["resident evil 5"],
                    programs: ["re5dx9.exe"], steamPrograms: [], list: residentEvil5),
         SteamTitle(appIDs: [], folders: ["euro truck simulator 2"],
@@ -1958,6 +1960,19 @@ extension GameRecommendations {
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_WOW_RWX_PLAIN = 0
+        """,
+        avx: false, nvidia: false, wineVCRT: false, display: "fit")
+
+    /// RimWorld (Steam App ID 294100). env.MADEIRA_ARIAL_FONT = 1: without Arial the 183 run threw ~94,000 C0000005 reads
+    /// and sat on a black screen; with it the menu draws readable text and a new colony loads at 60 FPS (iPad, 183,
+    /// 2026-12-01). Loading an old 1.4 autosave still crashes (cause unproven).
+    static let rimWorld = GameRecommendation(
+        id: "rimworld", title: "RimWorld", version: 1,
+        config: """
+        # Madeira's recommended settings for RimWorld.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_ARIAL_FONT = 1
         """,
         avx: false, nvidia: false, wineVCRT: false, display: "fit")
 
