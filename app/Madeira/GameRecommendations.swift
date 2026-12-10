@@ -1723,6 +1723,8 @@ extension GameRecommendations {
                    programs: ["terraria.exe"], steamPrograms: [], list: terraria),
         SteamTitle(appIDs: [294100], folders: ["rimworld"],
                    programs: [], steamPrograms: ["rimworldwin64.exe"], list: rimWorld),
+        SteamTitle(appIDs: [686060], folders: ["mewgenics"],
+                   programs: ["mewgenics.exe"], steamPrograms: [], list: mewgenics),
         SteamTitle(appIDs: [], folders: ["resident evil 5"],
                    programs: ["re5dx9.exe"], steamPrograms: [], list: residentEvil5),
         SteamTitle(appIDs: [], folders: ["euro truck simulator 2"],
@@ -1962,6 +1964,26 @@ extension GameRecommendations {
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_WOW_RWX_PLAIN = 0
+        """,
+        avx: false, nvidia: false, wineVCRT: false, display: "fit")
+
+    /// Mewgenics (Steam App ID 686060, UNVERIFIED; exe name unverified). PLAYER-REPORTED, NOT TESTED BY US: Discord player
+    /// "madeline 2" (Mewgenics thread, 2026-12-02) posted a Memory & sync screenshot and said this is how they got it
+    /// running on the nightly. Screenshot: JIT pool Default (896 MB), Video memory 6 GB, Swap tier 4 GB, Swap coverage
+    /// "1 MB+ and overflow", Donor pool 4 GB, 32-bit programs "Donor RAM, then the swap file", Sync engine Fastsync
+    /// (default), Eco off. Keys from Library.swift memory section: vram-mb, swap-mb, env.MADEIRA_SWAP_COVERAGE=wide,
+    /// donor-pool-mb, swap-wow64=1. Older black-square texture fix (env.MESA_EXTENSION_OVERRIDE, Nov 9) NOT included.
+    /// Off switch: delete the lines (or Reset to Recommended after removing this list).
+    static let mewgenics = GameRecommendation(
+        id: "mewgenics", title: "Mewgenics", version: 1,
+        config: """
+        # Madeira's recommended settings for Mewgenics.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        vram-mb = 6144
+        swap-mb = 4096
+        env.MADEIRA_SWAP_COVERAGE = wide
+        donor-pool-mb = 4096
+        swap-wow64 = 1
         """,
         avx: false, nvidia: false, wineVCRT: false, display: "fit")
 
