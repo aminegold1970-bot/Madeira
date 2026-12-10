@@ -1706,8 +1706,16 @@ struct ContentView: View {
             }
             // A Home Screen shortcut (madeira://play?exe=...) starts its library entry,
             // now or, from a cold start, once the library is up.
-            .onReceive(ShortcutRouter.shared.$pendingExe) { _ in launchPendingShortcut() }
-            .onReceive(ShortcutRouter.shared.$pendingSteam) { _ in launchPendingShortcut() }   // (ipad-test-hooks)
+            // @Published sends in willSet: the new value is not stored yet when these run, so
+            // launchPendingShortcut read nil and started nothing (ipad-hook-launch: "launch <appid>: done",
+            // no game, 183-188). Run it one main-loop turn later, once the value is set.
+            .onReceive(ShortcutRouter.shared.$pendingExe) { v in if v != nil { DispatchQueue.main.async { launchPendingShortcut() } } }
+            .onReceive(ShortcutRouter.shared.$pendingSteam) { v in   // (ipad-test-hooks)
+                if let v {
+                    LogStore.shared.log("[ipad-hooks] launch request for Steam app \(v) reached the library view")
+                    DispatchQueue.main.async { launchPendingShortcut() }
+                }
+            }
             .onChange(of: library.enabled) { _, _ in launchPendingShortcut() }
             // (auto-test) The Test Run pill over a test game and the countdown before the next one (AutoTest.swift).
             .modifier(AutoTestOverlay())

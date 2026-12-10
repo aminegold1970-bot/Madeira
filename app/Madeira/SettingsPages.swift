@@ -9,7 +9,7 @@ import SwiftUI
 
 enum SettingsPages {
     enum Page: Hashable, CaseIterable {
-        case steam, gog, itch, epic, ea, runtimes, displayGraphics, memory, pointer, jit, signing, storage, saves, drives,
+        case steam, gog, itch, gamejolt, epic, ea, runtimes, displayGraphics, memory, pointer, jit, signing, storage, saves, drives,
              appearance, advanced, logs, credits
 
         var title: String {
@@ -17,6 +17,7 @@ enum SettingsPages {
             case .steam: return "Steam and Dock"
             case .gog: return "GOG"
             case .itch: return "itch.io"
+            case .gamejolt: return "Game Jolt"
             case .epic: return "Epic Games"
             case .ea: return "EA app"
             case .runtimes: return "Runtimes"
@@ -40,6 +41,7 @@ enum SettingsPages {
             case .steam: return "shippingbox"
             case .gog: return "bag"
             case .itch: return "arrow.down.app"
+            case .gamejolt: return "link.badge.plus"
             case .epic: return "gamecontroller"
             case .ea: return "arrow.down.circle"
             case .runtimes: return "puzzlepiece.extension"
@@ -68,6 +70,7 @@ enum SettingsPages {
             case .steam: return rgb(0x2b5d93)
             case .gog: return rgb(0x2f7a8a)
             case .itch: return rgb(0xb8433b)
+            case .gamejolt: return rgb(0x2f7f6f)
             case .epic: return rgb(0x4a4b52)
             case .ea: return rgb(0xb0732a)
             case .runtimes: return rgb(0x6a5acd)
@@ -89,6 +92,7 @@ enum SettingsPages {
             case .steam: return L("Sign in to Steam and start games with Madeira Dock.")
             case .gog: return L("Sign in to GOG to install your GOG games.")
             case .itch: return L("Sign in to itch.io to install your itch.io games.")
+            case .gamejolt: return L("Add a Game Jolt game by its link and download its Windows build.")
             case .epic: return L("Sign in to Epic Games to install your Epic games.")
             case .ea: return L("Sign in to the EA app to install your EA games.")
             case .runtimes: return L("The extra Windows parts some games need to start.")
@@ -113,6 +117,7 @@ enum SettingsPages {
             case .steam: return SteamSettingsSection.shown
             case .gog: return GOGLibrary.enabled
             case .itch: return ItchLibrary.enabled
+            case .gamejolt: return GameJoltLibrary.enabled
             case .epic: return EpicLibrary.enabled
             case .ea: return EALibrary.enabled
             case .signing: return SigningRefresh.enabled
@@ -131,7 +136,7 @@ enum SettingsPages {
         ("Games", [.displayGraphics, .memory, .pointer, .runtimes]),
         ("Storage", [.storage, .saves, .drives]),
         ("This device", [.jit, .signing]),
-        ("Stores", [.steam, .gog, .itch, .epic, .ea]),
+        ("Stores", [.steam, .gog, .itch, .gamejolt, .epic, .ea]),
         ("Look", [.appearance]),
         ("Help", [.logs, .advanced]),
         ("About", [.credits]),
@@ -202,6 +207,7 @@ struct SettingsPageView: View {
         case .steam: SteamSettingsSection(open: { sheet = $0 })
         case .gog: GOGSettingsSection(open: { sheet = $0 })
         case .itch: ItchSettingsSection()
+        case .gamejolt: GameJoltSettingsSection()   // (gamejolt-library) off: env.MADEIRA_GAMEJOLT = 0
         case .epic: EpicSettingsSection(open: { sheet = $0 })
         case .ea: EASettingsSection(open: { sheet = $0 })
         case .runtimes:

@@ -27,6 +27,8 @@
 		A1006A02 /* GOGGames.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A02 /* GOGGames.swift */; };
 		A1006A03 /* SwiftGOG/GOGAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A03 /* GOGAPI.swift */; };
 		A1006A04 /* SwiftGOG/GOGDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A04 /* GOGDownloader.swift */; };
+		A1009F01 /* SwiftGameJolt/GameJoltAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F01 /* GameJoltAPI.swift */; };
+		A1009F02 /* GameJoltLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F02 /* GameJoltLibrary.swift */; };
 		A1006A05 /* SwiftGOG/GOGSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A05 /* GOGSetup.swift */; };
 		A1006A0B /* SwiftGOG/GOGInstallScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A0B /* GOGInstallScript.swift */; };
 		A1006A06 /* SwiftGOG/GOGGalaxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A06 /* GOGGalaxy.swift */; };
@@ -352,6 +354,8 @@
 		A2006A07 /* GalaxyWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxyWire.swift"; sourceTree = "<group>"; };
 		A2006A08 /* GalaxyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxyService.swift"; sourceTree = "<group>"; };
 		A2006A09 /* GalaxyListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxyListener.swift"; sourceTree = "<group>"; };
+		A2009F01 /* GameJoltAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGameJolt/GameJoltAPI.swift"; sourceTree = "<group>"; };
+		A2009F02 /* GameJoltLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameJoltLibrary.swift"; sourceTree = "<group>"; };
 		A2006A0A /* GalaxySupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxySupport.swift"; sourceTree = "<group>"; };
 		A2006B01 /* EALibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EALibrary.swift"; sourceTree = "<group>"; };
 		A2006B02 /* EAGames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EAGames.swift"; sourceTree = "<group>"; };
@@ -706,6 +710,8 @@
 				A2007B30 /* itch_7z.c */,
 				A2007B31 /* itch_7z.h */,
 				A2007B04 /* ItchLibrary.swift */,
+				A2009F01 /* GameJoltAPI.swift */,
+				A2009F02 /* GameJoltLibrary.swift */,
 				A2007B05 /* ItchGames.swift */,
 				A2BA7701 /* BattleNet.swift */,
 				A2006A01 /* GOGLibrary.swift */,
@@ -1222,6 +1228,8 @@
 				A1007B03 /* SwiftItch/ItchArchive.swift in Sources */,
 				A1007B30 /* SwiftItch/itch_7z.c in Sources */,
 				A1007B04 /* ItchLibrary.swift in Sources */,
+				A1009F01 /* SwiftGameJolt/GameJoltAPI.swift in Sources */,
+				A1009F02 /* GameJoltLibrary.swift in Sources */,
 				A1007B05 /* ItchGames.swift in Sources */,
 				A1BA7701 /* BattleNet.swift in Sources */,
 				A1006A01 /* GOGLibrary.swift in Sources */,
