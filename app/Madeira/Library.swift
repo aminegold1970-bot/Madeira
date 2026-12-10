@@ -456,6 +456,8 @@ struct LibraryEntry: Codable, Identifiable {
     /// MetalFX spatial upscaling factor (Display › MetalFX upscaling: 1.5 or 2;
     /// nil = off), passed on as this game's `metalfx-upscale` line.
     var metalFXUpscale: Double?
+    /// Game details › Display › Graphics: "recommended" or "faster" (GraphicsPresets); nil = the game's own.
+    var graphicsPreset: String?
     /// ml1298: a reservation of 64 GB or more that the address space cannot hold
     /// is served with a real 16 GB part (ntdll's ios_oversize_reserve), passed on
     /// as this game's `oversize-reserve` line; nil = off, such a reservation fails.
@@ -987,6 +989,7 @@ struct LibraryEntry: Codable, Identifiable {
         // Set or unset, so a previous session's choice never stays.
         if avx == true { setenv("MADEIRA_FEX_AVX", "1", 1) } else { unsetenv("MADEIRA_FEX_AVX") }
         if frameGeneration == true { setenv("MADEIRA_FRAMEGEN", "1", 1) } else { unsetenv("MADEIRA_FRAMEGEN") }
+        GraphicsPresets.atLaunch(entry: self)
         // "Report an NVIDIA GPU": DXMT's vendor extension (DXGI vendor 10DE,
         // NVAPI), with DXGI's output carrying user32's monitor and mode list so
         // the game finds its monitor on the adapter. The device id goes into
@@ -3442,6 +3445,23 @@ struct LibraryDetail: View {
             // Every setting here is the Desktop's too: its programs present through
             // the same path, and its launch applies them like a game's
             // (applyEnvironment, gameConfigText). check-frontend holds the parity.
+            if let preset = GraphicsPresets.preset(forSteamAppID: entry.steamAppID) {
+                Picker("Graphics", selection: Binding(get: { entry.graphicsPreset ?? "own" }, set: { v in
+                    entry.graphicsPreset = v == "own" ? nil : v
+                    GraphicsPresets.apply(GraphicsPresets.Tier(rawValue: v), preset: preset, entry: &entry)
+                })) {
+                    Text("Game's own").tag("own")
+                    ForEach(GraphicsPresets.Tier.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
+                .padItem("gd-graphics", cornerRadius: 12, inset: -6) {
+                    let v = padNext(["own"] + GraphicsPresets.Tier.allCases.map(\.rawValue), after: entry.graphicsPreset ?? "own")
+                    entry.graphicsPreset = v == "own" ? nil : v
+                    GraphicsPresets.apply(GraphicsPresets.Tier(rawValue: v), preset: preset, entry: &entry)
+                }
+                if let t = entry.graphicsPreset.flatMap(GraphicsPresets.Tier.init(rawValue:)), let line = preset.blurb[t] {
+                    Text(line).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Picker("MetalFX upscaling", selection: $entry.metalFXUpscale) {
                 Text("Off").tag(Double?.none)
                 Text("1.5×").tag(Double?.some(1.5))

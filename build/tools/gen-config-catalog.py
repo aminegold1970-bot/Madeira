@@ -69,6 +69,9 @@ OVERLAY = {
                 "note": "Default on. Two buttons under Play on a game's page. They do the same as the copies in Advanced, which stay. Hidden when auto-tune is off (env.MADEIRA_AUTO_TUNE = 0). 0: only Advanced has them."},
     "env.MADEIRA_STOPPED_FIX": {"category": "App & front end", "title": "Fix this game in the Stopped box", "kind": "bool", "default": "1",
                 "note": "Default on. When a game stopped the same way twice and Madeira knows one fix, the Stopped box also offers Fix this game. 0: the box is as before."},
+    # (graphics-presets) app/Madeira/GraphicsPresets.swift.
+    "env.MADEIRA_GRAPHICS_PRESETS": {"category": "App & front end", "title": "Game details > Display > Graphics: Game's own / Recommended / Faster", "kind": "bool", "default": "1",
+                "note": "[preset] / [preset-dump] Default on, only for games with a preset (Elden Ring first). The picker starts at Game's own, which changes nothing. A tier sets MetalFX and frame generation and only the listed keys in the game's own settings file (one .madeira-orig backup; Game's own puts it back). At launch the game's settings files are listed in the log. 0: no picker, no file writes, no dump."},
     "env.MADEIRA_GAME_ONLY_PROBES": {"category": "Debugging / logs", "title": "Game-only log probes: other games get them off", "kind": "bool", "default": "1",
                 "note": "(game-only-probes) on (default): before a library game starts, Madeira exports 0 for the log-only probes written for another game (Overwatch exit probe and heap ring, Batman GDI+ probe, Raft TLS probe, Halo exit ring). A store program or the Desktop, which cannot be told apart, keeps them on. 0: every game gets every probe, as in 0.2.181."},
     "env.MADEIRA_JIT_POOL_AUTO_LAUNCHER": {"category": "Memory & JIT pool", "title": "Auto bigger pool: no NOCOPY for launcher programs", "kind": "bool", "default": "1",
