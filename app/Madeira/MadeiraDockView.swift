@@ -6,6 +6,47 @@ import SwiftUI
 
 /// State of the Madeira Dock sheet: sign-in, Valve's client components, the
 /// installed games and the last Dock result.
+/// installscript-scan-light: counting a game's install-script programs walks its folder. The Dock
+/// sheet's refresh did that for every installed game, on a drive library too, and kept doing it while
+/// a game was starting and running (seen in every stack sample of a Megabonk start on 0.2.197).
+/// With the switch: one walk at a time, each game counted once per app run, and no walk of a drive
+/// library while a session is up (that game shows no count until the next refresh without one).
+/// The installs a start itself runs are read elsewhere and are not changed.
+/// env.MADEIRA_INSTALLSCRIPT_SCAN_LIGHT = 0 turns it off.
+actor DockInstallCounts {
+    private static let shared = DockInstallCounts()
+    private var known: [String: Int] = [:]
+    private var skipLogged = false
+
+    static func count(_ game: DockGame, drive: URL) async -> Int {
+        guard MadeiraConfig.flag("MADEIRA_INSTALLSCRIPT_SCAN_LIGHT", fallback: false) else {
+            return DockInstallers.programCount(game, drive: drive)
+        }
+        return await shared.light(game, drive: drive)
+    }
+
+    private func light(_ game: DockGame, drive: URL) async -> Int {
+        let key = "\(game.id)|\(game.library)|\(game.installDir)"
+        if let count = known[key] { return count }
+        if game.library.lowercased().hasPrefix("external/") {
+            var busy = wine_process_is_running() != 0 || wineserver_is_running() != 0
+            if !busy { busy = await MainActor.run { LibraryModel.shared.current != nil } }
+            if busy {
+                if !skipLogged {
+                    skipLogged = true
+                    await MainActor.run { LogStore.shared.log("[installscript-scan] light: a session is up, drive games are not walked") }
+                }
+                return 0
+            }
+            if let count = known[key] { return count }
+        }
+        // No suspension between here and the return: the actor runs one walk at a time.
+        let count = DockInstallers.programCount(game, drive: drive)
+        known[key] = count
+        return count
+    }
+}
+
 @MainActor
 final class MadeiraDockModel: ObservableObject {
     static let shared = MadeiraDockModel()
@@ -37,7 +78,7 @@ final class MadeiraDockModel: ObservableObject {
             if DockInstallers.choiceEnabled {
                 let ledger = DockInstallLedger.load(prefix: prefix)
                 for game in found where game.installed {
-                    let count = DockInstallers.programCount(game, drive: drive)
+                    let count = await DockInstallCounts.count(game, drive: drive)
                     if count > 0 { programs[game.id] = count; runNext[game.id] = ledger.runsNext(game.id) }
                     if count > 0, let request = ledger.request(game.id) { requests[game.id] = request }
                 }

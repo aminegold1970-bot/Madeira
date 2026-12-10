@@ -812,7 +812,13 @@ enum DockOffline {
     static func configure(appID: Int) {
         sessionApp = appID
         sessionMarked = false
-        let offline = enabled && networkDown
+        // steam-offline (untested): a game's own env.MADEIRA_STEAM_OFFLINE = 1 asks Valve's client for its
+        // offline sign-in although there is a network, so that it does not start updating other games.
+        // Off unless set. It needs the offline sign-in saved by an earlier online start.
+        let asked = MadeiraConfig.gameValue("env.MADEIRA_STEAM_OFFLINE") ?? MadeiraConfig.get("env.MADEIRA_STEAM_OFFLINE")
+        let forced = asked?.trimmingCharacters(in: .whitespaces) == "1"
+        let offline = enabled && (networkDown || forced)
+        if forced { SteamLog.event("[steam-offline] asked by config; offline sign-in requested=\(offline ? 1 : 0)") }
         if offline { setenv("MADEIRA_DOCK_OFFLINE", "1", 1) } else { unsetenv("MADEIRA_DOCK_OFFLINE") }
         SteamLog.event("[dock-offline] enabled=\(enabled ? 1 : 0) network=\(networkDown ? "down" : "up") request=\(offline ? 1 : 0) account-saved=\(accountSaved != nil ? 1 : 0) game-started-online=\(verified(appID) != nil ? 1 : 0)")
     }

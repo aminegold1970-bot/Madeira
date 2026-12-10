@@ -1802,6 +1802,7 @@ TEST_DEFAULTS = {
     "env.MADEIRA_LOG_OUTBOX": ("1", "safe"),                  # log-outbox: test builds send their logs; public builds off
     "env.MADEIRA_MANIFEST_KEEP": ("1", "safe"),               # manifest-keep: read side only, keeps a game listed when its record is unreadable
     "env.MADEIRA_DOCK_WAIT_LIBRARY": ("1", "safe"),           # dock-wait-library: acts only where the launch would stop with code 41
+    "env.MADEIRA_INSTALLSCRIPT_SCAN_LIGHT": ("1", "safe"),    # installscript-scan-light: the Dock sheet's count only; a start's installs unchanged
     # per game: traces
     "env.DXMT_D11_TEX_TRACE": ("1", "safe", "exe:t6sp.exe exe:t6mp.exe exe:t6zm.exe steam:202970 steam:202990 steam:212910"),
     "env.MADEIRA_NEEDLE_SCAN": ("1", "safe", _BO3),
@@ -1839,6 +1840,12 @@ def category(path):
     ]
 OVERLAY.setdefault("env.MADEIRA_MANIFEST_KEEP", {"category": "Steam & Dock", "title": "Keep games whose Steam record cannot be read", "kind": "bool", "default": "0",
                    "note": "(manifest-keep) On in internal test builds, off in public builds. 1: a game whose appmanifest cannot be read stays listed from its last good reading, marked needs repair; nothing is downloaded over it."})
+OVERLAY.setdefault("env.MADEIRA_INSTALLSCRIPT_SCAN_LIGHT", {"category": "Steam & Dock", "title": "Lighter install-script scan", "kind": "bool", "default": "0",
+                   "note": "(installscript-scan-light) On in internal test builds, off in public builds. 1: the Dock sheet's count of one-time installs walks one game at a time, once per app run, and not a drive library while a game runs. 0: as before."})
+OVERLAY.setdefault("env.MADEIRA_STEAM_OFFLINE", {"category": "Steam & Dock", "title": "Start Steam offline", "kind": "bool", "default": "0",
+                   "note": "(steam-offline, untested) A game's own line. 1: the Dock start asks Valve's client for its offline sign-in although there is a network. Needs one earlier online start."})
+OVERLAY.setdefault("env.MADEIRA_ACF_LOG", {"category": "Steam & Dock", "title": "Log writes to Steam install records", "kind": "bool", "default": "1",
+                   "note": "(acf-write-log) Logging only: who writes appmanifest files, and their size and NUL bytes afterwards. 0 turns it off."})
     for needle, name in rules:
         if needle in p:
             return name

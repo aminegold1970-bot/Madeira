@@ -62,7 +62,7 @@ check(inv.exists() and not miss, 'inventory: every default-off fix/diag is ON in
 risky = [k for k, v in tds.items() if v.get('testRisk', '').startswith('risky') and len(v['testRisk']) < 12]
 check(not risky, 'every ON-risky test default says why')
 every = sorted(k for k, v in tds.items() if not v.get('testGames'))
-check(every == ['env.MADEIRA_DOCK_WAIT_LIBRARY', 'env.MADEIRA_LOG_OUTBOX', 'env.MADEIRA_MANIFEST_KEEP', 'env.MADEIRA_TLS_ALERT_TRACE', 'env.MADEIRA_WATCH'],
+check(every == ['env.MADEIRA_DOCK_WAIT_LIBRARY', 'env.MADEIRA_INSTALLSCRIPT_SCAN_LIGHT', 'env.MADEIRA_LOG_OUTBOX', 'env.MADEIRA_MANIFEST_KEEP', 'env.MADEIRA_TLS_ALERT_TRACE', 'env.MADEIRA_WATCH'],
       f'rule 3: only the log-only / inert switches are ON for every game: {every}')
 def on_for(key, exe='', appid=None):
     toks = tds.get(key, {}).get('testGames', '').split()
