@@ -16,11 +16,16 @@ def check(ok, what):
     print(('PASS: ' if ok else 'FAIL: ') + what); bad += not ok
 i = lib.index('let gameStillDrawing = ')
 close = lib.index('dockGameEndedAt = Date()', i)
-check('madeira_shown_frame_count()' in lib[i - 400:i], 'grace follows the shown (game-window) frame count')
-check('MadeiraConfig.flag("MADEIRA_DOCK_GAME_ALIVE_GRACE") && Date().timeIntervalSince(dockShownMovedAt) < 10' in lib,
-      'grace only while a frame was presented in the last 10 s, and only with the switch on')
+check('madeira_shown_frame_count()' in lib[i - 1200:i], 'grace follows the shown (game-window) frame count')
+check('MadeiraConfig.flag("MADEIRA_DOCK_GAME_ALIVE_GRACE") && Date().timeIntervalSince(dockShownMovedAt) < graceSeconds' in lib
+      and 'let graceSeconds: TimeInterval = dockEndedWhileStarting ? 120 : 10' in lib,
+      'grace only with the switch on: 10 s since the last frame, 120 s when the host ended while the game was still starting (v2)')
+check('if launching, !dockEndedWhileStarting' in lib and lib.count('dockEndedWhileStarting = false;') == 2,
+      'v2: "ended while starting" is noted during launch and reset at every session start')
+w = lib.index('dockShownMovedAt = Date()   // [dock-game-alive-grace] v2')
+check(lib.index('launching = false }', w) - w < 200, 'v2: the game window showing restarts the grace timer')
 check('if !gameStillDrawing, current != nil, dockGameEndedAt == nil' in lib[i:close], 'the old close path runs once the game stops drawing')
-check(lib.count('dockGraceLogged = false; dockShownFrames = madeira_shown_frame_count(); dockShownMovedAt = .distantPast') == 2,
+check(lib.count('dockGraceLogged = false; dockEndedWhileStarting = false; dockShownFrames = madeira_shown_frame_count(); dockShownMovedAt = .distantPast') == 2,
       'grace state is reset at every session start (no carry-over from the last game)')
 check('[dock-game-alive-grace]' in lib[i:close], 'logged once per session')
 check('"env.MADEIRA_DOCK_GAME_ALIVE_GRACE"' in cat, 'catalog lists env.MADEIRA_DOCK_GAME_ALIVE_GRACE')
