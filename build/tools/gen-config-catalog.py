@@ -147,6 +147,9 @@ OVERLAY = {
     # (dock-game-alive-grace) app/Madeira/Library.swift.
     "env.MADEIRA_DOCK_GAME_ALIVE_GRACE": {"category": "Steam & Dock", "title": "Keep a Dock session while the game still draws", "kind": "bool", "default": "1",
                 "note": "[dock-game-alive-grace] Default on. A launcher game (Cyberpunk 2077: redprelauncher.exe) can leave Steam's game list before its real exe registers; the Dock host then reports result 0 while the game still runs. The session is kept while the game window presented a frame in the last 10 s, and closes 10 s after it stops drawing. 0: the session closes as soon as the host reports result 0, as in 0.2.185."},
+    # (dock-install-dir-samefile) build/dock-patches/0009 (madeira-dock src/launch.c).
+    "env.MADEIRA_DOCK_INSTALL_DIR_SAMEFILE": {"category": "Steam & Dock", "title": "Dock: accept the install folder when Steam names the same folder another way", "kind": "bool", "default": "1",
+                "note": "Default on. Fixes Dock result 41 (launch-install-directory-mismatch) for games on an external drive (187/188): when Valve's client gives the install folder with other text than C:\\External\\..., the Dock opens both and accepts them only if they are the same directory (volume + file index). The lengths and common prefix are logged as numbers. 0: text-only check, as before."},
     "env.MADEIRA_DOCK_STEAM_RUN": {"category": "Steam & Dock", "kind": "bool", "default": "1",
                 "note": "On by default: when a game in a Madeira Dock session asks Steam to start another game "
                         "(steam.exe with steam://run/<App ID>, as Black Ops II's campaign does for Zombies), "
