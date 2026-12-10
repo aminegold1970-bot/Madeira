@@ -955,6 +955,8 @@ struct LibraryEntry: Codable, Identifiable {
     /// Runs on the launch worker, before the JIT pool is taken.
     func applyEnvironment() {
         configureLaunch()
+        // (test-defaults, job L change) test builds: this game's own traces ON, the previous game's off again.
+        TestDefaults.applyForGame(exe: relativePath, steamAppID: steamAppID)
         // MADEIRA_ARGS now holds an Epic game's sign-in code; nothing else needs it.
         Self.setTransientArguments(nil, for: id)
         // x87: exported only when chosen. Automatic leaves FEX's own default (reduced

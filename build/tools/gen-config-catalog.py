@@ -1765,6 +1765,52 @@ OVERLAY = {
 }
 
 
+# (test-defaults, job L, Dec 6 2026) Cameron's standing rule: in INTERNAL TEST builds (Info.plist MadeiraTestBuild = 1,
+# build/tools/set-test-build-stamp.sh) every queued fix starts ON; public builds keep the defaults above. Each entry is
+# rendered as the option's testDefault (TestDefaults.swift sets it at app start with overwrite 0: any config line, a
+# game's own config line and the kill list win). Traces carry a games list and start ON only for those games.
+# testRisk "risky: why" goes into the build notes
+# (build/tools/build-notes-fixes.py). The full inventory with the switches left OFF, and why, is
+# docs/test-defaults-inventory.tsv. Never here: rule-15 bypasses (JIT_ALIAS_RELEASE, FEX_DECODE_PAST_CALL).
+TEST_DEFAULTS = {
+    # ON-safe
+    "env.MADEIRA_DBGCORE": ("stub", "safe"),                 # = the dbgcore key (WineProcessBridge.m reads this when madeira.cfg has no dbgcore line)
+    "env.MADEIRA_EC_VMETA_LOAD_FENCE": ("1", "safe"),
+    "env.MADEIRA_GNUTLS_NO_CHACHA20": ("1", "safe"),
+    "env.MADEIRA_D3D12_NEW_OPTIONS": ("1", "safe"),
+    "env.DXMT_D11_TEX_TRACE": ("1", "safe", "exe:t6sp.exe exe:t6mp.exe exe:t6zm.exe steam:202970 steam:202990 steam:212910"),                 # log only, first 400 texture updates
+    "env.MADEIRA_NEEDLE_SCAN": ("1", "safe", "exe:BlackOps3.exe steam:311210"),                # log only; one extra read of a big exe at start
+    "env.MADEIRA_FAULT_ADDR_LOG": ("1", "safe", "exe:ProjectZomboid64.exe exe:ProjectZomboid32.exe steam:108600"),
+    "env.MADEIRA_FFS_WALK_TRACE": ("1", "safe", "exe:Overwatch.exe exe:Overwatch_loader.exe steam:2357570"),             # x64-api-bodies' diagnostic partner
+    "env.MADEIRA_GUEST_REGMEM": ("1", "safe", "exe:re9.exe"),
+    "env.MADEIRA_KK_SHAPE_PROBE": ("1", "safe", "exe:DetroitBecomeHuman.exe steam:1222140"),
+    "env.MADEIRA_GL_TRAP_MISSING": ("1", "safe", "exe:DOOMx64.exe exe:DOOMx64vk.exe steam:379720"),
+    "env.MADEIRA_IMAGE_PATCH_TRACE": ("3", "safe", "exe:RobloxStudioBeta.exe"),          # image-patch-wide v2: widest trace, 160 lines
+    # ON-risky: still ON in test builds; the build notes name them
+    "env.MADEIRA_EC_KEEP_JIT_REGS": ("1", "risky: rewrites x13/x14/x23/x24/x28 on every EC context restore; unproven"),
+    "env.MADEIRA_EC_SMC_BLOCK": ("1", "risky: per-block SMC check can miss code that rewrites itself inside a block"),
+    "env.MADEIRA_WOW_JIT_INVAL": ("1", "risky: changes 32-bit code invalidation; was default off for its first test"),
+    "env.MADEIRA_WOW_PLACEHOLDER_KEEP": ("1", "risky: keeps a 32-bit window under band pressure; tuned for Steam Big Picture"),
+    "env.MADEIRA_EA_STEAM_SOURCE": ("1", "risky: Steam-bought EA games launch with the STEAM source; no gain seen on NFS Heat"),
+    "env.MADEIRA_APC_KEEP_INPROC": ("1", "risky: the Explorer desktop start hung with kept APCs (why it was opt-in)"),
+    "env.MADEIRA_X64_API_BODIES": ("1", "risky: patches the VirtualProtect thunk in every x64 game (Overwatch loader); ffs-walk-trace on with it"),
+    "env.MADEIRA_FEX_EXEC_TRACK": ("1", "risky: resumes execute faults instead of raising them; can change anti-tamper flow"),
+    "env.FEX_DISKCACHE": ("1", "risky: saved code goes stale after a game update (delete AppData/Local/fex-emu/DiskCache); refused in 32-bit and with the block ring"),
+    "env.FEX_DISKCACHEFILEMAPPING": ("0", "safe"),           # aot-diskcache: iOS has no file mapping; the README's test lines
+    "env.FEX_DISKCACHEMAXFILESIZE": ("268435456", "safe"),   # aot-diskcache: 256 MB cap per cache file
+    "env.MADEIRA_KK_METAL_ARCHIVE": ("1", "risky: keeps Apple's compiled shaders between runs (Detroit opt-in); kk-bg-compile needs it"),
+}
+OVERLAY.setdefault("env.FEX_DISKCACHEFILEMAPPING", {"category": "x86 emulation (FEX)", "title": "FEX: map the saved-code cache file", "kind": "bool", "default": "1",
+                   "note": "FEX's own option. iOS cannot map the file, so aot-diskcache runs with 0 (test builds start at 0)."})
+OVERLAY.setdefault("env.FEX_DISKCACHEMAXFILESIZE", {"category": "x86 emulation (FEX)", "title": "FEX: saved-code cache size cap (bytes)", "kind": "int", "default": "",
+                   "note": "FEX's own option: the largest a saved-code cache file grows (aot-diskcache counts it without file mapping). Test builds start at 268435456 (256 MB)."})
+OVERLAY.setdefault("env.MADEIRA_TEST_DEFAULTS", {"category": "App & front end", "title": "Test build: queued fixes start on", "kind": "bool", "default": "1",
+                   "note": "(test-defaults) Only in internal test builds (Info.plist MadeiraTestBuild = 1): the switches the build notes list start ON unless a config line sets them. 0: a test build reads the public defaults. Public builds: no effect."})
+# Job L change (Dec 6): a third item = the games a TRACE starts ON for (exe:<file name> and/or steam:<app id>),
+# per game at launch (TestDefaults.applyForGame); without it the switch is ON globally (behaviour fixes).
+for _k, _t in TEST_DEFAULTS.items():
+    OVERLAY.setdefault(_k, {}).update({"testDefault": _t[0], "testRisk": _t[1], **({"testGames": _t[2]} if len(_t) > 2 else {})})
+
 def category(path):
     p = path.replace("\\", "/")
     rules = [
@@ -1893,7 +1939,9 @@ def render(opts):
         out.append(f'        ConfigOption(key: {swift_str(o["key"])}, title: {swift_str(o.get("title", ""))}, '
                    f'kind: .{o["kind"]}, defaultValue: {swift_str(o["default"])}, '
                    f'category: {swift_str(o["category"])}, note: {swift_str(o["note"])}, '
-                   f'choices: [{choices}], sources: [{sources}]),')
+                   f'choices: [{choices}], sources: [{sources}]'
+                   + (f', testDefault: {swift_str(o["testDefault"])}' if o.get("testDefault") else "")
+                   + (f', testGames: {swift_str(o["testGames"])}' if o.get("testGames") else "") + '),')
     out += ["    ]", "}", ""]
     return "\n".join(out)
 

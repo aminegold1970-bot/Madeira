@@ -24,6 +24,11 @@ struct MadeiraApp: App {
     init() {
         // (kill-list) switches the team turned off for this build, from the signed kept file; before anything reads a switch.
         KillList.apply()
+        // (test-defaults) internal test builds (Info.plist MadeiraTestBuild = 1): queued fixes start ON, at the lowest
+        // priority (after the kill list; any config line wins). Public builds: nothing. TestDefaults.swift.
+        TestDefaults.apply()
+        // (job N, part B) one [fixes] line: this build's fix switches, how many on and which off.
+        TestDefaults.logFixes()
         // [big-map] log only: mappings of 64 MB or more at app start (env.MADEIRA_BIG_MAP = 0 = off); compare with the pool request.
         StikJITHelper.logBigMappings("app start")
         // (dock-eac-offline-2) the Dock "Steam starts" default for Easy Anti-Cheat games; off: env.MADEIRA_DOCK_START_EAC_OFFLINE = 0.
