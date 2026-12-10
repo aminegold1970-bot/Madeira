@@ -1719,6 +1719,8 @@ extension GameRecommendations {
                    programs: ["norestforthewicked.exe"], steamPrograms: [], list: noRestForTheWicked),
         SteamTitle(appIDs: [641990], folders: ["the escapists 2"],
                    programs: ["theescapists2.exe"], steamPrograms: [], list: escapists2),
+        SteamTitle(appIDs: [105600], folders: ["terraria"],
+                   programs: ["terraria.exe"], steamPrograms: [], list: terraria),
         SteamTitle(appIDs: [], folders: ["resident evil 5"],
                    programs: ["re5dx9.exe"], steamPrograms: [], list: residentEvil5),
         SteamTitle(appIDs: [], folders: ["euro truck simulator 2"],
@@ -1943,6 +1945,19 @@ extension GameRecommendations {
         env.MADEIRA_CTX_CPU_AREA = 2
         env.MADEIRA_WAIT_CHILDREN = 1
         env.MADEIRA_JIT_DUMP = 0
+        """,
+        avx: false, nvidia: false, wineVCRT: false, display: "fit")
+
+    /// Terraria (Steam App ID 105600). Device-tested on an iPad Air M4 (2026-11-30, 0.2.183): on 32-bit Wine Mono the world drew
+    /// then froze (a guest spin loop, "[mono-site] ml1280 plain guest RWX: SMC detection disabled after the backpatcher was found").
+    /// MADEIRA_WOW_RWX_PLAIN = 0 keeps stores going through the pool alias: 2 of 2 runs clean, walking, 5+ minutes.
+    static let terraria = GameRecommendation(
+        id: "terraria", title: "Terraria", version: 1,
+        config: """
+        # Madeira's recommended settings for Terraria.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_WOW_RWX_PLAIN = 0
         """,
         avx: false, nvidia: false, wineVCRT: false, display: "fit")
 
