@@ -1240,6 +1240,10 @@ final class LibraryModel: ObservableObject {
     /// Close Madeira is offered if the session is still up `forceCloseAfter` seconds later.
     @Published var dockGameEnded = false
     private var dockGameEndedAt: Date?
+    /// [dock-game-alive-grace] The game window's present count and when it last moved.
+    private var dockShownFrames: UInt64 = 0
+    private var dockShownMovedAt = Date()
+    private var dockGraceLogged = false
     private var quitRequestedAt: Date?
     @Published var launching = false
     @Published var overlayFields = ["FPS", "Frame time", "RAM", "Battery"]
@@ -2014,6 +2018,7 @@ final class LibraryModel: ObservableObject {
         JITPoolMeter.reset(); smallPoolNoted = false; poolAutoChecked = false; poolAutoTitle = nil; poolRestartNote = nil; poolRestartHeadline = nil; shortMapChecked = false; poolRestartEntry = nil
         quitRequested = false
  quitRequestedAt = nil; forceCloseOffered = false; dockGameEnded = false; dockGameEndedAt = nil; installsRestartReady = false
+ dockGraceLogged = false; dockShownFrames = madeira_shown_frame_count(); dockShownMovedAt = .distantPast   // [dock-game-alive-grace] per session
         LibraryController.shared.configure(enabled: enabled, ownsInput: false)
         Self.sessionsThisRun += 1
         launchPresent = madeira_frame_count(); launchStarted = Date(); launchSlow = false; launchLogs = entry.liveLogs
@@ -2143,7 +2148,18 @@ final class LibraryModel: ObservableObject {
             sessionMessage = L("The game did not close. Open the menu to force-close Madeira.")
             fputs("[frontend] still running \(Int(Self.forceCloseAfter)) s after the close request; force close offered\n", stderr)
         }
-        if current != nil, dockGameEndedAt == nil, !launching, DockStartScreen.shared.active,
+        // [dock-game-alive-grace] A launcher game (Cyberpunk 2077's redprelauncher.exe) can leave Steam's game list
+        // before its real exe registers; the host then reports result 0 while the game still runs and draws.
+        // Keep the session while the game window presented a frame in the last 10 s. Off: env.MADEIRA_DOCK_GAME_ALIVE_GRACE = 0.
+        let shown = madeira_shown_frame_count()
+        if shown != dockShownFrames { dockShownFrames = shown; dockShownMovedAt = Date() }
+        let gameStillDrawing = MadeiraConfig.flag("MADEIRA_DOCK_GAME_ALIVE_GRACE") && Date().timeIntervalSince(dockShownMovedAt) < 10
+        if gameStillDrawing, current != nil, dockGameEndedAt == nil, !launching, DockStartScreen.shared.active,
+           MainActor.assumeIsolated({ MadeiraDock.pollReport().result }) == 0, !dockGraceLogged {
+            dockGraceLogged = true
+            fputs("[dock-game-alive-grace] the host reported result 0 but the game window still presents frames; keeping the session (off: env.MADEIRA_DOCK_GAME_ALIVE_GRACE = 0)\n", stderr)
+        }
+        if !gameStillDrawing, current != nil, dockGameEndedAt == nil, !launching, DockStartScreen.shared.active,
            MainActor.assumeIsolated({ MadeiraDock.pollReport().result }) == 0 {
             dockGameEndedAt = Date()
             sessionMessage = L("The game has closed. Returning to the library…")
@@ -2387,6 +2403,7 @@ final class LibraryModel: ObservableObject {
         if ControlPresetsModel.enabled { controls.layoutID = savedLayout }
         current = nil; activeEntry = nil; menu = false; sessionMessage = ""
         quitRequestedAt = nil; forceCloseOffered = false; dockGameEnded = false; dockGameEndedAt = nil
+        dockGraceLogged = false; dockShownFrames = madeira_shown_frame_count(); dockShownMovedAt = .distantPast   // [dock-game-alive-grace] per session
         displayMode = .fit
         MainActor.assumeIsolated { GameOrientation.gameEnded() }   // (landscape-on-start)
         LogStore.shared.setDisplayActive(true)
