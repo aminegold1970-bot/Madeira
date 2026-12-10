@@ -1255,6 +1255,10 @@ enum FlightRecorder {
     static var enabled: Bool { MadeiraConfig.flag("MADEIRA_FLIGHT") }
     static let window: TimeInterval = 60
     static let maxBytes = 256 * 1024
+    /// (flight-recorder 2) The run's first seconds too, up to 96 KB of the 256 KB. Off: env.MADEIRA_FLIGHT_START = 0.
+    static let startWindow: TimeInterval = 30
+    static let startBytes = 96 * 1024
+    static var startOn: Bool { MadeiraConfig.flag("MADEIRA_FLIGHT_START") }
     static let fileName = "flight-recorder.bin"
     static let tag = "] [flight] "
 
@@ -1264,69 +1268,95 @@ enum FlightRecorder {
 
     struct Line { let seq: UInt64; let ms: UInt64; let text: String }
 
-    /// The finished lines written from `fromMS` to `toMS`, oldest first, and the ring's header numbers.
-    /// A plain read (not mapped): Wine may replace the file at the next start.
-    static func lines(fromMS: UInt64, toMS: UInt64) -> (lines: [Line], written: UInt64, opened: UInt64, newest: UInt64) {
-        guard let url, let data = try? Data(contentsOf: url), data.count >= 4096 else { return ([], 0, 0, 0) }
-        return data.withUnsafeBytes { raw in
+    struct Scan {
+        var lines: [Line] = []
+        var written: UInt64 = 0, opened: UInt64 = 0, newest: UInt64 = 0
+        var oldestAll = UInt64.max      // oldest finished line in the whole ring
+        var oldestIn = UInt64.max       // oldest line from `fromMS` to `toMS`
+        var countIn = 0                 // lines from `fromMS` to `toMS`
+        var slots = 0
+        var startSeen = 0, endSeen = 0     // candidate lines of each part, decoded or not (budget only)
+    }
+
+    /// (flight-recorder 2 review, must-fix 1) What `block` may decode: the oldest lines before `startTo`
+    /// up to `startBytes` raw bytes, and the newest from `endFrom` up to `endBytes`. Raw bytes are read from
+    /// the slot headers, so a ring full of lines costs no more than the 256 KB the block can show.
+    struct Budget { let startTo: UInt64, endFrom: UInt64, startBytes: Int, endBytes: Int }
+
+    /// The ring file, read once per block (a plain read, not mapped: Wine may replace the file at the next start).
+    static func read() -> Data? {
+        guard let url, let data = try? Data(contentsOf: url), data.count >= 4096 else { return nil }
+        return data
+    }
+
+    /// One pass over the slots: header numbers for all, and only the lines from `fromMS` to `toMS` that
+    /// `budget` allows are turned into text (oldest first). (flight-recorder 2 review 1: never decode
+    /// the whole run.)
+    static func scan(_ data: Data, fromMS: UInt64, toMS: UInt64, budget: Budget? = nil) -> Scan {
+        data.withUnsafeBytes { raw in
+            var s = Scan()
             func u32(_ at: Int) -> UInt32 { raw.loadUnaligned(fromByteOffset: at, as: UInt32.self) }
             func u64(_ at: Int) -> UInt64 { raw.loadUnaligned(fromByteOffset: at, as: UInt64.self) }
-            guard u32(0) == 0x3152464d, u32(4) == 512, u32(12) == 1 else { return ([], 0, 0, 0) }
-            let slots = Int(u32(8)), written = u64(16), opened = u64(24)
-            guard slots > 0, 4096 + slots * 512 <= raw.count else { return ([], 0, 0, 0) }
-            var out: [Line] = []
-            var newest: UInt64 = 0
+            guard u32(0) == 0x3152464d, u32(4) == 512, u32(12) == 1 else { return s }
+            let slots = Int(u32(8))
+            s.written = u64(16); s.opened = u64(24); s.slots = slots
+            guard slots > 0, 4096 + slots * 512 <= raw.count else { return s }
+            struct Cand { let seq: UInt64; let ms: UInt64; let at: Int; let len: Int }
+            var starts: [Cand] = [], ends: [Cand] = []
             for i in 0..<slots {
                 let at = 4096 + i * 512
                 let seq = u64(at)
                 // A slot holds line seq-1 at index (seq-1) % slots; anything else is torn or stale.
-                guard seq != 0, seq <= written, Int((seq - 1) % UInt64(slots)) == i else { continue }
+                guard seq != 0, seq <= s.written, Int((seq - 1) % UInt64(slots)) == i else { continue }
                 let ms = u64(at + 8)
-                newest = max(newest, ms)
+                s.newest = max(s.newest, ms)
+                s.oldestAll = min(s.oldestAll, ms)
                 guard ms >= fromMS, ms <= toMS else { continue }   // time first: only these are decoded
+                s.countIn += 1
+                s.oldestIn = min(s.oldestIn, ms)
+                guard let b = budget else { continue }   // nothing is decoded without a budget
                 let len = min(Int(raw.loadUnaligned(fromByteOffset: at + 16, as: UInt16.self)), 492)
-                let bytes = UnsafeRawBufferPointer(rebasing: raw[(at + 20)..<(at + 20 + len)])
-                out.append(Line(seq: seq, ms: ms, text: String(decoding: bytes, as: UTF8.self)))
+                if ms < b.startTo { starts.append(Cand(seq: seq, ms: ms, at: at, len: len)) }
+                else if ms >= b.endFrom { ends.append(Cand(seq: seq, ms: ms, at: at, len: len)) }
             }
-            out.sort { $0.seq < $1.seq }
-            return (out, written, opened, newest)
+            guard let b = budget else { return s }
+            s.startSeen = starts.count; s.endSeen = ends.count
+            var chosen: [Cand] = []
+            var used = 0
+            for c in starts.sorted(by: { $0.seq < $1.seq }) { if used >= b.startBytes { break }; chosen.append(c); used += c.len }
+            used = 0
+            for c in ends.sorted(by: { $0.seq > $1.seq }) { if used >= b.endBytes { break }; chosen.append(c); used += c.len }
+            for c in chosen {
+                let bytes = UnsafeRawBufferPointer(rebasing: raw[(c.at + 20)..<(c.at + 20 + c.len)])
+                s.lines.append(Line(seq: c.seq, ms: c.ms, text: String(decoding: bytes, as: UTF8.self)))
+            }
+            s.lines.sort { $0.seq < $1.seq }
+            return s
         }
     }
 
     static func ms(_ date: Date) -> UInt64 { UInt64(max(0, date.timeIntervalSince1970 * 1000)) }
 
-    /// The block for the log, "" when off or nothing is in the window. `died`: the run's end is the
-    /// ring's newest line, and nothing older than the launch that wrote it.
-    static func block(from: Date?, to: Date = Date(), died: Bool = false, why: String) -> String {
-        guard enabled else { return "" }
-        var toMS = ms(to) + 2000
-        var fromMS = from.map(ms) ?? 0
-        if died {
-            // First pass for the newest line and the launch it came from.
-            let probe = lines(fromMS: UInt64.max, toMS: UInt64.max)
-            guard probe.newest > 0 else { return "" }
-            toMS = probe.newest
-            fromMS = max(fromMS, probe.opened)
-        }
-        fromMS = max(fromMS, toMS > UInt64(window * 1000) ? toMS - UInt64(window * 1000) : 0)
-        let (picked, written, _, _) = lines(fromMS: fromMS, toMS: toMS)
-        guard !picked.isEmpty else { return "" }
+    /// Up to `cap` bytes of `picked` as log lines, scrubbed, repeats counted. `keepEnd`: the cap keeps the
+    /// newest lines, else the oldest. Returns the lines, how many ring lines went in and how many were cut.
+    static func render(_ picked: [Line], cap: Int, keepEnd: Bool) -> (lines: [String], shown: Int, cut: Int) {
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.dateFormat = "HH:mm:ss.SSS"
-        // Newest first, so the cap keeps the end; reversed at the end.
         var body: [String] = []
         var size = 0, shown = 0, cut = 0
         var last: String?
         var repeats = 0
+        let note = keepEnd ? "below" : "above"
         func flushRepeat() {
-            if repeats > 0 { body.append("    (the line below \(repeats) more time\(repeats == 1 ? "" : "s"))"); repeats = 0 }
+            if repeats > 0 { body.append("    (the line \(note) \(repeats) more time\(repeats == 1 ? "" : "s"))"); repeats = 0 }
         }
-        for line in picked.reversed() {
-            if size >= maxBytes { cut += 1; continue }
+        for line in keepEnd ? picked.reversed() : picked {
+            if size >= cap { cut += 1; continue }
             let stamp = "[\(clock.string(from: Date(timeIntervalSince1970: Double(line.ms) / 1000)))" + tag
             // A slot can hold several lines of one trace: each gets the tag.
-            for part in line.text.split(separator: "\n", omittingEmptySubsequences: true).reversed() {
+            let parts = line.text.split(separator: "\n", omittingEmptySubsequences: true)
+            for part in keepEnd ? parts.reversed() : parts {
                 let text = PrivacyScrub.line(String(part))
                 if text == last { repeats += 1; continue }
                 flushRepeat()
@@ -1338,10 +1368,79 @@ enum FlightRecorder {
             shown += 1
         }
         flushRepeat()
-        var head = "=== Flight recorder (\(why)): Wine's extra traces, up to the last \(Int(window)) s, \(shown) lines"
-        if cut > 0 { head += ", \(cut) older lines left out (256 KB cap)" }
-        head += "; \(written) lines recorded since the ring was made ==="
-        return ([head] + body.reversed() + ["=== end of flight recorder ==="]).joined(separator: "\n") + "\n"
+        return (keepEnd ? body.reversed() : body, shown, cut)
+    }
+
+    /// The block for the log, "" when off or nothing is in the window. (flight-recorder 2) Two parts: the
+    /// run's first `startWindow` s (adapter, device and driver setup, which a long run would push out of
+    /// the last minute) and its last `window` s. `died`: the run's end is the ring's newest line, and
+    /// nothing older than the launch that wrote it.
+    static func block(from: Date?, to: Date = Date(), died: Bool = false, withStart: Bool = true, why: String) -> String {
+        guard enabled, let data = read() else { return "" }
+        var toMS = ms(to) + 2000
+        var fromMS = from.map(ms) ?? 0
+        if died {
+            // Header numbers only: the newest line and the launch it came from.
+            let probe = scan(data, fromMS: UInt64.max, toMS: UInt64.max)
+            guard probe.newest > 0 else { return "" }
+            toMS = probe.newest
+            fromMS = max(fromMS, probe.opened)
+        }
+        let endFrom = max(fromMS, toMS > UInt64(window * 1000) ? toMS - UInt64(window * 1000) : 0)
+        // Pass 1, nothing decoded: where the run's kept lines begin.
+        let head = scan(data, fromMS: fromMS, toMS: toMS, budget: nil)
+        guard head.countIn > 0 else { return "" }
+        let first = head.oldestIn
+        let wantStart = startOn && withStart
+        let startTo = wantStart ? min(endFrom, first + UInt64(startWindow * 1000)) : first
+        // Pass 2: only the two parts are decoded, and only as many lines as the cap can show (raw bytes, with
+        // a quarter more for scrubbing and repeat folding).
+        let two = scan(data, fromMS: fromMS, toMS: toMS,
+                       budget: Budget(startTo: startTo, endFrom: endFrom, startBytes: wantStart ? startBytes * 5 / 4 : 0, endBytes: maxBytes * 5 / 4))
+        let startPart = wantStart ? two.lines.filter { $0.ms < startTo } : []
+        let endPart = two.lines.filter { $0.ms >= endFrom }
+        let startLeft = wantStart ? two.startSeen - startPart.count : 0   // in the ring, not decoded (over the cap)
+        let endLeft = two.endSeen - endPart.count
+        guard !startPart.isEmpty || !endPart.isEmpty else { return "" }
+        // The ring went round during the run: its oldest kept line is newer than the run's start.
+        let wrapped = head.written > UInt64(head.slots) && head.oldestAll > fromMS && from != nil
+        var out = ["=== Flight recorder (\(why)): Wine's extra traces; \(head.written) lines recorded since the ring was made ==="]
+        var startUsed = 0
+        if !startPart.isEmpty {
+            let r = render(startPart, cap: startBytes, keepEnd: false)
+            let label = wrapped ? "the oldest \(Int(startWindow)) s still kept (the ring went round; the run's very start is gone)"
+                                : "the run's first \(Int(startWindow)) s"
+            out.append("--- \(label): \(r.shown) lines" + (r.cut + startLeft > 0 ? ", \(r.cut + startLeft) later lines left out (cap)" : "") + " ---")
+            out += r.lines
+            startUsed = r.lines.reduce(0) { $0 + $1.utf8.count + 1 }
+            let skipped = head.countIn - two.startSeen - two.endSeen
+            if skipped > 0 { out.append("--- \(skipped) lines between the two parts left out ---") }
+        }
+        if !endPart.isEmpty {
+            let r = render(endPart, cap: max(maxBytes - startUsed, maxBytes - startBytes), keepEnd: true)
+            out.append("--- the last \(Int(window)) s: \(r.shown) lines" + (r.cut + endLeft > 0 ? ", \(r.cut + endLeft) older lines left out (cap)" : "") + " ---")
+            out += r.lines
+        }
+        out.append("=== end of flight recorder ===")
+        return out.joined(separator: "\n") + "\n"
+    }
+
+    /// (flight-recorder 2 review 4) Every write of a block into madeira-log.txt goes through this queue, so a
+    /// hang dump still being made lands before the run's [run-end] line.
+    static let queue = DispatchQueue(label: "madeira.flight-recorder", qos: .utility)
+    private static var endedAt: Date?   // only touched on `queue`
+
+    /// A game stopped drawing (SessionSummary's hang detector): the last 60 s of this session, now.
+    static func hangDump(started: Date, seconds: Int) {
+        queue.async {
+            // (must-fix 4) The run this stall belongs to already ended: its block and [run-end] are written, so a
+            // dump now would land under no run or the next one.
+            if let e = endedAt, e >= started { return }
+            let text = block(from: started.addingTimeInterval(-5), withStart: false, why: "no new frame for \(seconds) s")
+            guard !text.isEmpty else { return }
+            LogStore.shared.flushRepeats()
+            append(text, to: LogStore.shared.logURL)
+        }
     }
 
     /// Appends `text` to a log file with O_APPEND, so Wine's own appends are never overwritten.
@@ -1357,12 +1456,19 @@ enum FlightRecorder {
     /// A run ended: its last 60 s into madeira-log.txt (before its [run-end] line). Only the
     /// lines in the window are decoded and at most 256 KB scrubbed, so this stays short.
     static func runEnded(started: Date) {
+        queue.sync { endedAt = Date() }   // a hang dump still being written goes first; later ones are dropped
         let text = block(from: started.addingTimeInterval(-5), why: "the end of this game run")
         guard !text.isEmpty else { LogStore.shared.log("[flight-recorder] nothing recorded for this run"); return }
         LogStore.shared.flushRepeats()   // a held-back repeat count belongs before the block
         append(text, to: LogStore.shared.logURL)
         LogStore.shared.log("[flight-recorder] \(text.utf8.count) bytes copied into the log")
+        // (must-fix 2) MADEIRA_FLIGHT_GPU was on but the ring was not recording (Wine's flight_init failed after the
+        // bridge's checks: write/mmap error), so DXMT's debug lines went to the log. They were dropped from the live
+        // view (LogStore); the file still has them.
+        let n = LogStore.dxmtDropped.exchange()
+        if n > 0 { LogStore.shared.log("[flight-recorder] \(n) DXMT debug lines reached the log while the ring was not recording (MADEIRA_FLIGHT_GPU is on); they were left out of the live view. Turn env.MADEIRA_FLIGHT_GPU off.", level: .info) }
     }
+
 
     /// Madeira died while a game ran: the ring's last 60 s go to the end of madeira-log.prev.txt.
     static func lastRunDied() {

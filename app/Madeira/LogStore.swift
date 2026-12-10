@@ -309,6 +309,18 @@ final class LogStore: ObservableObject {
         stateLock.unlock()
     }
 
+    /// (flight-recorder 2, must-fix 2) MADEIRA_FLIGHT_GPU on: the bridge expects DXMT debug lines in the flight ring.
+    static var gpuOn: Bool {   // read when a DXMT line shows up (a game line sets it after launch), not cached
+        guard let v = getenv("MADEIRA_FLIGHT_GPU") else { return false }
+        return ["1", "on", "true", "yes"].contains(String(cString: v).lowercased())
+    }
+    final class DropCounter {
+        private let lock = NSLock(); private var n = 0
+        func add() { lock.lock(); n += 1; lock.unlock() }
+        func exchange() -> Int { lock.lock(); defer { lock.unlock() }; let v = n; n = 0; return v }
+    }
+    static let dxmtDropped = DropCounter()
+
     /// Filter rules for raw lines. Anything that returns true is dropped
     /// before signature canonicalization.
     private func shouldDropLine(_ raw: String) -> Bool {
@@ -317,6 +329,10 @@ final class LogStore: ObservableObject {
         // dup2'd to the log fd, which then goes through Wine's file trace).
         // The signal lives in the original log lines, not these wrappers.
         if raw.contains("] [flight] ") { return true }   // (flight-recorder) the copied block: read it in the file (literal = FlightRecorder.tag, so host tests need no LogTrail.swift)
+        // (flight-recorder 2, must-fix 2) With MADEIRA_FLIGHT_GPU on, DXMT debug lines belong in the ring. One that
+        // reaches the log means the ring is not recording: do not parse a line per draw (the 1.35 s/frame class).
+        // Counted here (no LogTrail.swift needed by host tests), reported by FlightRecorder.runEnded.
+        if raw.contains("trace:dxmt: ") && Self.gpuOn { Self.dxmtDropped.add(); return true }
         if raw.contains("trace:file:WriteFile") { return true }
         if raw.contains("trace:file:NtWriteFile") { return true }
         if raw.contains("SysCall  NtWriteFile") { return true }

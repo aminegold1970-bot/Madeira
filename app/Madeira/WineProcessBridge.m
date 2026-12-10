@@ -29,6 +29,7 @@ void wine_session_quit_asked(void) { __atomic_store_n(&g_madeira_quit_asked, 1, 
 #include "../../build/madeira_cfg.h"   /* ml1095: one config file */
 #include "../../build/madeira_redact.h"   /* the arguments are logged with credential-like values redacted */
 #include <sys/stat.h>
+#include <sys/statvfs.h>   /* (flight-recorder 2) free space check, as Wine's flight_init does */
 #include <pwd.h>
 #include <limits.h>
 #include <string.h>
@@ -2674,6 +2675,42 @@ static void *wine_process_thread(void *arg) {
                 if (!getenv("DXMT_IOS_CACHE_DIR")) {
                     setenv("DXMT_IOS_CACHE_DIR", "1", 0);
                     fprintf(stderr, "[madeira-env] DXMT_IOS_CACHE_DIR=1 (default: shader caches under Library/Caches)\n");
+                }
+                /* (flight-recorder 2) OPT IN: env.MADEIRA_FLIGHT_GPU = 1 sends DXMT's debug lines
+                 * (dxmt-patches/0003 gives them a "trace:dxmt: " Wine header) into the flight ring,
+                 * not the log. Off by default: DXMT's "no rendering attachment" debug line can fire
+                 * on every draw (formatting cost on the render thread, and it would push the last 60 s
+                 * out of the 8 MB ring). A cfg or game line that sets DXMT_LOG_LEVEL wins.
+                 * "ring" mirrors Wine's flight_init (debug.c): switches, HOME, 256 MB free + the file.
+                 * VKD3D_DEBUG is NOT set: Wine's built-in vkd3d (wined3d, d3d9/ddraw on Zink) reads it
+                 * too and prints with no Wine header, so its warn lines would land straight in the log. */
+                {
+                    const char *fl = getenv("MADEIRA_FLIGHT"), *gpu = getenv("MADEIRA_FLIGHT_GPU");
+                    const char *vb = getenv("MADEIRA_DEBUG_VERBOSE"), *home = getenv("HOME");
+                    const char *own = getenv("DXMT_LOG_LEVEL");
+                    int ring = !(fl && (fl[0] == '0' || !strcasecmp(fl, "off") || !strcasecmp(fl, "false") || !strcasecmp(fl, "no")))
+                               && !(vb && vb[0] && vb[0] != '0') && home && home[0];
+                    if (ring) {
+                        struct statvfs sv;
+                        ring = statvfs(home, &sv) == 0 && (uint64_t)sv.f_bavail * sv.f_frsize >= (264ull << 20);
+                    }
+                    int want = gpu && (!strcmp(gpu, "1") || !strcasecmp(gpu, "on") || !strcasecmp(gpu, "true") || !strcasecmp(gpu, "yes"));
+                    if (ring && own && own[0]) {
+                        /* A DXMT_LOG_LEVEL someone set on purpose: its lines stay in the log as they did
+                         * before 0003, unless they asked for the ring with MADEIRA_FLIGHT_GPU = 1. */
+                        if (!want) {
+                            const char *wd = getenv("WINEDEBUG");
+                            char buf[1024];
+                            snprintf(buf, sizeof buf, "%s%strace+dxmt", wd && wd[0] ? wd : "", wd && wd[0] ? "," : "");
+                            setenv("WINEDEBUG", buf, 1);
+                            fprintf(stderr, "[madeira-env] flight recorder: DXMT_LOG_LEVEL=%s set by config, its lines stay in the log (trace+dxmt)\n", own);
+                        }
+                    } else if (ring && want) {
+                        setenv("DXMT_LOG_LEVEL", "debug", 0);
+                        fprintf(stderr, "[madeira-env] flight recorder: DXMT_LOG_LEVEL=debug (DXMT debug lines go to the ring)\n");
+                    } else if (want) {
+                        fprintf(stderr, "[madeira-env] flight recorder: MADEIRA_FLIGHT_GPU ignored (the ring is off or there is too little free space)\n");
+                    }
                 }
             }
         }

@@ -119,6 +119,8 @@ final class SessionSummary {
         generation += 1
         self.title = title.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
         tally = Tally()
+        hangOn = MadeiraConfig.flag("MADEIRA_HANG_DUMP")
+        startedAt = Date(); framelessSeconds = 0; hangReported = false; hangDumps = 0   // (flight-recorder 2) per session
         lastFrames = madeira_shown_frame_count()
         lastTickNS = Self.nowNS(); resumeNS = 0
         active = UIApplication.shared.applicationState == .active
@@ -167,6 +169,7 @@ final class SessionSummary {
         guard active else { tally.addAway(span); return }
         guard span <= 3 else {   // never fold a long stretch into one rate
             tally.addUnsampled(span); resumeNS = now   // and no frame across it counts as a hitch
+            framelessSeconds = 0   // (flight-recorder 2) a gap the timer missed is not counted as a hang
             return
         }
         let fps = Int((Double(newFrames) * 1_000_000_000 / Double(elapsedNS)).rounded())
@@ -203,6 +206,42 @@ final class SessionSummary {
                   sinceLastFrameMS: sinceLastMS, memoryMB: Self.footprintMB(),
                   thermal: ProcessInfo.processInfo.thermalState.rawValue)
         if tally.seconds / 60 > before / 60 { LogStore.shared.log(tally.line(title: title, final: false)) }
+        hangCheck(newFrames: newFrames, span: span)
+    }
+
+    // (flight-recorder 2, hang detector) A game that was drawing and then shows no new frame for
+    // `hangSeconds` (Madeira in front, timer running): say so in the log and copy the flight recorder's last
+    // 60 s there right away, so a hang has its last minute in the log even if it is then swiped away or ended
+    // by iOS. Every stall is logged (info, not an error: a loading screen that presents nothing that long counts too);
+    // the copy happens at most `maxHangDumps` times per session. "frames again" when it comes back.
+    // Not seen: games whose frames madeira_shown_frame_count does not count (they never had a moving second),
+    // and a hang that blocks Madeira's own main thread (this timer stops too). Time away and gaps the timer
+    // missed reset the count. Off switch: env.MADEIRA_HANG_DUMP = 0 (read at each session start).
+    static let hangSeconds = 20
+    static let maxHangDumps = 3
+    private var hangOn = true
+    private var startedAt = Date()
+    private var framelessSeconds = 0
+    private var hangReported = false
+    private var hangDumps = 0
+
+    private func hangCheck(newFrames: Int, span: Int) {
+        guard hangOn else { return }
+        if newFrames > 0 {
+            if hangReported { LogStore.shared.log("[hang] \(title): frames again after \(framelessSeconds) s without one") }
+            framelessSeconds = 0; hangReported = false
+            return
+        }
+        guard tally.movingSeconds > 0 else { return }   // it never drew: a start, not a hang
+        framelessSeconds += span
+        guard !hangReported, framelessSeconds >= Self.hangSeconds else { return }
+        hangReported = true
+        let dump = hangDumps < Self.maxHangDumps
+        if dump { hangDumps += 1 }
+        LogStore.shared.log("[hang] \(title): no new frame for \(framelessSeconds) s after it had been drawing"
+                            + (dump ? " (#\(hangDumps), flight recorder copied below)" : " (copy limit of \(Self.maxHangDumps) reached)"),
+                            level: .info)
+        if dump { FlightRecorder.hangDump(started: startedAt, seconds: framelessSeconds) }
     }
 
     /// Back to the active app: the time away was booked when it resigned and by the samples since; start counting afresh.
@@ -213,6 +252,7 @@ final class SessionSummary {
         lastTickNS = Self.nowNS()
         resumeNS = lastTickNS
         lastFrames = madeira_shown_frame_count()
+        framelessSeconds = 0   // (flight-recorder 2) time away is not a hang
     }
 
     /// phys_footprint, the number iOS ends the app on (as FPSOverlay reads it).
