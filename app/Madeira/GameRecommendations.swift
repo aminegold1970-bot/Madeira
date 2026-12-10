@@ -1133,6 +1133,21 @@ enum GameRecommendations {
         env.MADEIRA_D3D11_NO_VIDEO_DEVICE = 1
         """)
 
+    /// Hollow Knight: Silksong (Steam 1030300): Unity 64-bit, same video wall as The Planet Crafter. Without the
+    /// 64-bit media parser its New Game screen stayed black 3+ min (0xc00d36bb "WindowsVideoMedia error", 0.2.183
+    /// iPad, Nov 30 2026); with these lines the opening scene drew at 60 FPS in about 60 s (one run, Dec 1 2026).
+    /// Off for this game: env.MADEIRA_WG_64BIT = 0.
+    static let hollowKnightSilksong = GameRecommendation(
+        id: "hollow-knight-silksong", title: "Hollow Knight: Silksong", version: 1,
+        config: """
+        # Madeira's recommended settings for Hollow Knight: Silksong.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_WG_64BIT = 1
+        env.MADEIRA_WG_VIDEO_FORMAT = argb32
+        env.MADEIRA_D3D11_NO_VIDEO_DEVICE = 1
+        """)
+
     /// (halo-steam-compat-appid) Halo: The Master Chief Collection (Steam App ID 976730). The standard line plus
     /// STEAM_COMPAT_APP_ID, the variable Proton sets and Wine's Valve picks read: with it, msi's Halo HACK (pp-valve-wine-picks
     /// 0001) reports an older Windows version to MCC's redistributable installers. Nothing else in our Wine reads it. Only
@@ -1646,6 +1661,8 @@ extension GameRecommendations {
     static let steamTitles: [SteamTitle] = [
         SteamTitle(appIDs: [976730], folders: ["halo the master chief collection"],
                    programs: ["mcclauncher.exe", "mcc-win64-shipping.exe"], steamPrograms: [], list: haloMCC),
+        SteamTitle(appIDs: [1030300], folders: ["hollow knight silksong"],
+                   programs: ["hollow knight silksong.exe"], steamPrograms: [], list: hollowKnightSilksong),
         SteamTitle(appIDs: [1284190], folders: ["the planet crafter"],
                    programs: ["planet crafter.exe"], steamPrograms: [], list: planetCrafter),
         SteamTitle(appIDs: [986800], folders: ["avicii - invector"],
