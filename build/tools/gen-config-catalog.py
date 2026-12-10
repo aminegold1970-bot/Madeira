@@ -155,6 +155,10 @@ OVERLAY = {
     # (dock-install-dir-samefile) build/dock-patches/0009 (madeira-dock src/launch.c).
     "env.MADEIRA_DOCK_INSTALL_DIR_SAMEFILE": {"category": "Steam & Dock", "title": "Dock: accept the install folder when Steam names the same folder another way", "kind": "bool", "default": "1",
                 "note": "Default on. Fixes Dock result 41 (launch-install-directory-mismatch) for games on an external drive (187/188): when Valve's client gives the install folder with other text than C:\\External\\..., the Dock opens both and accepts them only if they are the same directory (volume + file index). The lengths and common prefix are logged as numbers. 0: text-only check, as before."},
+    # (dock-wait-library) build/dock-patches/0011 (madeira-dock src/launch.c).
+    "env.MADEIRA_DOCK_WAIT_LIBRARY": {"category": "Steam & Dock", "title": "Dock: wait for Steam to load the drive library", "kind": "bool", "default": "0",
+                "note": "Internal test builds turn it on. When Steam names a folder that does not exist while the game is on the drive (code 41), "
+                        "Dock keeps asking for up to 60 s. env.MADEIRA_DOCK_WAIT_LIBRARY = 0 turns it off."},
     "env.MADEIRA_DOCK_STEAM_RUN": {"category": "Steam & Dock", "kind": "bool", "default": "1",
                 "note": "On by default: when a game in a Madeira Dock session asks Steam to start another game "
                         "(steam.exe with steam://run/<App ID>, as Black Ops II's campaign does for Zombies), "
@@ -1797,6 +1801,7 @@ TEST_DEFAULTS = {
     # every game: log only, or inert by itself
     "env.MADEIRA_LOG_OUTBOX": ("1", "safe"),                  # log-outbox: test builds send their logs; public builds off
     "env.MADEIRA_MANIFEST_KEEP": ("1", "safe"),               # manifest-keep: read side only, keeps a game listed when its record is unreadable
+    "env.MADEIRA_DOCK_WAIT_LIBRARY": ("1", "safe"),           # dock-wait-library: acts only where the launch would stop with code 41
     # per game: traces
     "env.DXMT_D11_TEX_TRACE": ("1", "safe", "exe:t6sp.exe exe:t6mp.exe exe:t6zm.exe steam:202970 steam:202990 steam:212910"),
     "env.MADEIRA_NEEDLE_SCAN": ("1", "safe", _BO3),

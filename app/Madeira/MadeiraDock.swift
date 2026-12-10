@@ -520,6 +520,9 @@ enum MadeiraDock {
         "ceg-finished-jobs", "ceg-result", "ceg-already-prepared", "ceg-disabled", "ceg-unsupported-client",
         "ceg-scm", "ceg-scm-started", "ceg-scm-error", "ceg-service-registered", "ceg-service-install", "ceg-service-start", "ceg-service-start-retry", "ceg-service-stop", "ceg-scm-stopped",
         "game-scm", "game-scm-services", "game-scm-timeout", "launch-keep-alive", "launch-keep-alive-held",
+        "launch-library-wait", "launch-library-wait-ready", "launch-library-wait-seconds", "launch-library-loaded-apps",
+        "external-library-not-loaded", "external-library-loaded-without-app", "launch-library-lists-app",
+        "launch-library-records-listed", "launch-library-records-readable", "launch-library-records-unopened", "launch-library-records-open-error",
         "shutdown-begin", "shutdown-complete", "host-crash-report", "host-unhandled-exception", "probe-result"]
     /// The host's report rounds (madeira-dock src/main.c).
     static let reportRounds: Set<String> = ["ml1820", "ml1830", "ml1860", "ml1870", "ml1970", "ml1990", "ml2000", "ml2011", "ml2015", "ml2016", "ml2020"]
