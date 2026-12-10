@@ -264,6 +264,7 @@ enum CrashReports {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent("pending-\(UUID().uuidString).json")
         try? body.write(to: file, options: .atomic)
+        LogOutbox.shared.enqueue(kind: "crash-report", data: body, game: request.game ?? "", contentType: "application/json")
         upload(body, key: key, file: file, what: request.kind)
     }
 
@@ -345,7 +346,11 @@ struct CrashReportsSection: View {
 
             }
         } footer: {
-            Text("When Madeira crashes, freezes or logs an error, a short report goes to Sentry the next time it opens, with all personal details taken out.")
+            if LogOutbox.enabled {
+                Text(L("When Madeira crashes, freezes or logs an error, a short report goes to the Madeira team's server on Cloudflare the next time it opens. When a game stops by itself, its logs go there too. Personal details are taken out first."))
+            } else {
+                Text("When Madeira crashes, freezes or logs an error, a short report goes to the Madeira team's server on Cloudflare the next time it opens, with all personal details taken out.")
+            }
         }
     }
 }

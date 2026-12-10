@@ -1019,14 +1019,17 @@ struct LibraryEntry: Codable, Identifiable {
         }
         madeira_set_vsync_locked(effectiveFPSMode)
         // This game's own lines; a launch without any unsets the previous game's.
+        var gameLines: [String: String] = [:]
         do {
             let pairs = try MadeiraConfig.applyGame(gameConfigText)
+            gameLines = pairs
             if !pairs.isEmpty {
                 LogStore.shared.log("[game-cfg] " + pairs.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
             }
         } catch {
             LogStore.shared.log("[game-cfg] this game's config could not be written: \(error.localizedDescription)")
         }
+        TestDefaults.logFixesForGame(gameLines)   // [fixes] in this game's own log
         fputs("[frontend] launch profile applied\n", stderr)
         if usesLaunchOptions {
             fputs("[library] ml1163 start=\(runsInDesktop ? "desktop" : "direct") batch=\(isBatch ? 1 : 0) services=\(servicesScript != nil ? 1 : 0) cwd=\(launchDirectory)\n", stderr)

@@ -84,6 +84,7 @@ struct MadeiraApp: App {
                     AchievementWatcher.shared.start()             // unlock banners from Steam's stats files (SteamAchievements.swift)
                     ClaudeHelp.install()                          // the fixes guide beside madeira-log.txt (ClaudeHelp.swift)
                     LogTrail.install()                            // presses, focus, screens, taps, start steps (LogTrail.swift)
+                    LogOutbox.shared.start()                      // (log-outbox) saved logs go out until the server has them
                     CrashReports.start()                          // crashes, freezes and own errors go to the team (CrashReports.swift)
                     GetHelpUpload.resendLate()                    // (late-zip) Get Help zips Madeira closed before sending (GetHelpView.swift)
                     SharedConfigs.refresh()                       // (shared-configs) approved settings from other players (SharedConfigs.swift)

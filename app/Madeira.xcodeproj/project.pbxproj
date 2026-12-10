@@ -222,6 +222,7 @@
 		A1F00A02 /* PadHighlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F00A02 /* PadHighlight.swift */; };
 		B1F00A03 /* MadeiraIsland.png in Resources */ = {isa = PBXBuildFile; fileRef = B2F00A03 /* MadeiraIsland.png */; };
 		A1000E71 /* LogTrail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E71 /* LogTrail.swift */; };
+		A1000FE1 /* LogOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FE1 /* LogOutbox.swift */; };
 		A1000FA1 /* LogSlim.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000FA1 /* LogSlim.swift */; };
 		A1000D71 /* DirectXPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000D71 /* DirectXPill.swift */; };
 		A1000F1A /* FluxLook.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000F1A /* FluxLook.swift */; };
@@ -561,6 +562,7 @@
 		A2F00A02 /* PadHighlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadHighlight.swift; sourceTree = "<group>"; };
 		B2F00A03 /* MadeiraIsland.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = MadeiraIsland.png; sourceTree = "<group>"; };
 		A2000E71 /* LogTrail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LogTrail.swift"; sourceTree = "<group>"; };
+		A2000FE1 /* LogOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LogOutbox.swift"; sourceTree = "<group>"; };
 		A2000FA1 /* LogSlim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LogSlim.swift"; sourceTree = "<group>"; };
 		A2000D71 /* DirectXPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DirectXPill.swift"; sourceTree = "<group>"; };
 		A2000F1A /* FluxLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FluxLook.swift"; sourceTree = "<group>"; };
@@ -846,6 +848,7 @@
 				A2F00A02 /* PadHighlight.swift */,
 				B2F00A03 /* MadeiraIsland.png */,
 				A2000E71 /* LogTrail.swift */,
+				A2000FE1 /* LogOutbox.swift */,
 				A2000FA1 /* LogSlim.swift */,
 				A2000D71 /* DirectXPill.swift */,
 				A2000F1A /* FluxLook.swift */,
@@ -1357,6 +1360,7 @@
 				A1F00A01 /* NewLook.swift in Sources */,
 				A1F00A02 /* PadHighlight.swift in Sources */,
 				A1000E71 /* LogTrail.swift in Sources */,
+				A1000FE1 /* LogOutbox.swift in Sources */,
 				A1000FA1 /* LogSlim.swift in Sources */,
 				A1000D71 /* DirectXPill.swift in Sources */,
 				A1000F1A /* FluxLook.swift in Sources */,

@@ -40,7 +40,7 @@ enum RemoteRecs {
     /// Game lists from the Get Help server. 0 turns it off (behaviour identical to the built-in lists only).
     static let enabled = MadeiraConfig.flag("MADEIRA_REMOTE_RECS")
     static let refreshEvery: TimeInterval = 3600
-    static let maxEntries = 60
+    static let maxEntries = 200
     static let staleAfterDays = 45
     /// A kept file older than this is not used (a device that never reached the server must not hold an old list for ever).
     static let expireAfterDays = 120

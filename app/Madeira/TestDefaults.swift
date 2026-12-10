@@ -2,8 +2,9 @@
 // Copyright 2026 ft7t8drgwf-wq
 // Madeira Converter Exception: see LICENSE-EXCEPTION.md
 //
-//  (test-defaults) Cameron's standing rule, Dec 6 2026 (job L): in INTERNAL TEST builds every queued fix starts ON.
-//  Public builds keep the normal defaults.
+//  (test-defaults) Cameron's rule 3, Dec 9 2026 (job T; replaces Dec 6 "every fix ON"): in INTERNAL TEST builds a risky
+//  or game-specific fix is OFF and starts ON only for its games; only pure logging / inert features are ON for every
+//  game. Public builds keep the normal defaults.
 //
 //  The public-ID IPA is a restamp of the SAME binary (bundle id only), so the choice keys off a build stamp, not the
 //  code: Info.plist `MadeiraTestBuild` = 1 in the internal iPhone/iPad IPAs, 0 (or absent) in the public restamp
@@ -19,10 +20,10 @@
 //    - a line in a game's own config wins (exported with overwrite at launch);
 //    - the team's kill list wins (it ran first and set "0"; overwrite = 0 keeps it);
 //    - names the launch sets per game (WineProcessBridge per_launch) are never touched.
-//  Job L change (Dec 6): traces/diagnostics start ON only for the games they were written for. Such an option has
+//  Per game: such an option has
 //  testGames ("exe:re9.exe steam:311210"); it is not set at app start but at each launch (applyForGame, from
 //  LibraryEntry.applyEnvironment): set for a matching game, removed again for the next game if this set it. A config
-//  line, the game's own lines and the kill list still win. Behaviour fixes stay global.
+//  line, the game's own lines and the kill list still win.
 //  Off: env.MADEIRA_TEST_DEFAULTS = 0 (madeira.cfg) makes a test build read the public defaults.
 //  Logs: [test-defaults] ...
 
@@ -127,21 +128,22 @@ enum TestDefaults {
             setForGame.insert(w.name)
             on.append("\(w.name)=\(w.value)")
         }
-        if !on.isEmpty { say("[test-defaults] test build: traces for this game ON: " + on.joined(separator: " ")) }
+        if !on.isEmpty { say("[test-defaults] test build: for this game ON: " + on.joined(separator: " ")) }
     }
 
     // MARK: [fixes] startup line (job N, part B)
 
     /// `[fixes] build <N> stamp=<0|1>: <X> on, <Y> off; off: <list>` over the catalog's fix switches (the options with a
     /// test default). A per-game trace counts as on in a test build (it starts for its games) and is listed after.
+    /// atLaunch: a game is starting, applyForGame has run, so a per-game switch counts only if it is really set.
     static func fixesLine(build: String, isTest: Bool, enabled: Bool, options: [ConfigOption],
-                          cfgLine: (String) -> String?, current: (String) -> String?) -> String {
+                          cfgLine: (String) -> String?, current: (String) -> String?, atLaunch: Bool = false) -> String {
         var on = 0, off: [String] = [], perGame = 0
         for o in options where !o.testDefault.isEmpty && o.key.hasPrefix("env.") {
             let name = String(o.key.dropFirst(4))
             if let v = cfgLine(o.key) ?? current(name) {
                 if ["", "0", "off", "no", "false"].contains(v.lowercased()) { off.append(name) } else { on += 1 }
-            } else if isTest && enabled && !o.testGames.isEmpty {
+            } else if !atLaunch && isTest && enabled && !o.testGames.isEmpty {
                 perGame += 1; on += 1
             } else if !["", "0", "off", "no", "false"].contains(o.defaultValue.lowercased()) {
                 on += 1
@@ -158,6 +160,15 @@ enum TestDefaults {
         let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "?"
         say(fixesLine(build: build, isTest: isTestBuild, enabled: enabled, options: ConfigCatalog.generated,
                       cfgLine: { MadeiraConfig.get($0) }, current: { getenv($0).map { String(cString: $0) } }))
+    }
+
+    /// In every game's log (the app-start line is written before the log file is open): the switches as this launch has
+    /// them. gameLines = the game's own config, which wins over everything.
+    static func logFixesForGame(_ gameLines: [String: String]) {
+        let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "?"
+        say(fixesLine(build: build, isTest: isTestBuild, enabled: enabled, options: ConfigCatalog.generated,
+                                      cfgLine: { gameLines[$0] ?? MadeiraConfig.get($0) },
+                                      current: { getenv($0).map { String(cString: $0) } }, atLaunch: true))
     }
 
     private static func say(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }

@@ -94,9 +94,11 @@ enum GetHelp {
 
     /// The player has seen what Get Help sends, and that reports are kept (keep-reports-30:
     /// a new key, so players who agreed to the old "only if ticked" screen see it once more).
+    /// (log-outbox) a new key while logs also go to the team, so the new wording is seen once.
+    private static var consentKey: String { LogOutbox.enabled ? "get-help-consented-3" : "get-help-consented-2" }
     static var consented: Bool {
-        get { defaults.bool(forKey: "get-help-consented-2") }
-        set { defaults.set(newValue, forKey: "get-help-consented-2") }
+        get { defaults.bool(forKey: consentKey) }
+        set { defaults.set(newValue, forKey: consentKey) }
     }
 
     // MARK: The report
@@ -147,6 +149,7 @@ enum GetHelp {
             return nil
         }
         let body = GetHelpCore.body(request)
+        LogOutbox.shared.enqueue(kind: "help-report", data: body, game: request.game, contentType: "application/json")
         let started = Date()
         LogStore.shared.log("[get-help] sent: \(request.game) (\(request.reason), \(body.count) bytes, keep \(request.keep_report ? 1 : 0))")
         let task = URLSession.shared.dataTask(with: GetHelpCore.urlRequest("help", key: key, body: body)) { data, response, error in
@@ -603,6 +606,10 @@ struct PlainDetails: View {
     /// From LogTrail: a game ended by itself (`why` says how), or Madeira closed while it ran.
     /// `cause`: the plain sentence for the alert (nil: the old fixed text).
     nonisolated static func stopped(title: String, windowsPath: String?, why: String, cause: String? = nil) {
+        // (log-outbox) its logs go to the team without a tap (Send crash reports off: not sent).
+        if LogOutbox.autoSend, !(offerChecks && isInstaller(windowsPath)) {
+            LogOutbox.sendRun(kind: "auto-logs", title: title, windowsPath: windowsPath ?? "")
+        }
         guard GetHelp.enabled, GetHelp.offers else { return }
         if offerChecks, isInstaller(windowsPath) {
             LogStore.shared.log("[get-help] offer: \(title) (\(why)): skipped, an installer or setup program")
@@ -906,7 +913,8 @@ struct GetHelpOffer: ViewModifier {
                         // stopped-smart's own sentence first; else (stopped-offer-checks) "before its window opened" when none showed.
                         Text(stoppedLead(center.offer) + (center.offer?.cause ?? (center.offer?.noWindow == true
                              ? L("It stopped before its window opened. Get Help looks at what happened and tells you what to try. It takes a few seconds.")
-                             : L("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds."))))
+                             : L("It closed unexpectedly. Get Help looks at what happened and tells you what to try. It takes a few seconds.")))
+                             + (LogOutbox.autoSend ? " " + L("Madeira is sending this run's logs to the Madeira team.") : ""))
                     }
             }
             // (fix-check) "Did the fix work?" after the next play since Apply.
@@ -1267,6 +1275,7 @@ enum GetHelpUpload {
                             stillRunning: running)
             // (late-zip) The zip waits in the pending folder until the server has it.
             let zip = made.map { keepZip($0, requestID) }
+            if let zip { LogOutbox.shared.enqueue(kind: "help-zip", fileAt: zip, game: title, id: requestID) }
             upload(zip: zip, requestID: requestID, key: key) { status, error in
                 let size = zip.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
                 LogStore.shared.log("[get-help] upload: \(size) bytes, HTTP \(status)\(error.map { ", \($0)" } ?? "")",
@@ -1804,8 +1813,14 @@ struct GetHelpSheet: View {
             .modifier(GetHelpButtonStyle(prominent: true))
             .disabled(report == nil)
             Button("See What's Sent") { seeReport = true }.disabled(report == nil)
-            Text("Your logs go to Sentry, with all personal details taken out.")
-                .font(.footnote).foregroundStyle(.secondary)
+            Group {
+                if LogOutbox.enabled {
+                    Text("Your report and logs are sent to the Madeira team's server on Cloudflare, with all personal details taken out. If a game stops by itself, its logs are sent without asking; Settings > Logs > Send crash reports turns that off.")
+                } else {
+                    Text("Your logs go to the Madeira team's server on Cloudflare, with all personal details taken out.")
+                }
+            }
+            .font(.footnote).foregroundStyle(.secondary)
         }
     }
 

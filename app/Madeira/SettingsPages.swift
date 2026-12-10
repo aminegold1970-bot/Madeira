@@ -376,7 +376,10 @@ struct SettingsCreditsSection: View {
             MadeiraCredit(name: "TheHadesc", handle: "TheHadesc", role: "Madeira Dock starts for games whose Steam launch entries do not start at zero, and a touch gamepad that survives the in-game keyboard")
             MadeiraCredit(name: "camhawk", handle: "insertfloppy", role: "Get Help, an in-app helper that suggests fixes for a player's game problems, Battle.net and mod support, the nightly test builds, and fixes that got many games running")
         } header: { Text("Credits") } footer: {
-            Text("Madeira is built on Wine, FEX-Emu, DXMT by Feifan He (3Shain) with the Direct3D 9 frontend by David Acevedo (dacevedo12), rpmalloc by Mattias Jansson, StikDebug, StikJIT and idevice. Thank you to everyone who contributes to these projects.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Madeira is built on Wine, FEX-Emu, DXMT by Feifan He (3Shain) with the Direct3D 9 frontend by David Acevedo (dacevedo12), rpmalloc by Mattias Jansson, StikDebug, StikJIT and idevice. Thank you to everyone who contributes to these projects.")
+                Text("Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games)")
+            }
         }
     }
 }

@@ -43,10 +43,10 @@ if a.steps:
     out.append('')
 
 tds = sorted((k, v) for k, v in gen.OVERLAY.items() if v.get('testDefault'))
-out.append(f'## Test build: {len(tds)} switches start ON (Info.plist MadeiraTestBuild = 1; public builds: normal defaults)')
+out.append(f'## Test build: {len(tds)} switches have a test default (Info.plist MadeiraTestBuild = 1; public builds: normal defaults)')
 for k, v in tds:
     risk = v.get('testRisk', '')
-    games = f' for {v["testGames"]} only (trace, per game)' if v.get('testGames') else ''
+    games = f' PER-GAME ON ({v["testGames"]})' if v.get('testGames') else ' GLOBAL ON'
     out.append(f'- {k} = {v["testDefault"]}{games}; off: {off_line(k, v["testDefault"])}' + (f'  [ON-RISKY: {risk[6:].strip(" :")}]' if risk.startswith('risky') else ''))
 out.append('')
 
@@ -57,7 +57,7 @@ if os.path.exists(a.inventory):
         for r in csv.DictReader(f, delimiter='\t'):
             if r.get('default') == 'OFF' and r['key'] not in on and not r.get('test_build', '').startswith('via '):
                 rest.append(r)
-out.append(f'## Still default-off in test builds ({len(rest)}): not turned on, with the reason')
+out.append(f'## OFF everywhere in test builds ({len(rest)}), with the reason')
 for r in sorted(rest, key=lambda r: (r.get('class', ''), r['key'])):
     out.append(f'- {r["key"]} [{r.get("class", "")}]: {r.get("test_build") or r.get("reason", "")}')
 pc = []

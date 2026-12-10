@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""(test-defaults, job L) Internal test builds start every queued fix ON; public builds keep the normal defaults.
+"""(test-defaults) Rule 3 (Dec 9): in internal test builds only log-only / inert switches are ON for every game; the rest
+start ON only for their own games; public builds keep the normal defaults.
 
 Source checks (every host): TestDefaults.apply runs right after KillList.apply in MadeiraApp.init; ConfigOption has a
 testDefault with a default of "" (so the catalog compiles either way); the generator renders it; every catalog
@@ -52,7 +53,6 @@ traces = [k for k, v in tds.items() if v.get('testRisk') == 'safe' and k in (
     'env.MADEIRA_GUEST_REGMEM', 'env.MADEIRA_KK_SHAPE_PROBE', 'env.MADEIRA_GL_TRAP_MISSING', 'env.MADEIRA_IMAGE_PATCH_TRACE')]
 nog = [k for k in traces if not re.fullmatch(r'(?:(?:exe:[A-Za-z0-9_.-]+\.exe|steam:\d+)[ ,]?)+', tds[k].get('testGames', ''))]
 check(len(traces) == 8 and not nog, 'job L change: every trace starts ON only for its games (exe:/steam: list)' + (f': {nog}' if nog else ''))
-check(not [k for k, v in tds.items() if v.get('testGames') and k not in traces], 'behaviour fixes stay global (no games list)')
 never = {'env.MADEIRA_JIT_ALIAS_RELEASE', 'env.MADEIRA_FEX_DECODE_PAST_CALL'}
 check(not (never & set(tds)), 'no rule-15 bypass has a test default')
 inv = root / 'docs/test-defaults-inventory.tsv'
@@ -61,6 +61,19 @@ miss = [r[0] for r in inv_rows if len(r) > 2 and r[1] == 'OFF' and r[2] in ('fix
 check(inv.exists() and not miss, 'inventory: every default-off fix/diag is ON in test builds or has a reason it is not' + (f': {miss}' if miss else ''))
 risky = [k for k, v in tds.items() if v.get('testRisk', '').startswith('risky') and len(v['testRisk']) < 12]
 check(not risky, 'every ON-risky test default says why')
+every = sorted(k for k, v in tds.items() if not v.get('testGames'))
+check(every == ['env.MADEIRA_LOG_OUTBOX', 'env.MADEIRA_TLS_ALERT_TRACE', 'env.MADEIRA_WATCH'],
+      f'rule 3: only the log-only / inert switches are ON for every game: {every}')
+def on_for(key, exe='', appid=None):
+    toks = tds.get(key, {}).get('testGames', '').split()
+    return any((t.startswith('exe:') and t[4:].lower() == exe.lower()) or (t.startswith('steam:') and int(t[6:]) == appid) for t in toks)
+pg = [k for k, v in tds.items() if v.get('testGames')]
+wrong = [k for k in pg if on_for(k, 'PlanetCrafter.exe', 1284190)]
+check(not wrong, f'rule 3: a game in no list reads OFF for every per-game switch: {wrong}')
+check(on_for('env.MADEIRA_X64_API_BODIES', 'Overwatch.exe') and on_for('env.MADEIRA_X64_API_BODIES', '', 2357570)
+      and not on_for('env.MADEIRA_X64_API_BODIES', 're9.exe', 3764200), 'x64-api-bodies: ON for Overwatch only (194 regression)')
+badtok = [(k, t) for k in pg for t in tds[k]['testGames'].split() if not re.fullmatch(r'exe:[^ ,]+\.exe|steam:[0-9]+', t)]
+check(not badtok, f'every per-game token is exe:<name>.exe or steam:<id>: {badtok}')
 
 m = re.search(r'per_launch\[\] = \{(.*?)\};', wb, re.S)
 names = set(re.findall(r'"([A-Z0-9_]+)"', m.group(1))) if m else set()
@@ -157,6 +170,7 @@ let fx = [
 let cur: [String: String] = ["MADEIRA_F_ON": "1"]
 print("fixesTest=" + TestDefaults.fixesLine(build: "191", isTest: true, enabled: true, options: fx, cfgLine: { $0 == "env.MADEIRA_F_OFF" ? "0" : nil }, current: { cur[$0] }))
 print("fixesPub=" + TestDefaults.fixesLine(build: "191", isTest: false, enabled: true, options: fx, cfgLine: { _ in nil }, current: { _ in nil }))
+print("fixesGame=" + TestDefaults.fixesLine(build: "191", isTest: true, enabled: true, options: fx, cfgLine: { _ in nil }, current: { _ in nil }, atLaunch: true))
 run("testnum", info: ["MadeiraTestBuild": NSNumber(value: 1)], cfg: [:], killed: false)
 run("explicit", info: ["MadeiraTestBuild": "1"], cfg: ["env.MADEIRA_TD_B": "0"], killed: true)
 run("off", info: ["MadeiraTestBuild": "1"], cfg: ["env.MADEIRA_TEST_DEFAULTS": "0"], killed: false)
@@ -183,6 +197,8 @@ else:
             check(out.get('explicit') == '1,-,0,3,-,-,-,1,stub,-',
                   f'explicit madeira.cfg = 0 wins (env left alone), kill list "0" stays: {out.get("explicit")}')
             check(out.get('off') == '-,-,-,-,-,-,-,-,-,-', f'env.MADEIRA_TEST_DEFAULTS = 0: nothing set: {out.get("off")}')
+            check(out.get('fixesGame', '').startswith('[fixes] build 191 stamp=1: 0 on, 3 off') and 'MADEIRA_F_TR' in out.get('fixesGame', ''),
+                  f'[fixes] at a launch: a per-game switch that is not set counts as off: {out.get("fixesGame")}')
             check(out.get('flagB') == 'true', 'MadeiraConfig.flag(fallback: false) reads the test default from the environment')
             check(out.get('traceAtStart') == '-', 'a per-game trace is not set at app start')
             check(out.get('pergame') == '1,-,1,-,0,0,-',

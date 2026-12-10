@@ -1,6 +1,406 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Your report and logs are sent to the Madeira team's server on Cloudflare, with all personal details taken out. If a game stops by itself, its logs are sent without asking; Settings > Logs > Send crash reports turns that off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Bericht und deine Logs gehen an den Server des Madeira-Teams bei Cloudflare, alle persönlichen Daten werden vorher entfernt. Wenn ein Spiel von selbst endet, werden seine Logs ohne Nachfrage gesendet; das schaltest du unter Einstellungen > Logs > Absturzberichte senden ab."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu informe y tus registros se envían al servidor del equipo de Madeira en Cloudflare, sin ningún dato personal. Si un juego se cierra solo, sus registros se envían sin preguntar; se desactiva en Ajustes > Registros > Enviar informes de fallos."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보고서와 로그는 모든 개인 정보를 제거한 뒤 Cloudflare에 있는 Madeira 팀 서버로 전송됩니다. 게임이 저절로 종료되면 묻지 않고 로그를 보냅니다. 설정 > 로그 > 충돌 보고 보내기에서 끌 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu relatório e seus logs vão para o servidor da equipe do Madeira na Cloudflare, sem nenhum dado pessoal. Se um jogo fechar sozinho, os logs são enviados sem perguntar; desative em Ajustes > Logs > Enviar relatórios de falhas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш отчёт и журналы отправляются на сервер команды Madeira в Cloudflare без личных данных. Если игра завершилась сама, её журналы отправляются без запроса; отключить: Настройки > Журналы > Отправлять отчёты о сбоях."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您的报告和日志会在删除所有个人信息后发送到 Madeira 团队在 Cloudflare 上的服务器。游戏自行退出时，其日志会直接发送；可在“设置 > 日志 > 发送崩溃报告”中关闭。"
+          }
+        }
+      }
+    },
+    "Madeira is sending this run's logs to the Madeira team.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira sendet die Logs dieses Laufs an das Madeira-Team."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira está enviando los registros de esta partida al equipo de Madeira."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira가 이번 실행의 로그를 Madeira 팀에 보내고 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Madeira está enviando os logs desta execução para a equipe do Madeira."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira отправляет журналы этого запуска команде Madeira."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira 正在将本次运行的日志发送给 Madeira 团队。"
+          }
+        }
+      }
+    },
+    "When Madeira crashes, freezes or logs an error, a short report goes to the Madeira team's server on Cloudflare the next time it opens. When a game stops by itself, its logs go there too. Personal details are taken out first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn Madeira abstürzt, einfriert oder einen Fehler protokolliert, geht beim nächsten Öffnen ein kurzer Bericht an den Server des Madeira-Teams bei Cloudflare. Endet ein Spiel von selbst, gehen auch seine Logs dorthin. Persönliche Daten werden vorher entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando Madeira falla, se congela o registra un error, la próxima vez que se abre envía un informe breve al servidor del equipo de Madeira en Cloudflare. Si un juego se cierra solo, sus registros también van allí. Antes se quitan los datos personales."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira가 충돌하거나 멈추거나 오류를 기록하면 다음에 열 때 짧은 보고서가 Cloudflare에 있는 Madeira 팀 서버로 전송됩니다. 게임이 저절로 종료되면 그 로그도 같은 서버로 전송됩니다. 개인 정보는 먼저 제거됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando o Madeira falha, trava ou registra um erro, um relatório curto vai para o servidor da equipe do Madeira na Cloudflare na próxima abertura. Se um jogo fechar sozinho, os logs dele também vão para lá. Os dados pessoais são removidos antes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если Madeira аварийно завершается, зависает или записывает ошибку, при следующем запуске краткий отчёт отправляется на сервер команды Madeira в Cloudflare. Если игра завершилась сама, её журналы тоже отправляются туда. Личные данные заранее удаляются."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira 崩溃、卡死或记录错误后，下次打开时会向 Madeira 团队在 Cloudflare 上的服务器发送简短报告。游戏自行退出时，其日志也会发送到该服务器。个人信息会先被删除。"
+          }
+        }
+      }
+    },
+    "Send Logs to the Team": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs an das Team senden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar registros al equipo"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "팀에 로그 보내기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar logs para a equipe"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить журналы команде"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将日志发送给团队"
+          }
+        }
+      }
+    },
+    "Getting the logs ready…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs werden vorbereitet…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando los registros…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그 준비 중…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando os logs…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка журналов…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备日志…"
+          }
+        }
+      }
+    },
+    "Sends the last game's log and your settings to the Madeira team, with personal details taken out.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sendet das Log des letzten Spiels und deine Einstellungen ohne persönliche Daten an das Madeira-Team."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envía al equipo de Madeira el registro del último juego y tus ajustes, sin datos personales."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막 게임의 로그와 설정을 개인 정보 없이 Madeira 팀에 보냅니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envia para a equipe do Madeira o log do último jogo e seus ajustes, sem dados pessoais."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправляет команде Madeira журнал последней игры и ваши настройки без личных данных."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将上一个游戏的日志和您的设置发送给 Madeira 团队，个人信息会被删除。"
+          }
+        }
+      }
+    },
+    "Logs sent": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs gesendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registros enviados"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그를 보냈습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs enviados"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журналы отправлены"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志已发送"
+          }
+        }
+      }
+    },
+    "Logs will be sent": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logs werden gesendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los registros se enviarán"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그를 보낼 예정입니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os logs serão enviados"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журналы будут отправлены"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志将会发送"
+          }
+        }
+      }
+    },
+    "The Madeira team has them. You don't need to do anything.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Madeira-Team hat sie. Du musst nichts weiter tun."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El equipo de Madeira ya los tiene. No tienes que hacer nada."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira 팀이 받았습니다. 더 할 일은 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A equipe do Madeira já os recebeu. Você não precisa fazer nada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Команда Madeira их получила. Больше ничего делать не нужно."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Madeira 团队已收到，您无需再做任何操作。"
+          }
+        }
+      }
+    },
+    "Saved on this device. They send by themselves when there is a connection.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Gerät gespeichert. Sie werden automatisch gesendet, sobald eine Verbindung besteht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardados en este dispositivo. Se envían solos cuando haya conexión."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에 저장했습니다. 연결되면 자동으로 전송됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvos neste dispositivo. Serão enviados sozinhos quando houver conexão."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранены на этом устройстве. Отправятся сами, когда появится связь."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存在本设备上，联网后会自动发送。"
+          }
+        }
+      }
+    },
     "This iPad": {
       "localizations": {
         "de": {
@@ -36481,42 +36881,42 @@
         }
       }
     },
-    "Your logs go to Sentry, with all personal details taken out.": {
+    "Your logs go to the Madeira team's server on Cloudflare, with all personal details taken out.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ihre Logs gehen an Sentry, alle persönlichen Daten werden vorher entfernt."
+            "value": "Ihre Logs gehen an den Server des Madeira-Teams bei Cloudflare, alle persönlichen Daten werden vorher entfernt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tus registros se envían a Sentry, sin ningún dato personal."
+            "value": "Tus registros se envían al servidor del equipo de Madeira en Cloudflare, sin ningún dato personal."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "로그는 모든 개인 정보를 제거한 뒤 Sentry로 전송됩니다."
+            "value": "로그는 모든 개인 정보를 제거한 뒤 Cloudflare에 있는 Madeira 팀 서버로 전송됩니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus logs vão para o Sentry, sem nenhum dado pessoal."
+            "value": "Seus logs vão para o servidor da equipe do Madeira na Cloudflare, sem nenhum dado pessoal."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ваши журналы отправляются в Sentry без каких-либо личных данных."
+            "value": "Ваши журналы отправляются на сервер команды Madeira в Cloudflare без каких-либо личных данных."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的日志会发送到 Sentry，所有个人信息均已去除。"
+            "value": "你的日志会发送到 Madeira 团队在 Cloudflare 上的服务器，所有个人信息均已去除。"
           }
         }
       }
@@ -36561,42 +36961,42 @@
         }
       }
     },
-    "When Madeira crashes, freezes or logs an error, a short report goes to Sentry the next time it opens, with all personal details taken out.": {
+    "When Madeira crashes, freezes or logs an error, a short report goes to the Madeira team's server on Cloudflare the next time it opens, with all personal details taken out.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn Madeira abstürzt, einfriert oder einen Fehler protokolliert, geht beim nächsten Öffnen ein kurzer Bericht an Sentry, alle persönlichen Daten werden vorher entfernt."
+            "value": "Wenn Madeira abstürzt, einfriert oder einen Fehler protokolliert, geht beim nächsten Öffnen ein kurzer Bericht an den Server des Madeira-Teams bei Cloudflare, alle persönlichen Daten werden vorher entfernt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cuando Madeira falla, se congela o registra un error, se envía un informe breve a Sentry la próxima vez que se abre, sin ningún dato personal."
+            "value": "Cuando Madeira falla, se congela o registra un error, la próxima vez que se abre envía un informe breve al servidor del equipo de Madeira en Cloudflare, sin ningún dato personal."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Madeira가 충돌하거나 멈추거나 오류를 기록하면, 다음에 열 때 모든 개인 정보를 제거한 짧은 보고서가 Sentry로 전송됩니다."
+            "value": "Madeira가 충돌하거나 멈추거나 오류를 기록하면, 다음에 열 때 모든 개인 정보를 제거한 짧은 보고서가 Cloudflare에 있는 Madeira 팀 서버로 전송됩니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quando o Madeira trava, congela ou registra um erro, um relatório curto vai para o Sentry na próxima vez que ele abrir, sem nenhum dado pessoal."
+            "value": "Quando o Madeira trava, congela ou registra um erro, um relatório curto vai para o servidor da equipe do Madeira na Cloudflare na próxima vez que ele abrir, sem nenhum dado pessoal."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Когда Madeira аварийно завершается, зависает или записывает ошибку, при следующем запуске в Sentry отправляется короткий отчёт без каких-либо личных данных."
+            "value": "Когда Madeira аварийно завершается, зависает или записывает ошибку, при следующем запуске на сервер команды Madeira в Cloudflare отправляется короткий отчёт без каких-либо личных данных."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当 Madeira 崩溃、卡死或记录到错误时，下次打开时会向 Sentry 发送一份简短报告，所有个人信息均已去除。"
+            "value": "当 Madeira 崩溃、卡死或记录到错误时，下次打开时会向 Madeira 团队在 Cloudflare 上的服务器发送一份简短报告，所有个人信息均已去除。"
           }
         }
       }
