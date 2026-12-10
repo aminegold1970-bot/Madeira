@@ -736,6 +736,14 @@ final class MetalBackedView: UIView {
             ?? MadeiraConfig.flag("MADEIRA_TRACKPAD_CLICK_SYNC")
     }
     private static var trackpadClickSyncLogged = 0
+    /// raw-abs-delta: see postPointer. Default OFF (a raw-mouse 3D game would see its camera jump on a touch-pad
+    /// tap); `env.MADEIRA_RAW_ABS_DELTA = 1` in the game's config (Batman: Arkham Asylum) or madeira.cfg turns it on.
+    /// Even then it only acts while the program has raw mouse input registered.
+    private static func rawAbsDelta() -> Bool {
+        MadeiraConfig.gameValue("env.MADEIRA_RAW_ABS_DELTA").map { $0 == "1" }
+            ?? MadeiraConfig.flag("MADEIRA_RAW_ABS_DELTA", fallback: false)
+    }
+    private static var rawAbsDeltaLogged = 0
 
     private func postPointer(_ flags: UInt32, data: Int32 = 0) {
         if flags & (F_LDOWN | F_RDOWN) != 0, Self.trackpadClickSync() {
@@ -744,6 +752,23 @@ final class MetalBackedView: UIView {
                 fputs("[trackpad-click-sync] press at cursor \(Int32(Self.cursor.x)),\(Int32(Self.cursor.y))\n", stderr)
             }
             postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), F_MOVE | F_ABS)
+            // raw-abs-delta: a program that keeps its own cursor from raw input (Batman: Arkham
+            // Asylum) gets a raw packet for the absolute move above only when Wine's cursor
+            // was not already there (the server sends x - cursor.x), so the game's cursor can
+            // drift from Wine's and the tap misses (183 log: packets #1/#2 lLastX=0 lLastY=0).
+            // Re-sync: home it with one big negative step, walk it to the cursor with one
+            // positive step, then press.
+            if Self.rawAbsDelta(), HardwareInput.shared.readsRawMouse,
+               !HardwareInput.shared.hardwareOwnsRelativeMotion {
+                let x = Int32(Self.cursor.x), y = Int32(Self.cursor.y)
+                if Self.rawAbsDeltaLogged < 5 {
+                    Self.rawAbsDeltaLogged += 1
+                    fputs("[raw-abs-delta] home then +\(x),\(y) before press\n", stderr)
+                }
+                postSurfacePointer(-30000, -30000, F_MOVE)
+                postSurfacePointer(x, y, F_MOVE)
+                postSurfacePointer(x, y, F_MOVE | F_ABS) // put Wine's own cursor back
+            }
         }
         // The touch pad's clicks follow the game's "swap left and right buttons".
         postSurfacePointer(Int32(Self.cursor.x), Int32(Self.cursor.y), MouseTuning.current.swapped(flags), data: UInt32(bitPattern: data))

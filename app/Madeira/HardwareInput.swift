@@ -2185,6 +2185,9 @@ final class HardwareInput: ObservableObject {
     // stop, and iOS has no API to warp or re-centre it. The GCMouse + pointer
     // lock path is the complete solution where the OS provides it.
 
+    /// raw-abs-delta: the program has raw mouse input registered (MouseReader.raw / rawCapture).
+    var readsRawMouse: Bool { cursorState.reader & (MouseReader.raw | MouseReader.rawCapture) != 0 }
+
     /// Includes compatibility clicks reported as direct touches. Real surface
     /// touches likewise must not warp a camera already driven by the raw mouse.
     var hardwareOwnsRelativeMotion: Bool {
