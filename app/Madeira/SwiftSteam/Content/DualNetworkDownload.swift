@@ -26,6 +26,8 @@ enum DualNetworkDownload {
         var failures: [NWInterface.InterfaceType: Int] = [.wifi: 0, .cellular: 0]
         var lastLog = Date.distantPast
         var firstFailure: [NWInterface.InterfaceType: String] = [:]
+        // rev 3: requests sent on a reused keep-alive connection vs on a new one (new = TCP+TLS handshake).
+        var reused = 0, fresh = 0
     }
     private static var logOn: Bool { MadeiraConfig.flag("MADEIRA_DUAL_NETWORK_LOG", fallback: true) }
     /// Error text without the URL (a CDN URL can carry a token): URLError code, NWError text, or the type only.
@@ -44,6 +46,7 @@ enum DualNetworkDownload {
         stats.lastLog = now
         let w = stats.chunks[.wifi]!, c = stats.chunks[.cellular]!
         let line = "[dual-net] wifi chunks=\(w) mb=\(stats.bytes[.wifi]! / 1_048_576) fail=\(stats.failures[.wifi]!) | cellular chunks=\(c) mb=\(stats.bytes[.cellular]! / 1_048_576) fail=\(stats.failures[.cellular]!)"
+            + " | conns reused=\(stats.reused) new=\(stats.fresh)"
             + (stats.cellularFailures >= 5 ? " | cellular given up after 5 failures" : "")
             + (stats.firstFailure.isEmpty ? "" : " | first failure: " + stats.firstFailure.map { "\(name($0.key)) \($0.value)" }.sorted().joined(separator: "; "))
         stats.lock.unlock()
@@ -85,60 +88,113 @@ enum DualNetworkDownload {
         }
     }
 
+    // MARK: - Connection reuse (rev 3)
+    // Rev 2 opened a new TCP+TLS connection for every ~80 KB chunk; the log showed ~2.8 MB/s total.
+    // Idle keep-alive connections are now kept per link+host and reused.
+    private final class Pooled { let conn: NWConnection; var idleSince = Date(); init(_ c: NWConnection) { conn = c } }
+    private static let poolLock = NSLock()
+    private static var pool: [String: [Pooled]] = [:]
+    private static let idleSeconds = 20.0, maxIdlePerKey = 8
+
+    private static func take(_ key: String) -> Pooled? {
+        poolLock.lock(); defer { poolLock.unlock() }
+        while var list = pool[key], let p = list.popLast() {
+            pool[key] = list
+            if Date().timeIntervalSince(p.idleSince) < idleSeconds, case .ready = p.conn.state { return p }
+            p.conn.cancel()
+        }
+        return nil
+    }
+    private static func give(_ key: String, _ p: Pooled) {
+        poolLock.lock(); defer { poolLock.unlock() }
+        var list = pool[key] ?? []
+        if list.count >= maxIdlePerKey { p.conn.cancel(); return }
+        p.idleSince = Date(); list.append(p); pool[key] = list
+    }
+
+    private static func connect(_ host: String, _ port: NWEndpoint.Port, tls: Bool, link: NWInterface.InterfaceType) async throws -> NWConnection {
+        let params = tls ? NWParameters(tls: .init(), tcp: .init()) : NWParameters.tcp
+        params.requiredInterfaceType = link
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: port, using: params)
+        do {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                var done = false
+                let connectGuard = DispatchWorkItem { conn.cancel() }
+                conn.stateUpdateHandler = { s in
+                    guard !done else { return }
+                    if case .preparing = s {} else if case .setup = s {} else { connectGuard.cancel() }
+                    switch s {
+                    case .ready: done = true; c.resume()
+                    case .failed(let e): done = true; c.resume(throwing: e)
+                    case .waiting(let e): done = true; c.resume(throwing: e) // e.g. no cellular route
+                    case .cancelled: done = true; c.resume(throwing: URLError(.cancelled))
+                    default: break
+                    }
+                }
+                conn.start(queue: .global(qos: .userInitiated))
+                DispatchQueue.global().asyncAfter(deadline: .now() + stallSeconds, execute: connectGuard)
+            }
+        } catch { conn.cancel(); throw error }
+        return conn
+    }
+
     private static func get(_ url: URL, over link: NWInterface.InterfaceType) async throws -> Data {
         guard let host = url.host else { throw URLError(.badURL) }
         let tls = url.scheme == "https"
         let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? (tls ? 443 : 80)))!
-        let params = tls ? NWParameters(tls: .init(), tcp: .init()) : NWParameters.tcp
-        params.requiredInterfaceType = link
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: port, using: params)
-        defer { conn.cancel() }
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            var done = false
-            let connectGuard = DispatchWorkItem { conn.cancel() }
-            conn.stateUpdateHandler = { s in
-                guard !done else { return }
-                if case .preparing = s {} else if case .setup = s {} else { connectGuard.cancel() }
-                switch s {
-                case .ready: done = true; c.resume()
-                case .failed(let e): done = true; c.resume(throwing: e)
-                case .waiting(let e): done = true; c.resume(throwing: e) // e.g. no cellular route
-                case .cancelled: done = true; c.resume(throwing: URLError(.cancelled))
-                default: break
-                }
-            }
-            conn.start(queue: .global(qos: .userInitiated))
-            // .ready or .waiting normally arrive at once; cap the connect too.
-            DispatchQueue.global().asyncAfter(deadline: .now() + stallSeconds, execute: connectGuard)
-        }
         guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
         var path = comps.percentEncodedPath.isEmpty ? "/" : comps.percentEncodedPath
         if let q = comps.percentEncodedQuery { path += "?" + q }
-        let req = "GET \(path) HTTP/1.1\r\nHost: \(host)\r\nConnection: close\r\nAccept: */*\r\n\r\n"
-        try await send(conn, Data(req.utf8))
-        var buf = Data()
-        var bodyStart: Int?
-        var length = -1
-        while true {
-            let (chunk, eof) = try await receive(conn)
-            buf.append(chunk)
-            if bodyStart == nil, let r = buf.range(of: Data("\r\n\r\n".utf8)) {
-                let head = String(decoding: buf[..<r.lowerBound], as: UTF8.self)
-                let lines = head.components(separatedBy: "\r\n")
-                let status = Int(lines[0].split(separator: " ").dropFirst().first ?? "") ?? 0
-                guard (200...299).contains(status) else { throw SteamError.contentHTTP(status) }
-                if lines.contains(where: { $0.lowercased().hasPrefix("transfer-encoding") }) { throw URLError(.cannotParseResponse) }
-                for l in lines where l.lowercased().hasPrefix("content-length:") {
-                    let value = l.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)
-                    length = Int(value) ?? -1
-                }
-                guard length >= 0, length <= maxBody else { throw URLError(.dataLengthExceedsMaximum) }
-                bodyStart = r.upperBound
+        let key = "\(link)|\(tls)|\(host)|\(port)"
+        let req = Data("GET \(path) HTTP/1.1\r\nHost: \(host)\r\nConnection: keep-alive\r\nAccept: */*\r\n\r\n".utf8)
+        // A reused connection may have been closed by the server while idle: retry once on a fresh one.
+        if let reused = take(key) {
+            if let data = try? await exchange(reused.conn, req, key: key) {
+                stats.lock.lock(); stats.reused += 1; stats.lock.unlock()
+                return data
             }
-            if buf.count > maxBody + 16 * 1024 { throw URLError(.dataLengthExceedsMaximum) }
-            if let s = bodyStart, length >= 0, buf.count - s >= length { return buf.subdata(in: s..<(s + length)) }
-            if eof { throw URLError(.networkConnectionLost) }
+            reused.conn.cancel()
         }
+        let conn = try await connect(host, port, tls: tls, link: link)
+        stats.lock.lock(); stats.fresh += 1; stats.lock.unlock()
+        return try await exchange(conn, req, key: key)
+    }
+
+    /// One request/response on `conn`. The connection goes back to the pool only after a clean,
+    /// fully read Content-Length response with no "Connection: close" and no extra bytes.
+    private static func exchange(_ conn: NWConnection, _ req: Data, key: String) async throws -> Data {
+        do {
+            try await send(conn, req)
+            var buf = Data()
+            var bodyStart: Int?
+            var length = -1
+            var close = false
+            while true {
+                let (chunk, eof) = try await receive(conn)
+                buf.append(chunk)
+                if bodyStart == nil, let r = buf.range(of: Data("\r\n\r\n".utf8)) {
+                    let head = String(decoding: buf[..<r.lowerBound], as: UTF8.self)
+                    let lines = head.components(separatedBy: "\r\n")
+                    let status = Int(lines[0].split(separator: " ").dropFirst().first ?? "") ?? 0
+                    guard (200...299).contains(status) else { throw SteamError.contentHTTP(status) }
+                    if lines.contains(where: { $0.lowercased().hasPrefix("transfer-encoding") }) { throw URLError(.cannotParseResponse) }
+                    close = lines.contains(where: { $0.lowercased().hasPrefix("connection:") && $0.lowercased().contains("close") })
+                    for l in lines where l.lowercased().hasPrefix("content-length:") {
+                        let value = l.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)
+                        length = Int(value) ?? -1
+                    }
+                    guard length >= 0, length <= maxBody else { throw URLError(.dataLengthExceedsMaximum) }
+                    bodyStart = r.upperBound
+                }
+                if buf.count > maxBody + 16 * 1024 { throw URLError(.dataLengthExceedsMaximum) }
+                if let s = bodyStart, length >= 0, buf.count - s >= length {
+                    let body = buf.subdata(in: s..<(s + length))
+                    if !close, buf.count - s == length { give(key, Pooled(conn)) } else { conn.cancel() }
+                    return body
+                }
+                if eof { throw URLError(.networkConnectionLost) }
+            }
+        } catch { conn.cancel(); throw error }
     }
 
     private static func send(_ c: NWConnection, _ d: Data) async throws {
