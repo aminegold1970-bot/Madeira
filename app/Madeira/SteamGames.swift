@@ -28,7 +28,7 @@ enum SteamGamesRules {
 
     /// What a game's card says about it.
     enum Status: Equatable {
-        case notInstalled, partlyInstalled, installed, updateAvailable
+        case notInstalled, partlyInstalled, installed, updateAvailable, needsRepair
         case queued, downloading(Int), paused, failed
 
         /// The card's state pill, or nil for an installed game: its card shows only
@@ -38,6 +38,7 @@ enum SteamGamesRules {
             switch self {
             case .notInstalled: return "Not installed"
             case .partlyInstalled: return "Not fully installed"
+            case .needsRepair: return "Needs repair"
             case .installed: return nil
             case .updateAvailable: return "Update"
             case .queued: return "Waiting"
@@ -48,7 +49,7 @@ enum SteamGamesRules {
         }
 
         /// Whether the card shows the installed game's library pills.
-        var showsFormat: Bool { self == .installed || self == .updateAvailable }
+        var showsFormat: Bool { self == .installed || self == .updateAvailable || self == .needsRepair }
     }
 
     /// A download's state, as far as the status needs it.
@@ -64,6 +65,7 @@ enum SteamGamesRules {
             }
         }
         guard let installed else { return .notInstalled }
+        if installed.needsRepair == true { return .needsRepair }
         if !installed.installed { return .partlyInstalled }
         return updateAvailable ? .updateAvailable : .installed
     }
@@ -455,6 +457,9 @@ enum SteamDirectStart {
                 if self.depots != recordedDepots { self.depots = recordedDepots }
                 if self.installedDLC != recordedDLC { self.installedDLC = recordedDLC }
                 if self.branches != recordedBranches { self.branches = recordedBranches }
+                if ManifestKeep.takeRetry() { // (manifest-keep) read the failed records once more
+                    Task { @MainActor in try? await Task.sleep(nanoseconds: 5_000_000_000); self.refresh() }
+                }
                 if found.count != self.lastCount {
                     self.lastCount = found.count
                     LogStore.shared.log("[steam-games] installed=\(found.count) ready=\(found.filter(\.installed).count)")
@@ -972,9 +977,11 @@ struct SteamGameCell: View {
 
     var body: some View {
         let download = steam.downloads[item.id]
-        let status = SteamGamesRules.status(installed: item.installed, transfer: download?.transfer,
-                                            updateAvailable: steam.updateAvailable(appID: item.id, installedBuild: games.builds[item.id],
-                                                                                   installedBranch: games.branches[item.id]))
+        // (manifest-keep) A game whose record cannot be read, with or without a kept entry, says so.
+        let status: SteamGamesRules.Status = download == nil && ManifestKeep.isBroken(item.id) ? .needsRepair
+            : SteamGamesRules.status(installed: item.installed, transfer: download?.transfer,
+                                     updateAvailable: steam.updateAvailable(appID: item.id, installedBuild: games.builds[item.id],
+                                                                            installedBranch: games.branches[item.id]))
         // An installed game's format (bits, graphics API, size) is kept on its library entry.
         let entry = library.entries.first { $0.steamAppID == item.id }
         let notDownloaded = item.installed?.installed != true && download == nil
@@ -1692,6 +1699,9 @@ struct SteamGameSheet: View {
                 Button { steam.install(appID) } label: { steamActionLabel("Try Again", symbol: "arrow.clockwise") }
                     .buttonStyle(.borderedProminent)
             }
+        } else if ManifestKeep.isBroken(appID) {
+            Button {} label: { steamActionLabel("Needs repair", symbol: "wrench.and.screwdriver") }
+                .buttonStyle(.bordered).disabled(true)
         } else if item.owned != nil {
             Button { steam.install(appID, library: partial ? nil : target) } label: {
                 steamActionLabel(partial ? "Resume download" : "Install", symbol: "arrow.down.circle.fill")
@@ -1718,6 +1728,8 @@ struct SteamGameSheet: View {
             case .failed:
                 return { steam.install(appID) }
             }
+        } else if ManifestKeep.isBroken(appID) {
+            return nil
         } else if item.owned != nil {
             return steam.signedIn && partialKnown ? { steam.install(appID, library: partial ? nil : target) } : nil
         }

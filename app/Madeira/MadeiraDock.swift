@@ -34,10 +34,114 @@ struct DockGame: Identifiable, Equatable, Sendable, Codable {
     let library: String         // drive-relative steamapps folder
     let installed: Bool         // StateFlags has "fully installed"
     let customExecutables: Bool // the install record lists per-user executables (CheckGuid)
+    var needsRepair: Bool? = nil // (manifest-keep) the record cannot be read now; this is its last good reading
 
     /// Windows path of the game's folder, which Dock requires Valve's client to resolve to.
     var windowsInstallPath: String {
         "C:\\" + (library + "/common/" + installDir).replacingOccurrences(of: "/", with: "\\")
+    }
+}
+
+/// (manifest-keep) A record that is there but cannot be read or parsed keeps the game's last good entry, marked
+/// "needs repair", instead of dropping the game and offering Install (Dec 10 2026: garbled appmanifest files on a
+/// drive; games left the library one scan at a time). Nothing is written to any library: the last good readings are
+/// kept in the app's own settings. Every skipped record is logged. On in internal test builds, off in public ones;
+/// off: env.MADEIRA_MANIFEST_KEEP = 0.
+enum ManifestKeep {
+    static var enabled: Bool { SteamSignIn.flag("MADEIRA_MANIFEST_KEEP", default: testBuild) }
+    private static let testBuild: Bool = {
+        let value = "\(Bundle.main.infoDictionary?["MadeiraTestBuild"] ?? "")"
+        return value == "1" || value == "true"
+    }()
+    private static let key = "madeiraManifestLastGood.v1"
+    private static let lock = NSLock()
+    private static var last: [String: DockGame] = UserDefaults.standard.data(forKey: key)
+        .flatMap { try? JSONDecoder().decode([String: DockGame].self, from: $0) } ?? [:]
+    private static var changed = false
+    private static var broken: [String: Int] = [:]      // record path -> the App ID its file name states
+    private static var logged: [String: String] = [:]   // record path -> the line last logged for it
+    private static var retried: Set<String> = []
+    private static var retryWanted = false
+
+    private static func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+
+    private static func log(_ line: String) { DispatchQueue.main.async { LogStore.shared.log(line) } }
+
+    /// The record is unreadable now: no install, update or repair may write over it.
+    static func isBroken(_ appID: Int) -> Bool { enabled && locked { broken.values.contains(appID) } }
+
+    static func reason(_ data: Data) -> String {
+        if data.isEmpty { return "empty file" }
+        if data.count > 1 << 20 { return "too big" }
+        if data.contains(0) { return "NUL bytes (garbled)" }
+        let opens = data.filter { $0 == UInt8(ascii: "{") }.count, closes = data.filter { $0 == UInt8(ascii: "}") }.count
+        if opens == 0 { return "missing {" }
+        if opens > closes { return "ends early (EOF)" }
+        return "not a usable app record (text, appid or installdir)"
+    }
+
+    static func good(_ path: String, _ game: DockGame) {
+        locked {
+            broken[path] = nil; logged[path] = nil; retried.remove(path)
+            if last[path] != game { last[path] = game; changed = true }
+        }
+    }
+
+    /// A record that is listed but did not give a game. Returns its last good reading, if one is kept.
+    static func bad(_ path: String, appID: Int?, reason: String) -> DockGame? {
+        let on = enabled
+        return locked {
+            var kept: DockGame?
+            if on {
+                if let appID { broken[path] = appID }
+                if retried.insert(path).inserted { retryWanted = true }
+                kept = last[path]
+                kept?.needsRepair = true
+            }
+            let line = "[manifest-keep] skipped C:/\(path): \(reason); " +
+                (!on ? "keep is off" : kept == nil ? "no last good entry" : "last good entry kept (needs repair)")
+            if logged[path] != line { logged[path] = line; log(line) }
+            return kept
+        }
+    }
+
+    /// Records that gave a game before and are no longer listed: dropped, and said in the log.
+    static func gone(library: String, listed: Set<String>) {
+        locked {
+            let head = library + "/"
+            for path in Set(last.keys).union(broken.keys) where path.hasPrefix(head) {
+                let file = String(path.dropFirst(head.count))
+                guard !file.contains("/"), !listed.contains(file) else { continue }
+                log("[manifest-keep] record file gone: C:/\(path) (the game is no longer listed from it)")
+                last[path] = nil; broken[path] = nil; logged[path] = nil; changed = true
+            }
+        }
+    }
+
+    /// The library's folder is there but cannot be listed: its last good entries.
+    static func unlisted(_ library: String) -> [DockGame] {
+        let on = enabled
+        return locked {
+            let head = library + "/"
+            let kept = !on ? [] : last.filter { $0.key.hasPrefix(head) }.sorted { $0.key < $1.key }.map { entry -> DockGame in
+                var game = entry.value; game.needsRepair = true; return game
+            }
+            let line = "[manifest-keep] cannot list C:/\(library): \(kept.count) last good entries kept"
+            if logged[library] != line { logged[library] = line; log(line) }
+            if on, retried.insert(library).inserted { retryWanted = true }
+            return kept
+        }
+    }
+
+    /// True once after a record failed for the first time: the scan reads again a few seconds later.
+    static func takeRetry() -> Bool { locked { defer { retryWanted = false }; return retryWanted } }
+
+    static func save() {
+        locked {
+            guard changed, enabled, let data = try? JSONEncoder().encode(last) else { return }
+            changed = false
+            UserDefaults.standard.set(data, forKey: key)
+        }
     }
 }
 
@@ -117,27 +221,66 @@ enum MadeiraDock {
         // lends depots but has its own installed too (a base game whose depots its
         // expansions share) stays: the same test as the uninstall (SteamInstall.swift).
         var lent: [Int: Set<String>] = [:], installed: [Int: Set<String>] = [:]
+        var from: [Int: String] = [:] // App ID -> the record its entry came from
+        let keep = ManifestKeep.enabled
+        func add(_ game: DockGame, depots held: Set<String>, path: String) {
+            if let index = result.firstIndex(where: { $0.id == game.id }) {
+                // The same App ID twice: the first one listed wins (the client's own, then the ones its
+                // libraryfolders.vdf lists, then drive libraries), but a readable record beats a kept one.
+                // Only that copy is ever offered for a move.
+                let replace = result[index].needsRepair == true && game.needsRepair != true
+                noteDuplicate(appID: game.id, using: replace ? path : from[game.id] ?? result[index].library,
+                              other: replace ? from[game.id] ?? result[index].library : path)
+                guard replace else { return }
+                result.remove(at: index)
+            }
+            installed[game.id] = held
+            from[game.id] = path
+            result.append(game)
+        }
         for library in libraries.prefix(32) {
             let folder = drive.appendingPathComponent(library, isDirectory: true)
             let isExternal = external.contains { $0.caseInsensitiveCompare(library) == .orderedSame }
-            guard isExternal || folder.resolvingSymlinksInPath().path.hasPrefix(drive.resolvingSymlinksInPath().path + "/"),
-                  let names = try? fm.contentsOfDirectory(atPath: folder.path) else { continue }
-            for file in names.sorted().prefix(2000) where file.hasPrefix("appmanifest_") && file.hasSuffix(".acf") {
-                guard let data = try? Data(contentsOf: folder.appendingPathComponent(file)) else { continue }
-                let held = depots(manifest: data)
-                lent.merge(held.lent) { $0.union($1) }
-                guard let game = game(manifest: data, library: library) else { continue }
-                if let first = result.first(where: { $0.id == game.id }) {
-                    // The same App ID in two libraries: the first one listed wins (the client's own, then the ones its
-                    // libraryfolders.vdf lists, then drive libraries). Only that copy is ever offered for a move.
-                    noteDuplicate(appID: game.id, using: first.library, other: library)
-                    continue
+            guard isExternal || folder.resolvingSymlinksInPath().path.hasPrefix(drive.resolvingSymlinksInPath().path + "/")
+            else { continue }
+            guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else {
+                if fm.fileExists(atPath: folder.path) {
+                    for game in ManifestKeep.unlisted(library) { add(game, depots: [], path: library) }
                 }
-                installed[game.id] = held.installed
-                result.append(game)
+                continue
+            }
+            let records = names.sorted().prefix(2000).filter { $0.hasPrefix("appmanifest_") && $0.hasSuffix(".acf") }
+            ManifestKeep.gone(library: library, listed: Set(records))
+            for file in records {
+                let path = library + "/" + file
+                let named = Int(file.dropFirst("appmanifest_".count).dropLast(".acf".count))
+                var found: DockGame?, held = Set<String>(), why = ""
+                do {
+                    let data = try Data(contentsOf: folder.appendingPathComponent(file))
+                    found = game(manifest: data, library: library)
+                    if let other = found?.id, keep, let named, named != other {
+                        found = nil; why = "holds the record of appid \(other)"
+                    } else {
+                        let read = depots(manifest: data)
+                        lent.merge(read.lent) { $0.union($1) }
+                        held = read.installed
+                        if found == nil { why = ManifestKeep.reason(data) }
+                    }
+                } catch {
+                    why = "read error \((error as NSError).code)"
+                }
+                if let found {
+                    ManifestKeep.good(path, found)
+                    add(found, depots: held, path: path)
+                } else if let kept = ManifestKeep.bad(path, appID: named, reason: why) {
+                    add(kept, depots: [], path: path)
+                }
             }
         }
-        result.removeAll { game in lent[game.id].map { installed[game.id, default: []].isSubset(of: $0) } ?? false }
+        ManifestKeep.save()
+        result.removeAll { game in
+            game.needsRepair != true && (lent[game.id].map { installed[game.id, default: []].isSubset(of: $0) } ?? false)
+        }
         return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 

@@ -1796,6 +1796,7 @@ _AOT = "steam:526870 steam:294100 steam:1030300"          # aot-diskcache retest
 TEST_DEFAULTS = {
     # every game: log only, or inert by itself
     "env.MADEIRA_LOG_OUTBOX": ("1", "safe"),                  # log-outbox: test builds send their logs; public builds off
+    "env.MADEIRA_MANIFEST_KEEP": ("1", "safe"),               # manifest-keep: read side only, keeps a game listed when its record is unreadable
     # per game: traces
     "env.DXMT_D11_TEX_TRACE": ("1", "safe", "exe:t6sp.exe exe:t6mp.exe exe:t6zm.exe steam:202970 steam:202990 steam:212910"),
     "env.MADEIRA_NEEDLE_SCAN": ("1", "safe", _BO3),
@@ -1831,6 +1832,8 @@ def category(path):
         ("Library", "App & front end"), ("FPSOverlay", "App & front end"), ("app/Madeira", "App & front end"),
         ("ntdll", "Wine core (ntdll)"), ("wine/dlls", "Wine libraries"), ("build/", "Wine core (ntdll)"),
     ]
+OVERLAY.setdefault("env.MADEIRA_MANIFEST_KEEP", {"category": "Steam & Dock", "title": "Keep games whose Steam record cannot be read", "kind": "bool", "default": "0",
+                   "note": "(manifest-keep) On in internal test builds, off in public builds. 1: a game whose appmanifest cannot be read stays listed from its last good reading, marked needs repair; nothing is downloaded over it."})
     for needle, name in rules:
         if needle in p:
             return name

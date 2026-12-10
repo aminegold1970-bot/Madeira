@@ -1472,6 +1472,15 @@ final class SteamOwnedLibrary: ObservableObject {
         }.value
     }
 
+    /// (manifest-keep) Nothing is downloaded or moved over a game whose install record cannot be read.
+    private func refusedForRecord(_ appID: Int) -> Bool {
+        guard ManifestKeep.isBroken(appID)
+                || SteamGamesModel.shared.games.first(where: { $0.id == appID })?.needsRepair == true else { return false }
+        error = "Steam's record for this game can't be read, so nothing is downloaded over it. Check the drive first."
+        SteamLog.event("[manifest-keep] app=\(appID) install refused: its record cannot be read")
+        return true
+    }
+
     /// Installs or updates a game: queues it and starts when nothing else downloads.
     /// `library` picks where a new download goes; nil keeps the earlier choice
     /// (or the default from Settings › External drives).
@@ -1480,6 +1489,7 @@ final class SteamOwnedLibrary: ObservableObject {
         guard !deleting.contains(appID), !retargeting.contains(appID), GameMover.shared.moving == nil else { error = "Wait for the file operation to finish."; return }
         guard signedIn else { error = "Sign in to Steam to download games."; return }
         if active?.id == appID || queue.contains(appID) { return }
+        if refusedForRecord(appID) { return }
         let installed = SteamGamesModel.shared.games.first(where: { $0.id == appID })?.library
         let target = ExternalInstallTarget.select(existing: targets[appID], installed: installed, requested: library, fallback: Self.installLibrary)
         guard SteamInstallPaths.isManaged(library: target) else { error = "The install library is invalid."; return }
@@ -1523,6 +1533,7 @@ final class SteamOwnedLibrary: ObservableObject {
     /// (no drive read on the main thread: the Nov 17 watchdog kill).
     func retarget(_ appID: Int, to library: String, oldConnected connected: Bool) {
         guard Self.retargetEnabled else { return }
+        if refusedForRecord(appID) { return }
         let old = self.library(for: appID)
         guard library != old || targets[appID] == nil, SteamInstallPaths.isManaged(library: library) else { return }
         if inSession { error = "Close the game first."; return }
