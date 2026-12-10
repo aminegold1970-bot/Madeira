@@ -77,6 +77,15 @@ catalog = (app / 'ConfigCatalog.generated.swift').read_text()
 require('key: "env.MADEIRA_EA"' in catalog, 'Settings › All settings lists env.MADEIRA_EA')
 ea = '\n'.join(path.read_text() for path in sources)
 require(re.search(r'\b(Epic|GOG)[A-Z]\w*', ea) is None, 'EA code stands on its own (no Epic or GOG store types)')
+games = (app / 'EAGames.swift').read_text()
+titles = re.search(r'static let antiCheatTable: \[\(prefix: String, note: String\)\] = \[(.*?)\n    \]', games, re.S)
+listed = re.findall(r'\(\s*"([^"]+)",\s*"[^"]+"\s*\)', titles.group(1)) if titles else []
+require(all(name in listed for name in ('Battlefield 2042', 'Battlefield 6', 'EA SPORTS FC', 'skate.')),
+        'EA games: the anti-cheat list names the games the EA page says cannot run, and skate.')
+require(games.count('EAGamesRules.hasAntiCheat(title: item.title)') >= 2 and 'func titleRow(' in games,
+        'EA games: a game with the anti-cheat of EA gets a warning sign by its title and a note in its sheet')
+require('SteamSignIn.flag("MADEIRA_EA_ANTICHEAT_WARNING", default: true)' in games,
+        'EA games: the warning has an off switch (env.MADEIRA_EA_ANTICHEAT_WARNING = 0)')
 
 # The environment an EA game gets, and that it is the list that is cleared.
 lib = (app / 'EALibrary.swift').read_text()

@@ -72,6 +72,9 @@ OVERLAY = {
     # (low-memory-pill, Boris / brogamery2-byte) app/Madeira/FPSOverlay.swift.
     "env.MADEIRA_LOW_MEM_PILL": {"category": "App & front end", "title": "In-game overlay: LOW MEM pill before iOS closes Madeira", "kind": "bool", "default": "1",
                 "note": "Default on (idea and code: Boris, brogamery2-byte). The overlay shows an orange LOW MEM pill from 384 MB of headroom below the 4096 MB limit (red MEM! at 128 MB or less) and for 10 s after an iOS memory warning; the collapsed dot turns orange. 0: no pill."},
+    # (ea-anticheat-warning, Boris / brogamery2-byte) app/Madeira/EAGames.swift.
+    "env.MADEIRA_EA_ANTICHEAT_WARNING": {"category": "App & front end", "title": "EA games: warning sign on games with EA's anti-cheat", "kind": "bool", "default": "1",
+                "note": "Default on (idea and code: Boris, brogamery2-byte). A yellow triangle by Battlefield 2042, Battlefield 6, EA SPORTS FC and skate. in the EA list, and a note in the game sheet (EAGamesRules.antiCheatTable). 0: no sign, no note."},
     # (graphics-presets) app/Madeira/GraphicsPresets.swift.
     "env.MADEIRA_GRAPHICS_PRESETS": {"category": "App & front end", "title": "Game details > Display > Graphics: Game's own / Recommended / Faster", "kind": "bool", "default": "1",
                 "note": "[preset] / [preset-dump] Default on, only for games with a preset (Elden Ring first). The picker starts at Game's own, which changes nothing. A tier sets MetalFX and frame generation and only the listed keys in the game's own settings file (one .madeira-orig backup; Game's own puts it back). At launch the game's settings files are listed in the log. 0: no picker, no file writes, no dump."},
