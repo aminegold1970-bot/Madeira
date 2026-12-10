@@ -284,8 +284,23 @@ static _Atomic uint64_t gl_present_count;
 extern uint64_t madeira_get_present_count(void);
 extern void madeira_frame_mark(const void *layer);   // Winios.m: the overlay's frame times
 
+// fps-overlay-vulkan-presents (Nov 29): Vulkan presents (KosmicKrisp's Metal
+// WSI, used by d3d12 = vkd3d and vulkan = kosmickrisp games such as Elden Ring)
+// never pass DXMT or GL, so the FPS readout showed 0 for them. KosmicKrisp calls
+// madeira_vk_frame_presented (weak) after each presentDrawable.
+// env.MADEIRA_FPS_COUNT_VK = 0 leaves them out again.
+static _Atomic uint64_t vk_present_count;
+void madeira_vk_frame_presented(const void *layer) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("MADEIRA_FPS_COUNT_VK"); on = !(e && e[0] == '0'); }
+    if (!on) return;
+    atomic_fetch_add_explicit(&vk_present_count, 1, memory_order_relaxed);
+    if (layer) madeira_frame_mark(layer);
+}
+
 uint64_t madeira_frame_count(void) {
-    return madeira_get_present_count() + atomic_load_explicit(&gl_present_count, memory_order_relaxed);
+    return madeira_get_present_count() + atomic_load_explicit(&gl_present_count, memory_order_relaxed)
+         + atomic_load_explicit(&vk_present_count, memory_order_relaxed);
 }
 
 extern void winios_note_game_picture(void);   // Winios.m, cover-window
