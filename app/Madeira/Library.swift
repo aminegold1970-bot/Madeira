@@ -1797,7 +1797,12 @@ final class LibraryModel: ObservableObject {
         let pe = try h.read(upToCount: 6) ?? Data()
         guard pe.count == 6, Array(pe.prefix(4)) == [0x50, 0x45, 0, 0] else { throw LibraryError.message(L("Missing PE header.")) }
         let machine = Int(pe[4]) | Int(pe[5]) << 8
-        guard machine == 0x14c || machine == 0x8664 else { throw LibraryError.message(L("Only x86 and x64 executables are supported.")) }
+        // (arm64-library-entries) A native ARM64 Windows program (machine 0xaa64) is accepted: the launcher already
+        // routes it to the aarch64-windows set from its PE header (WineProcessBridge.m). First use: the ARM64 Java
+        // for Zomboid. env.MADEIRA_ALLOW_ARM64_ENTRIES = 0 refuses it again, as in 0.2.181.
+        let arm64Entry = machine == 0xaa64 && MadeiraConfig.flag("MADEIRA_ALLOW_ARM64_ENTRIES")
+        if arm64Entry { LogStore.shared.log("[library] ARM64 executable accepted: \(relative)") }
+        guard machine == 0x14c || machine == 0x8664 || arm64Entry else { throw LibraryError.message(L("Only x86 and x64 executables are supported.")) }
         let name = url.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "_", with: " ")
         var entry = LibraryEntry(title: name, relativePath: relative, bits: machine == 0x14c ? 32 : 64)
         entry.graphicsAPI = graphicsImports(url)
