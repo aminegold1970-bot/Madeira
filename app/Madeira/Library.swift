@@ -7382,13 +7382,13 @@ extension LibraryDetail {
                 // Same switches as Advanced's Fix this game (GetHelp.enabled, auto-tune, MADEIRA_AUTO_FIX_BUTTON); not for desktop entries.
                 if GetHelp.enabled, AutoTune.enabled, MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON"), entry.desktop != true {
                     Button { quickFix() } label: {
-                        Label("Fix this game", systemImage: "wrench.and.screwdriver").frame(maxWidth: .infinity)
+                        Label("Fix this game", systemImage: "wrench.and.screwdriver").lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
                     }
                     .padItem("gp-fix", cornerRadius: 12, inset: -4) { quickFix() }
                 }
                 // Reset to Recommended: shown for every entry, as in Advanced.
                 Button { confirmResetQuick = true } label: {
-                    Label("Reset to Recommended", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity)
+                    Label("Reset to Recommended", systemImage: "arrow.counterclockwise").lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
                 }
                 .padItem("gp-reset", cornerRadius: 12, inset: -4) { confirmResetQuick = true }
             }
