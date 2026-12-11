@@ -1017,6 +1017,45 @@ static void madeira_overlay_xaudio2(NSFileManager *fm, NSString *prefix, BOOL x8
             linked, x86 ? "x86" : "x64", x86 ? "xaudio2-32" : "xaudio2");
 }
 
+/* (dx-natives) Microsoft's d3dx9/d3dx10/d3dx11/d3dcompiler DLLs, taken out of the DirectX June 2010
+ * package by the app (VCRedist.swift, DXNativesModel) into Documents/dxnative (x64) and
+ * Documents/dxnative-32 (x86). Used ONLY when the game's own config has env.MADEIRA_DX_NATIVES = 1:
+ * then they are linked over Wine's own in system32 / syswow64 for this session and set to load first
+ * through WINEDLLOVERRIDES (an entry the game's config already has for a name wins). Every session
+ * links the farms afresh before this runs, so a session without the line has Wine's own again; a link
+ * of ours for a name the bundle has no DLL of is removed here. */
+static void madeira_overlay_dxnatives(NSFileManager *fm, NSString *prefix, BOOL x86)
+{
+    const char *e = getenv("MADEIRA_DX_NATIVES");   /* 1 (in a game's own config): this game loads Microsoft's d3dx / d3dcompiler DLLs from Documents/dxnative instead of Wine's own. Unset or anything else: Wine's own */
+    const BOOL on = e && e[0] == '1' && e[1] == '\0';
+    NSString *folder = x86 ? @"dxnative-32" : @"dxnative";
+    NSString *source = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
+                        stringByAppendingPathComponent:folder];
+    NSString *farmDir = [prefix stringByAppendingPathComponent:x86 ? @"drive_c/windows/syswow64" : @"drive_c/windows/system32"];
+    const char *have = getenv("WINEDLLOVERRIDES");
+    NSMutableString *overrides = [NSMutableString stringWithString:have ? [NSString stringWithUTF8String:have] : @""];
+    NSString *lower = overrides.lowercaseString;
+    int linked = 0;
+    for (NSString *f in [fm contentsOfDirectoryAtPath:source error:nil]) {
+        if (![f.pathExtension.lowercaseString isEqualToString:@"dll"]) continue;
+        NSString *dst = [farmDir stringByAppendingPathComponent:f];
+        if (!on) {
+            NSString *old = [fm destinationOfSymbolicLinkAtPath:dst error:nil];
+            if (old && [old containsString:@"/dxnative"]) [fm removeItemAtPath:dst error:nil];
+            continue;
+        }
+        [fm removeItemAtPath:dst error:nil];
+        if (![fm createSymbolicLinkAtPath:dst withDestinationPath:[source stringByAppendingPathComponent:f] error:nil]) continue;
+        linked++;
+        NSString *base = f.stringByDeletingPathExtension.lowercaseString;
+        if (![lower containsString:base]) [overrides appendFormat:@"%s%@=n,b", overrides.length ? ";" : "", base];
+    }
+    if (!on) return;
+    if (linked) setenv("WINEDLLOVERRIDES", overrides.UTF8String, 1);
+    dprintf(STDERR_FILENO, "[dx-natives] MADEIRA_DX_NATIVES=1: linked %d Microsoft d3dx DLLs (%s) over Wine's own (Documents/%s)%s\n",
+            linked, x86 ? "x86" : "x64", folder.UTF8String, linked ? "" : " - none installed: Settings > Runtimes > DirectX extras");
+}
+
 /* [bepinex-auto] A game folder modded with BepInEx (Unity Doorstop): the Doorstop proxy
  * (winhttp.dll; version.dll, winmm.dll or dinput8.dll in other builds) sits beside the
  * program with a BepInEx folder or doorstop_config.ini. Wine takes its own builtin of
@@ -3004,6 +3043,7 @@ static void *wine_process_thread(void *arg) {
                 madeira_seed_winsxs_x86(fm, prefix, bundlePath);
                 madeira_overlay_vcruntime32(fm, prefix);   /* VCRedist.swift's Microsoft x86 runtime */
                 madeira_overlay_xaudio2(fm, prefix, YES);   /* VCRedist.swift's XAudio2 2.7 */
+                madeira_overlay_dxnatives(fm, prefix, YES);   /* (dx-natives) only with env.MADEIRA_DX_NATIVES = 1 */
             }
             madeira_seed_winsxs_arm64_comctl(fm, prefix, bundlePath, use_arm64ec);   /* hoi4-comctl-v6-x64 */
             madeira_overlay_openal(fm, prefix, bundlePath, has_i386_set, use_arm64ec);   /* OpenAL Soft, only where the prefix has none */
@@ -3015,6 +3055,7 @@ static void *wine_process_thread(void *arg) {
             madeira_link_dbgcore(fm, prefix, bundlePath, use_arm64ec);   /* dbgcore-optin: dbgcore = stub, else removes our old links */
             madeira_setup_vulkan(fm, prefix, bundlePath, use_arm64ec);
             if (use_arm64ec) madeira_overlay_xaudio2(fm, prefix, NO);
+            if (use_arm64ec) madeira_overlay_dxnatives(fm, prefix, NO);   /* (dx-natives) */
 
             /* ml719: REPAIR THE SHELL FOLDERS. They ship as symlinks to the BUILD
              * MACHINE's home directory.

@@ -215,6 +215,7 @@ struct SettingsPageView: View {
             if DotNet10Model.enabled { DotNet10SettingsSection() }
             if VCRedistModel.enabled { VCRedistSettingsSection() }
             XAudio2SettingsSection()
+            if DXNativesModel.rowEnabled { DXNativesSettingsSection() }   // (dx-natives) env.MADEIRA_DX_NATIVES_ROW = 1
             WineGeckoSettingsSection()
         case .displayGraphics:
             // The Direct3D and Vulkan pickers first, then the display rate, then In games (moved from Appearance).

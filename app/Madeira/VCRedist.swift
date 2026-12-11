@@ -1036,3 +1036,257 @@ struct DotNet10SettingsSection: View {
         monitor.start(queue: DispatchQueue.global(qos: .utility))
     }
 }
+
+// MARK: - DirectX extras: Microsoft's d3dx / d3dcompiler DLLs, per game (dx-natives)
+
+// (dx-natives) Wine has its own d3dx9_NN, d3dx10_NN, d3dx11_NN and d3dcompiler_NN. A few games draw wrongly or
+// stop on them and run on Microsoft's (what `winetricks d3dx9` is for on a PC). Nothing is bundled: Settings ›
+// Runtimes downloads the same DirectX June 2010 package as XAudio2 above, checks its size and SHA-256, and keeps
+// the wanted DLLs byte for byte in Documents/dxnative (x64) and Documents/dxnative-32 (x86).
+// They are used ONLY by a game whose own config has env.MADEIRA_DX_NATIVES = 1: the bridge
+// (madeira_overlay_dxnatives, WineProcessBridge.m) links them over Wine's for that session, and every other
+// session links Wine's own again. The Settings row is hidden unless env.MADEIRA_DX_NATIVES_ROW = 1 (madeira.cfg).
+// Log tag: [dx-natives].
+
+enum DXNativesPin {
+    /// The newest DLL of each family (June 2010), about 10 MB for both architectures.
+    static let defaults = ["d3dx9_43", "d3dx10_43", "d3dx11_43", "d3dcompiler_43"]
+    static let required = "d3dx9_43.dll"
+    static let families = ["d3dx9_", "d3dx10_", "d3dx11_", "d3dcompiler_"]
+
+    /// `defaults` plus the names in env.MADEIRA_DX_NATIVES_SET (madeira.cfg), e.g. "d3dx9_36,d3dx9_42": the
+    /// package also holds every older release. A name outside the four families is dropped.
+    static func bases(extra: String?) -> [String] {
+        var out = defaults
+        for raw in (extra ?? "").split(whereSeparator: { ",; ".contains($0) }) {
+            var name = raw.lowercased()
+            if name.hasSuffix(".dll") { name.removeLast(4) }
+            guard families.contains(where: { name.hasPrefix($0) && Int(name.dropFirst($0.count)) != nil }),
+                  !out.contains(name) else { continue }
+            out.append(name)
+        }
+        return out
+    }
+}
+
+enum DXNativesInstaller {
+    static func folder(_ arch: String) -> URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(arch == "x86" ? "dxnative-32" : "dxnative", isDirectory: true)
+    }
+
+    /// The architecture and DLL base name a cabinet of the package holds ("Jun2010_d3dx9_43_x64.cab" ->
+    /// ("x64", "d3dx9_43")); nil for a cabinet that is not one of the wanted ones.
+    static func wanted(cabinet name: String, bases: [String]) -> (arch: String, base: String)? {
+        let lower = name.lowercased()
+        guard lower.hasSuffix(".cab") else { return nil }
+        let stem = lower.dropLast(4)
+        for arch in ["x64", "x86"] where stem.hasSuffix("_" + arch) {
+            let body = stem.dropLast(arch.count + 1)
+            if let base = bases.first(where: { body.hasSuffix("_" + $0) }) { return (arch, base) }
+        }
+        return nil
+    }
+
+    /// The wanted DLLs of both architectures. Throws unless d3dx9_43.dll was found for both.
+    static func extract(installer: URL, bases: [String]) throws -> [String: [String: Data]] {
+        let exe = try Data(contentsOf: installer, options: .alwaysMapped)
+        guard exe.count > 0x40, exe[exe.startIndex] == 0x4D, exe[exe.startIndex + 1] == 0x5A else {
+            throw VCRedistError.message("\(XAudio2Pin.fileName) is not a Windows program.")
+        }
+        var found: [String: [String: Data]] = ["x64": [:], "x86": [:]]
+        func complete() -> Bool { found.values.allSatisfy { $0.count >= bases.count } }
+        try exe.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            guard let base = raw.baseAddress else { return }
+            let marker = Data("MSCF".utf8)
+            var from = 0
+            while !complete(), from < raw.count {
+                guard let hit = exe.range(of: marker, in: exe.startIndex.advanced(by: from)..<exe.endIndex) else { break }
+                let at = exe.distance(from: exe.startIndex, to: hit.lowerBound)
+                var handle: OpaquePointer?
+                guard madeira_cab_open(base + at, raw.count - at, &handle) == Int32(MADEIRA_CAB_OK), let outer = handle else {
+                    from = at + 1
+                    continue
+                }
+                defer { madeira_cab_close(outer) }
+                let length = Int(madeira_cab_length(outer))
+                for index in 0..<madeira_cab_file_count(outer) where !complete() {
+                    guard let outerName = madeira_cab_file_name(outer, index),
+                          let want = wanted(cabinet: String(cString: outerName), bases: bases) else { continue }
+                    let dllName = want.base + ".dll"
+                    guard found[want.arch]?[dllName] == nil else { continue }
+                    let size = Int(madeira_cab_file_size(outer, index))
+                    guard size >= 36, size <= 64 << 20 else { continue }
+                    var payload = Data(count: size)
+                    let rc = payload.withUnsafeMutableBytes { madeira_cab_extract(outer, index, $0.baseAddress, $0.count) }
+                    guard rc == Int32(MADEIRA_CAB_OK) else {
+                        throw VCRedistError.message("\(XAudio2Pin.fileName) is damaged (\(String(cString: madeira_cab_strerror(rc)))).")
+                    }
+                    guard payload.starts(with: marker) else { continue }
+                    try payload.withUnsafeBytes { (inner: UnsafeRawBufferPointer) in
+                        var innerHandle: OpaquePointer?
+                        guard madeira_cab_open(inner.baseAddress, inner.count, &innerHandle) == Int32(MADEIRA_CAB_OK), let cab = innerHandle else { return }
+                        defer { madeira_cab_close(cab) }
+                        for entry in 0..<madeira_cab_file_count(cab) {
+                            guard let stored = madeira_cab_file_name(cab, entry),
+                                  String(cString: stored).lowercased() == dllName else { continue }
+                            let bytes = Int(madeira_cab_file_size(cab, entry))
+                            guard bytes > 0, bytes <= 16 << 20 else { throw VCRedistError.message("\(dllName) in the package has an impossible size.") }
+                            var dll = Data(count: bytes)
+                            let rc = dll.withUnsafeMutableBytes { madeira_cab_extract(cab, entry, $0.baseAddress, $0.count) }
+                            guard rc == Int32(MADEIRA_CAB_OK) else {
+                                throw VCRedistError.message("\(dllName) could not be unpacked (\(String(cString: madeira_cab_strerror(rc)))).")
+                            }
+                            try XAudio2Installer.check(dll, name: dllName, arch: want.arch)   // PE machine + a signature directory
+                            found[want.arch]?[dllName] = dll
+                            break
+                        }
+                    }
+                }
+                from = at + max(length, 1)
+            }
+        }
+        for arch in ["x64", "x86"] where found[arch]?[DXNativesPin.required] == nil {
+            throw VCRedistError.message("\(XAudio2Pin.fileName) did not hold \(DXNativesPin.required) for \(arch). Microsoft may have changed the package.")
+        }
+        return found
+    }
+
+    /// The DLL names a folder holds as PE files of its architecture.
+    static func installedNames(_ arch: String) -> [String] {
+        let dir = folder(arch)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { $0.lowercased().hasSuffix(".dll") }.filter {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent($0), options: .alwaysMapped),
+                  let facts = VCRedistInstaller.peFacts(data) else { return false }
+            return facts.machine == (arch == "x86" ? 0x14c : 0x8664)
+        }.sorted()
+    }
+}
+
+@MainActor final class DXNativesModel: ObservableObject {
+    static let shared = DXNativesModel()
+
+    /// env.MADEIRA_DX_NATIVES_ROW = 1 shows the Settings row. Off by default.
+    static var rowEnabled: Bool { MadeiraConfig.flag("MADEIRA_DX_NATIVES_ROW", fallback: false) }
+
+    @Published private(set) var working: String?      // "Downloading…" / "Unpacking and checking…"
+    @Published private(set) var names: [String] = []  // installed for both architectures
+    @Published var error: String?
+
+    private init() { refresh() }
+
+    var busy: Bool { working != nil }
+    var complete: Bool { names.contains(DXNativesPin.required) }
+    var status: String { working ?? (complete ? "Installed (\(names.count) files)" : "Not installed") }
+
+    private func log(_ line: String) { LogStore.shared.log("[dx-natives] " + line) }
+
+    func refresh() {
+        let x86 = Set(DXNativesInstaller.installedNames("x86"))
+        names = DXNativesInstaller.installedNames("x64").filter { x86.contains($0) }
+    }
+
+    func install() {
+        guard !busy else { return }
+        guard wine_process_is_running() == 0, wineserver_is_running() == 0, LibraryModel.shared.current == nil else {
+            error = "A session is running. Try again when it has ended."; return
+        }
+        error = nil
+        working = "Downloading…"
+        let bases = DXNativesPin.bases(extra: MadeiraConfig.get("env.MADEIRA_DX_NATIVES_SET"))   // more d3dx / d3dcompiler names for DirectX extras to keep besides the four newest, e.g. d3dx9_36,d3dx9_42 (madeira.cfg; install again after changing it)
+        log("install: \(bases.joined(separator: ", ")) from Microsoft's DirectX June 2010 package, \(XAudio2Pin.megabytes) MB")
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let file = try await Self.download()
+                self.working = "Unpacking and checking…"
+                let files = try await Task.detached(priority: .userInitiated) {
+                    try DXNativesInstaller.extract(installer: file, bases: bases)
+                }.value
+                for (arch, dlls) in files {
+                    try VCRedistInstaller.install(dlls, into: DXNativesInstaller.folder(arch))
+                    self.log("\(arch): \(dlls.keys.sorted().joined(separator: ", ")) placed in \(DXNativesInstaller.folder(arch).lastPathComponent)")
+                }
+                try? FileManager.default.removeItem(at: file)
+                self.working = nil
+                self.refresh()
+                if self.complete { self.log("installed; used only by a game whose config has env.MADEIRA_DX_NATIVES = 1") }
+                else { self.fail("The DLLs were placed, but reading them back failed. Export the log.") }
+            } catch {
+                self.fail(error.localizedDescription)
+            }
+        }
+    }
+
+    /// The same package, pin and kept file name as XAudio2Model's download.
+    private static func download() async throws -> URL {
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent("madeira-" + XAudio2Pin.fileName)
+        func verified(_ url: URL) -> Bool {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path), (attrs[.size] as? Int64) == XAudio2Pin.bytes else { return false }
+            return (try? WineMonoInstaller.sha256(of: url)) == XAudio2Pin.sha256
+        }
+        if verified(kept) { return kept }
+        let (temp, response) = try await URLSession.shared.download(from: XAudio2Pin.url)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, response.url?.scheme == "https" else {
+            try? FileManager.default.removeItem(at: temp)
+            throw VCRedistError.message("Microsoft's download server did not send the package.")
+        }
+        try? FileManager.default.removeItem(at: kept)
+        try FileManager.default.moveItem(at: temp, to: kept)
+        guard verified(kept) else {
+            try? FileManager.default.removeItem(at: kept)
+            throw VCRedistError.message("The download does not match its pinned size and SHA-256. Nothing was installed.")
+        }
+        return kept
+    }
+
+    /// Removes both folders. Games with the line go back to Wine's own DLLs at their next start.
+    func remove() {
+        guard !busy, wine_process_is_running() == 0, wineserver_is_running() == 0 else { return }
+        for arch in ["x64", "x86"] { try? FileManager.default.removeItem(at: DXNativesInstaller.folder(arch)) }
+        refresh()
+        error = nil
+        log("removed")
+    }
+
+    private func fail(_ message: String) {
+        working = nil
+        error = message
+        log("failed: " + message)
+    }
+}
+
+struct DXNativesSettingsSection: View {
+    @ObservedObject private var model = DXNativesModel.shared
+    @State private var confirmRemove = false
+
+    var body: some View {
+        Section {
+            LabeledContent("d3dx 9 / 10 / 11 and D3DCompiler", value: model.status)
+            if model.busy { ProgressView() }
+            if let error = model.error { Text(error).font(.caption).foregroundStyle(.red) }
+            if !model.busy {
+                Button { model.install() } label: {
+                    Label(model.complete ? "Install again" : (model.error == nil ? "Download and install" : "Try Again"),
+                          systemImage: "arrow.down.circle")
+                }
+                .padRow("rt-dxnatives-install") { model.install() }
+                if model.complete {
+                    Button("Remove DirectX extras", role: .destructive) { confirmRemove = true }
+                        .padRow("rt-dxnatives-remove") { confirmRemove = true }
+                }
+            }
+        } header: {
+            Text("DirectX extras (per game)")
+        } footer: {
+            Text("A few games draw wrongly or stop on Wine's own d3dx files and run on Microsoft's. Madeira downloads Microsoft's DirectX June 2010 package (about \(XAudio2Pin.megabytes) MB) and keeps only those files on this device. A game uses them only when its own config has the line env.MADEIRA_DX_NATIVES = 1. Microsoft's licence terms for the package apply to the files.")
+        }
+        .confirmationDialog("Remove DirectX extras?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { model.remove() }
+        } message: {
+            Text("Games with the line go back to Wine's own files at their next start.")
+        }
+        .onAppear { model.refresh() }
+    }
+}
