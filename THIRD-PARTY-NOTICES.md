@@ -176,6 +176,12 @@ fences on video-support devices, and fence events. The change is `src/d3d11` and
 
 ## Code from BCD (thebcd69/bcd-games)
 
+Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games)
+
+The opt-in DLL list (`env.MADEIRA_OPTIN_DLLS`, `build/wine-pe/build-optin-dlls.sh`, `build/wine-pe/bcd-patches/`) is
+ported from BCD under GPL-3.0 with BCD's additional terms; their text is `LICENSE-BCD.md` at the top of this repository.
+A build that contains it comes with its full source.
+
 [BCD](https://github.com/thebcd69/bcd-games) is a GPL-3.0-or-later fork of Madeira by
 **thebcd69** (the same person as bahacan16 in the credits). Two sets of his work entered
 this repository through pull request #516 (merged 2026-11-01) without naming him, and

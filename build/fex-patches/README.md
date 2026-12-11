@@ -28,3 +28,5 @@ patches onto it (or drop a patch the new pin already covers).
 | `0022-fexcore-getctx-guest.patch` | Overwatch 2: reading another thread's context while it runs emulated code returns its x64 state. `MADEIRA_GETCTX_GUEST=0` off (and `MADEIRA_CTX_FRAME=0` for the system-call-frame part). |
 | `0023-fexcore-crashmailer-exit-probe-2.patch` | Overwatch 2, log only: a 65536-block history for Overwatch.exe, logged at process end, at the known crash addresses and at the first unrecoverable raise. `MADEIRA_EC_EXIT_PROBE=0` off. |
 | `0024-fexcore-pfaf-int3-2.patch` | Overwatch 2: the alignment flag reaches the handler for int3, invalid-instruction and single-step traps. `MADEIRA_EC_PFAF_INT3=0` off. |
+| `0033-windows-wow-syscall-zext.patch` | 32-bit programs: syscall results are cut to 32 bits when written back to the guest (port of upstream FEX 07a51e7f6, MIT). OFF unless `MADEIRA_WOW_SYSCALL_ZEXT=1`. xtajit.dll only. |
+| `0034-windows-fex-skip-reserve.patch` | Address space that is only reserved is no longer tracked for code invalidation (port of upstream FEX ba800514b, MIT). OFF unless `MADEIRA_FEX_SKIP_RESERVE=1`. Both FEX modules. |
