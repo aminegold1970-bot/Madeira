@@ -223,6 +223,10 @@ struct OnboardingView: View {
     /// Get Game Parts: which parts the Download button fetches, and the Details text.
     @State private var wantVC = true
     @State private var wantNet = true
+    /// (game-parts-xaudio2) XAudio2 2.7 as a third row, shown only with env.MADEIRA_GAME_PARTS_XAUDIO2 = 1
+    /// (OFF by default) and not picked until the player picks it: it is 96 MB and changes every game's XAudio2 2.7.
+    @ObservedObject private var xaudio = XAudio2Model.shared
+    @State private var wantXAudio = false
     @State private var showPartDetails = false
     @State private var importingPairingFile = false
     @State private var pairingImportError: String?
@@ -745,8 +749,10 @@ struct OnboardingView: View {
         let vcNeeded = vcShown && !redist.complete
         let netNeeded = !mono.installed
         let monoBusy = mono.phase != .idle
-        let busy = redist.busy || monoBusy
-        let wanted = (wantVC && vcNeeded) || (wantNet && netNeeded)
+        let xaShown = MadeiraConfig.flag("MADEIRA_GAME_PARTS_XAUDIO2", fallback: false)   // (game-parts-xaudio2) off by default
+        let xaNeeded = xaShown && !xaudio.complete
+        let busy = redist.busy || monoBusy || (xaShown && xaudio.busy)
+        let wanted = (wantVC && vcNeeded) || (wantNet && netNeeded) || (wantXAudio && xaNeeded)
         return VStack(alignment: .leading, spacing: 18) {
             header("Get Game Parts", symbol: "shippingbox")
             Text("Most Windows games need a few Microsoft parts to start. Madeira downloads them for you.")
@@ -756,12 +762,21 @@ struct OnboardingView: View {
                 }
                 if vcShown { Divider() }
                 partRow(".NET (some games)", done: !netNeeded, on: wantNet) { wantNet.toggle() }
+                if xaShown {
+                    Divider()
+                    partRow("DirectX audio (some older games)", done: !xaNeeded, on: wantXAudio) { wantXAudio.toggle() }
+                }
             }
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
             if case .downloading(let f) = redist.phase { gamePartProgress(f, redist.status) }
             if case .installing(let f) = redist.phase { gamePartProgress(f, redist.status) }
             if case .downloading(let f) = mono.phase { gamePartProgress(f, mono.status) }
             if case .installing(let f) = mono.phase { gamePartProgress(f, mono.status) }
+            if xaShown, case .downloading(let f) = xaudio.phase { gamePartProgress(f, xaudio.status) }
+            if xaShown, xaudio.phase == .installing { gamePartProgress(1, xaudio.status) }
+            if xaShown, let error = xaudio.error {
+                Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
+            }
             if let error = redist.error {
                 Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
             }
@@ -774,6 +789,10 @@ struct OnboardingView: View {
                         LogStore.shared.log("[onboarding] Get Game Parts download vc=\(wantVC && vcNeeded) net=\(wantNet && netNeeded)")
                         if wantVC && vcNeeded { redist.install() }
                         if wantNet && netNeeded { mono.install() }
+                        if wantXAudio && xaNeeded {
+                            LogStore.shared.log("[onboarding] Get Game Parts download xaudio2=true")
+                            xaudio.install()
+                        }
                     }
                 } else {
                     primary("Continue", symbol: "arrow.right") { model.next() }
@@ -787,6 +806,9 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Visual C++: many Windows games are built with Microsoft Visual C++ and need its 2015-2022 runtime. Madeira downloads Microsoft's own installers (about \(VCRedistPin.totalMegabytes) MB), checks them against pinned SHA-256 sums and takes the runtime out of them on this device. No Windows session runs for this.")
                     Text(".NET: some games are built on Microsoft's .NET Framework. Madeira runs them on Wine Mono, the Wine project's open-source .NET runtime, downloaded from WineHQ: about 42 MB, about 130 MB once installed.")
+                    if xaShown {
+                        Text("DirectX audio: some older games need Microsoft's XAudio2 2.7 for sound. Madeira downloads Microsoft's DirectX June 2010 package (about \(XAudio2Pin.megabytes) MB) and takes out only the XAudio2 files. Once installed, every game uses them.")
+                    }
                     Text("Both can also be added or removed later in Settings.")
                 }
                 .font(.footnote).foregroundStyle(.secondary)

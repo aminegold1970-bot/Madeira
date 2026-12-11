@@ -81,6 +81,7 @@ struct MadeiraApp: App {
                     HardwareInput.shared.start()
                     JITNetworkShortcut.shared.restoreLeftover()   // also starts its network path monitor
                     WineGeckoModel.shared.installAutomatically()  // on Wi-Fi, so Wine never asks (WineGecko.swift)
+                    RuntimesAuto.start()                          // (runtimes-auto) missing game parts, OFF unless env.MADEIRA_RUNTIMES_AUTO = 1 (VCRedist.swift)
                     AchievementWatcher.shared.start()             // unlock banners from Steam's stats files (SteamAchievements.swift)
                     ClaudeHelp.install()                          // the fixes guide beside madeira-log.txt (ClaudeHelp.swift)
                     LogTrail.install()                            // presses, focus, screens, taps, start steps (LogTrail.swift)

@@ -23,6 +23,8 @@
 import Foundation
 import SwiftUI
 import CryptoKit   // dotnet10-installer: SHA-512 of the downloads
+import Network     // runtimes-auto: the network path (not cellular, not Low Data Mode)
+import UIKit       // runtimes-auto: didBecomeActive
 
 // MARK: - Pin
 
@@ -412,6 +414,7 @@ enum VCRedistInstaller {
         for package in Self.packages { try? FileManager.default.removeItem(at: VCRedistInstaller.folder(package.arch)) }
         refresh()
         error = nil
+        RuntimesAuto.noteRemoved(.visualCpp)   // (runtimes-auto) removed by hand: not fetched again
         log("removed")
     }
 
@@ -676,6 +679,7 @@ enum XAudio2Installer {
         for arch in ["x64", "x86"] { try? FileManager.default.removeItem(at: XAudio2Installer.folder(arch)) }
         refresh()
         error = nil
+        RuntimesAuto.noteRemoved(.xaudio2)     // (runtimes-auto) removed by hand: not fetched again
         log("removed")
     }
 
@@ -919,5 +923,116 @@ struct DotNet10SettingsSection: View {
             Button("Remove", role: .destructive) { model.remove() }
         } message: { Text(".NET 10 programs will stop with the missing-runtime message again.") }
         .onAppear { model.refresh() }
+    }
+}
+
+// MARK: - Game parts fetched automatically (runtimes-auto, Dec 11)
+
+// A Windows PC already has Visual C++ and .NET Framework when a game starts. Here a player
+// who taps "Skip setup" or "Set up later" never gets them, and finds out as a game that
+// will not start. With env.MADEIRA_RUNTIMES_AUTO = 1 (OFF by default) Madeira fetches the
+// missing parts by itself: 20 seconds after the app starts and each time it comes back to
+// the front, while no session runs, setup is not on screen, and the network is neither
+// expensive (cellular, a hotspot) nor in Low Data Mode. The downloads, pinned sums and
+// installs are the models' own (VCRedistModel, WineMonoModel, XAudio2Model), unchanged.
+//   - Visual C++ 2015-2022 (when env.MADEIRA_VCREDIST is on) and Wine Mono.
+//   - XAudio2 2.7 only with env.MADEIRA_RUNTIMES_AUTO_XAUDIO2 = 1 as well: once installed
+//     it replaces Wine's XAudio2 2.7 in every game, so it has its own switch (OFF by default).
+// A part removed in Settings is not fetched again until it is installed by hand. One try
+// a day for each part. Log tag: [runtimes-auto].
+@MainActor enum RuntimesAuto {
+    enum Part: String, CaseIterable { case visualCpp = "vcredist", wineMono = "wine-mono", xaudio2 = "xaudio2" }
+
+    /// env.MADEIRA_RUNTIMES_AUTO = 1 turns the automatic fetch on. Off by default.
+    static var enabled: Bool { MadeiraConfig.flag("MADEIRA_RUNTIMES_AUTO", fallback: false) }
+    /// env.MADEIRA_RUNTIMES_AUTO_XAUDIO2 = 1 adds XAudio2 2.7 to the automatic fetch. Off by default.
+    static var xaudio2Enabled: Bool { MadeiraConfig.flag("MADEIRA_RUNTIMES_AUTO_XAUDIO2", fallback: false) }
+
+    /// One try a day for each part (a failed download is tried again the next day).
+    static let retrySeconds: TimeInterval = 86_400
+
+    private static var started = false
+    private static var checking = false
+    private static func removedKey(_ part: Part) -> String { "runtimes-auto-removed-" + part.rawValue }
+    private static func triedKey(_ part: Part) -> String { "runtimes-auto-tried-" + part.rawValue }
+    private static func log(_ line: String) { LogStore.shared.log("[runtimes-auto] " + line) }
+
+    /// Settings › Runtimes › Remove: the player took the part out, so it is left out.
+    static func noteRemoved(_ part: Part) { UserDefaults.standard.set(true, forKey: removedKey(part)) }
+
+    /// Which parts to fetch now. Pure, so it can be reasoned about (and checked) apart from the app:
+    /// `missing` are the parts not installed, `removed` the ones the player removed, `tried` when each
+    /// was last tried.
+    static func wanted(missing: Set<Part>, removed: Set<Part>, tried: [Part: TimeInterval], now: TimeInterval,
+                       xaudio2: Bool, visualCpp: Bool) -> [Part] {
+        Part.allCases.filter { part in
+            guard missing.contains(part), !removed.contains(part) else { return false }
+            if part == .xaudio2 && !xaudio2 { return false }
+            if part == .visualCpp && !visualCpp { return false }
+            return now - (tried[part] ?? 0) > retrySeconds
+        }
+    }
+
+    /// Called once at app start (MadeiraApp). Does nothing but listen while the switch is off.
+    static func start() {
+        guard !started else { return }
+        started = true
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in check(reason: "active") }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)   // after setup had its chance to open
+            check(reason: "start")
+        }
+    }
+
+    static func check(reason: String) {
+        guard enabled, !checking else { return }
+        // Never under a session, and never behind setup's own Get Game Parts page.
+        guard wine_process_is_running() == 0, wineserver_is_running() == 0, LibraryModel.shared.current == nil,
+              !OnboardingModel.shared.presented else { return }
+        let vc = VCRedistModel.shared, mono = WineMonoModel.shared, xaudio = XAudio2Model.shared
+        guard !vc.busy, !mono.busy, !xaudio.busy else { return }
+        vc.refresh(); mono.refresh(); xaudio.refresh()
+
+        var missing = Set<Part>()
+        if !vc.complete { missing.insert(.visualCpp) }
+        if !WineMonoModel.available { missing.insert(.wineMono) }
+        if !xaudio.complete { missing.insert(.xaudio2) }
+        let defaults = UserDefaults.standard
+        // A part that is installed again (by hand) is no longer "removed".
+        for part in Part.allCases where !missing.contains(part) { defaults.removeObject(forKey: removedKey(part)) }
+        let removed = Set(Part.allCases.filter { defaults.bool(forKey: removedKey($0)) })
+        var tried: [Part: TimeInterval] = [:]
+        for part in Part.allCases { tried[part] = defaults.double(forKey: triedKey(part)) }
+        let now = Date().timeIntervalSince1970
+        let parts = wanted(missing: missing, removed: removed, tried: tried, now: now,
+                           xaudio2: xaudio2Enabled, visualCpp: VCRedistModel.enabled)
+        guard !parts.isEmpty else { return }
+
+        // One look at the network path: only on a connection that is neither expensive nor constrained.
+        checking = true
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            monitor.cancel()
+            let usable = path.status == .satisfied && !path.isExpensive && !path.isConstrained
+            Task { @MainActor in
+                checking = false
+                guard usable else { log("\(reason): waiting for Wi-Fi (missing \(parts.map(\.rawValue).joined(separator: ",")))"); return }
+                // The session and setup may have started while the path was read.
+                guard wine_process_is_running() == 0, wineserver_is_running() == 0, LibraryModel.shared.current == nil,
+                      !OnboardingModel.shared.presented else { return }
+                log("\(reason): fetching \(parts.map(\.rawValue).joined(separator: ","))")
+                for part in parts {
+                    UserDefaults.standard.set(now, forKey: triedKey(part))
+                    switch part {
+                    case .visualCpp: VCRedistModel.shared.install()
+                    case .wineMono: WineMonoModel.shared.install()
+                    case .xaudio2: XAudio2Model.shared.install()
+                    }
+                }
+            }
+        }
+        monitor.start(queue: DispatchQueue.global(qos: .utility))
     }
 }
