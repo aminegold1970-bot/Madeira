@@ -37,7 +37,7 @@ card = lib[lib.index('@ViewBuilder var gamePageACard'):]; card = card[:card.inde
 check('AutoTune.selfNote(entry.windowsPath)' in card and 'AutoTune.undoAutoFix' in card and 'reloadBCD()' in card,
       'card shows what auto-fix changed by itself, Undo takes it out and reloads the config')
 check('GameRecommendations.standard.id' in card, '"Set up by Madeira" only for a game with a list of its own')
-check('static let selfOn = MadeiraConfig.flag("MADEIRA_AUTO_FIX_SELF", fallback: true)' in at, 'env.MADEIRA_AUTO_FIX_SELF, default on')
+check('static let selfOn = MadeiraConfig.flag("MADEIRA_AUTO_FIX_SELF", fallback: false)' in at, 'env.MADEIRA_AUTO_FIX_SELF, default OFF in build 201')
 j = at[at.index('private static func judge('):]; j = j[:j.index('static let configChanged')]
 o = j[j.index('s.offer = rule.id; s.offerAt = Date()'):]
 check(o.index('if selfApplies(windowsPath), s.tried.count < selfTries {') < 1200 and 'tryNextStart(windowsPath: windowsPath, title: title)' in o[:1500],

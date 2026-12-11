@@ -277,9 +277,10 @@ enum AutoTune {
 
     // MARK: Fixes by itself (auto-fix-self)
 
-    /// (auto-fix-self) Global switch, default on: a fix Madeira knows is applied by itself after the second failed
-    /// run like it (needTwice), instead of waiting for a tap. env.MADEIRA_AUTO_FIX_SELF = 0: tap only, as before.
-    static let selfOn = MadeiraConfig.flag("MADEIRA_AUTO_FIX_SELF", fallback: true)
+    /// (auto-fix-self) Global switch, default OFF in build 201 (Cameron's call): with env.MADEIRA_AUTO_FIX_SELF = 1 a fix
+    /// Madeira knows is applied by itself after the second failed run like it (needTwice), instead of waiting for a
+    /// tap. Off: tap only, as before.
+    static let selfOn = MadeiraConfig.flag("MADEIRA_AUTO_FIX_SELF", fallback: false)
     /// (auto-fix-self) How many fixes that did not stay Madeira applies by itself for one game before it stops trying.
     static let selfTries = 3
     private static func selfOffKey(_ windowsPath: String) -> String { "autoFixSelf.off." + windowsPath.lowercased() }
