@@ -69,6 +69,12 @@ OVERLAY = {
                 "note": "Default on. Two buttons under Play on a game's page. They do the same as the copies in Advanced, which stay. Hidden when auto-tune is off (env.MADEIRA_AUTO_TUNE = 0). 0: only Advanced has them."},
     "env.MADEIRA_STOPPED_FIX": {"category": "App & front end", "title": "Fix this game in the Stopped box", "kind": "bool", "default": "1",
                 "note": "Default on. When a game stopped the same way twice and Madeira knows one fix, the Stopped box also offers Fix this game. 0: the box is as before."},
+    # (game-page-a) app/Madeira/Library.swift.
+    "env.MADEIRA_GAME_PAGE_A": {"category": "App & front end", "title": "Simpler game page (Fixes page)", "kind": "bool", "default": "1",
+                "note": "Default on. The game page as Cameron picked on Dec 11: Display, Controls, Fixes; Launch, Library details and Settings files under Advanced; a 'Madeira fixed something' card with Undo under Play. 0: the page as in build 201."},
+    # (game-page-a) app/Madeira/AutoTune.swift, app/Madeira/GetHelpView.swift.
+    "env.MADEIRA_AUTO_FIX_SELF": {"category": "App & front end", "title": "Auto-fix applies its known fix by itself", "kind": "bool", "default": "1",
+                "note": "Default on. After a game fails the same way twice, the fix auto-tune found is applied at once as a trial (judged by the next run, Undo on the game page; at most 3 tries per game, then Get Help opens). Each game can turn it off on its Fixes page. 0: only the Fix this game button applies it."},
     # (low-memory-pill, Boris / brogamery2-byte) app/Madeira/FPSOverlay.swift.
     "env.MADEIRA_LOW_MEM_PILL": {"category": "App & front end", "title": "In-game overlay: LOW MEM pill before iOS closes Madeira", "kind": "bool", "default": "1",
                 "note": "Default on (idea and code: Boris, brogamery2-byte). The overlay shows an orange LOW MEM pill from 384 MB of headroom below the 4096 MB limit (red MEM! at 128 MB or less) and for 10 s after an iOS memory warning; the collapsed dot turns orange. 0: no pill."},
