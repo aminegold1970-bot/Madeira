@@ -539,6 +539,21 @@ struct PlainDetails: View {
             }
         }
     }
+    /// (auto-fix-self) The fix Madeira tried by itself did not help and was taken out again: the Stopped box for
+    /// that game gives way to Get Help itself, half a second later (the same gap as launchError's auto-open).
+    /// Nothing happens when no Stopped box is up for this game, or a sheet is open already.
+    func autoFixDidNotHelp(_ windowsPath: String) {
+        guard GetHelp.enabled, GetHelp.offers, let o = offer, o.windowsPath == windowsPath, open == nil, startOpen == nil else { return }
+        LogStore.shared.log("[auto-fix-self] \(o.title): the fix did not help and is out again; opening Get Help")
+        offer = nil
+        lastShown = (o.title, Date())
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            MainActor.assumeIsolated {
+                guard self.offer == nil, self.open == nil, self.startOpen == nil, LibraryModel.shared.current == nil else { return }
+                self.open = o
+            }
+        }
+    }
     /// The sheet over the library (LibraryView, GetHelpOffer).
     @Published var open: GetHelpTarget?
     /// (get-help-auto) The sheet over the starting screen (LibraryHUD, GetHelpStartScreen).

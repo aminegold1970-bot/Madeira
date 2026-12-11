@@ -3040,6 +3040,9 @@ struct LibraryDetail: View {
     /// (game-page-fix) The game page's own Reset to Recommended question, and the words under its buttons.
     @State private var confirmResetQuick = false
     @State private var quickFixNote = ""
+    /// (game-page-a) Goes up when the Fixes page or the "Madeira fixed something" card changed auto-fix's state.
+    @State private var fixBump = 0
+    @State private var confirmResetFixes = false
     /// (compat-report) "Copied" on the button for 2 s after a tap.
     @State private var compatCopied = false
     /// (debug-logging) "Copied" on Copy debug info for 2 s after a tap (test bundle only).
@@ -3221,7 +3224,7 @@ struct LibraryDetail: View {
             case .display: return "Display"
             case .controls: return "Controls"
             case .launch: return "Launch"
-            case .compatibility: return "Compatibility"
+            case .compatibility: return LibraryDetail.pageA ? "Fixes" : "Compatibility"
             case .steam: return "Steam"
             case .cloud: return "Steam Cloud"
             case .workshop: return "Steam Workshop"
@@ -3244,7 +3247,7 @@ struct LibraryDetail: View {
             case .display: return "display"
             case .controls: return "gamecontroller"
             case .launch: return "terminal"
-            case .compatibility: return "cpu"
+            case .compatibility: return LibraryDetail.pageA ? "bandage" : "cpu"
             case .steam: return "shippingbox"
             case .cloud: return "icloud"
             case .workshop: return "square.stack.3d.up"
@@ -3269,7 +3272,7 @@ struct LibraryDetail: View {
             case .display: return L("Resolution, screen shape and upscaling.")
             case .controls: return L("Controller mode, binds and the touch buttons.")
             case .launch: return L("How the game starts.")
-            case .compatibility: return L("Fixes for games that crash or won't start.")
+            case .compatibility: return LibraryDetail.pageA ? L("Madeira sets these for you. Change one only if you see its problem.") : L("Fixes for games that crash or won't start.")
             case .steam, .gog, .itch, .epic, .ea: return L("This game in its store.")
             case .cloud: return L("Saves kept in Steam Cloud.")
             case .workshop: return L("Steam Workshop items for this game.")
@@ -3280,7 +3283,7 @@ struct LibraryDetail: View {
             case .library: return L("Cover art, and removing it from the library.")
             case .iniFiles: return L("The game's .ini and .cfg files.")
             case .mods: return L("Mods for this game.")
-            case .advanced: return L("Logs, sharing its setup, and reset.")
+            case .advanced: return LibraryDetail.pageA ? L("How it starts, config file, logs, sharing and game files.") : L("Logs, sharing its setup, and reset.")
             }
         }
         /// A Steam game's Steam Workshop items (SteamWorkshop.swift).
@@ -3348,6 +3351,12 @@ struct LibraryDetail: View {
                                                       : entry.epicAppName != nil ? [.epic] : entry.eaOfferID != nil ? [.ea] : [])
             : (SteamOwnedLibrary.cloudEnabled ? [.steam, .cloud, .achievements] : [.steam, .achievements])
                 + (SteamOwnedLibrary.workshopEnabled && Self.showsWorkshop(entry.steamAppID) ? [.workshop] : [])
+        // (game-page-a) Cameron's pick A, Dec 11: Display, Controls, Fixes; Launch, Library details and Settings
+        // files move into Advanced (advancedPageA). env.MADEIRA_GAME_PAGE_A = 0: the groups as before.
+        if Self.pageA {
+            let more: [Page] = entry.desktop == true ? [.advanced] : [.mods, .advanced]
+            return [[.display, .controls, .compatibility], steam, more].filter { !$0.isEmpty }
+        }
         let tuning: [Page] = launch ? [.display, .controls, .launch, .compatibility] : [.display, .controls, .compatibility]
         let more: [Page] = entry.desktop == true ? [.advanced] : [.library, .iniFiles, .mods, .advanced]
         return [tuning, steam, more].filter { !$0.isEmpty }
@@ -3365,7 +3374,8 @@ struct LibraryDetail: View {
         case .controls: return entry.controllerMode == "keys" ? "Keyboard and mouse" : entry.controllerMode == "dinput" ? "XInput and DirectInput" : nil
         case .launch: return entry.usesLaunchOptions ? (entry.runsInDesktop ? L("Wine desktop") : L("Directly")) : nil
         case .steam: return entry.startsSteamGameDirectly ? "The game" : "Madeira Dock"
-        case .advanced: return Self.configSummary(bcd.configText)   // madeira-bcd: the game's own config file
+        case .advanced: return Self.pageA ? nil : Self.configSummary(bcd.configText)   // madeira-bcd: the game's own config file
+        case .compatibility: return Self.pageA ? fixesOnSummary : nil   // (game-page-a) "2 on"
         case .iniFiles:
             let count = GameIniFiles.files(entry.windowsPath).count
             return count == 0 ? nil : count == 1 ? "1 file" : "\(count) files"
@@ -3380,7 +3390,7 @@ struct LibraryDetail: View {
             case .display: displayPage
             case .controls: controlsPage
             case .launch: launchPage
-            case .compatibility: compatibilityPage
+            case .compatibility: if Self.pageA { fixesPage } else { compatibilityPage }
             case .steam: steamPage
             case .cloud: if let appID = entry.steamAppID { SteamCloudSection(appID: appID) }
             case .workshop:
@@ -3393,7 +3403,9 @@ struct LibraryDetail: View {
             case .library: libraryPage
             case .iniFiles: GameIniFilesSection(windowsPath: entry.windowsPath, gameFolder: iniGameFolder)
             case .mods: ModsPage(game: modGame)
-            case .advanced: advancedPage
+            case .advanced:
+                if Self.pageA { advancedPageATop }
+                advancedPage
             case .epic:
                 if let appName = entry.epicAppName {
                     EpicEntrySection(entry: $entry) { leaving = true; closePage() }
@@ -3733,6 +3745,193 @@ struct LibraryDetail: View {
             Text("Applies at the next launch.")
         }
     }
+    // MARK: (game-page-a) Cameron's pick A, Dec 11 2026 (app-redesign/game-page-autofix)
+
+    /// One short list: Display, Controls, Fixes, the store, Mods, Advanced. Compatibility becomes Fixes, each switch
+    /// named by the problem it fixes; Launch, Library details and Settings files are rows in Advanced; under Play,
+    /// "Madeira fixed something" with Undo when auto-fix changed the game by itself (AutoTune.selfNote).
+    /// env.MADEIRA_GAME_PAGE_A = 0: the page as in build 201.
+    static let pageA = MadeiraConfig.flag("MADEIRA_GAME_PAGE_A")
+
+    /// Fixes' row value: how many of its switches are on, and the auto-fix lines when there are any.
+    private var fixesOnSummary: String? {
+        let n = [bcd.avx, bcd.nvidia, bcd.olderNvidia, bcd.wineVCRT, bcd.japanese, bcd.realSuspend == true,
+                 entry.largeReservations == true, !AutoTune.addedLines(entry.windowsPath).isEmpty].filter { $0 }.count
+        return n == 0 ? nil : String(format: L("%d on"), n)
+    }
+
+    /// The problem first, in the player's words; the setting's own name under it.
+    private func fixLabel(_ problem: String, _ setting: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(problem)
+            Text(setting).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// Under Play: what auto-fix changed by itself, with Undo, and whether Madeira has a setup of its own for this game.
+    @ViewBuilder var gamePageACard: some View {
+        let _ = fixBump
+        if entry.desktop != true, let rule = AutoTune.selfNote(entry.windowsPath) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(L("Madeira fixed something"), systemImage: "wand.and.stars").font(.headline)
+                Text(rule.reason + " " + L("Madeira changed this game's settings for the next start, and keeps the change only if it helps."))
+                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button { undoSelfFix() } label: { Text(L("Undo")).frame(maxWidth: .infinity) }
+                        .padItem("gp-autofix-undo", cornerRadius: 12, inset: -4) { undoSelfFix() }
+                    Button { AutoTune.clearSelfNote(entry.windowsPath); fixBump += 1 } label: { Text(L("OK")).frame(maxWidth: .infinity) }
+                        .padItem("gp-autofix-ok", cornerRadius: 12, inset: -4) { AutoTune.clearSelfNote(entry.windowsPath); fixBump += 1 }
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).newLookCard()
+        }
+        if entry.desktop != true, let rec = recommended, rec.id != GameRecommendations.standard.id {
+            Label(L("Set up by Madeira for this game"), systemImage: "checkmark.seal.fill")
+                .font(.footnote.weight(.semibold)).foregroundStyle(.green)
+        }
+    }
+    private func undoSelfFix() {
+        AutoTune.undoAutoFix(windowsPath: entry.windowsPath, title: entry.title)
+        reloadBCD()
+        fixBump += 1
+    }
+
+    /// Advanced's first rows: the pages that left the main list (Launch, Library details, Settings files).
+    @ViewBuilder private var advancedPageATop: some View {
+        let launch = entry.usesLaunchOptions || entry.desktop != true
+        let moved: [Page] = (launch ? [.launch] : []) + (entry.desktop == true ? [] : [.library, .iniFiles])
+        if !moved.isEmpty {
+            Section {
+                ForEach(moved, id: \.self) { item in
+                    NewLookLinkRow(id: "ga-page-\(item)", title: L(item.title), note: item.blurb, value: summary(item),
+                                   action: { open(item) }) {
+                        NewLookBadge(symbol: item.symbol, color: Self.lookColor(item))
+                    }
+                }
+            } header: { Text(L("How it starts and its files")) }
+        }
+    }
+
+    /// Fixes (was Compatibility): automatic fixes first, then each switch named by the problem it is for, then the
+    /// performance and hardware choices, then Reset. Same storage and bindings as compatibilityPage.
+    @ViewBuilder private var fixesPage: some View {
+        let _ = fixBump
+        if AutoTune.enabled, AutoTune.selfOn, entry.desktop != true {
+            Section {
+                Toggle(isOn: Binding(get: { AutoTune.selfEnabled(entry.windowsPath) },
+                                     set: { on in AutoTune.setSelfEnabled(on, entry.windowsPath); fixBump += 1 })) {
+                    fixLabel(L("Fix this game automatically"),
+                             L("When the game fails the same way twice, Madeira tries the fix it knows for that at the next start, and keeps it only if it helped."))
+                }
+                .padItem("gx-autoself", cornerRadius: 12, inset: -6) {
+                    AutoTune.setSelfEnabled(!AutoTune.selfEnabled(entry.windowsPath), entry.windowsPath); fixBump += 1
+                }
+            }
+        }
+        if GetHelp.enabled, AutoTune.enabled, MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON"), entry.desktop != true {
+            AutoFixSection(windowsPath: entry.windowsPath, title: entry.title) { reloadBCD(); fixBump += 1 }
+        }
+        Section {
+            Toggle(isOn: Binding(get: { bcd.avx }, set: { on in bcd.avx = on; LibraryPrefs.setAVX(on, for: entry.windowsPath) })) {
+                fixLabel(L("Closes with error c000001d"), L("AVX and AVX2"))
+            }
+            .padItem("gx-avx", cornerRadius: 12, inset: -6) { let on = !bcd.avx; bcd.avx = on; LibraryPrefs.setAVX(on, for: entry.windowsPath) }
+            Group {
+                Toggle(isOn: Binding(get: { bcd.nvidia }, set: { on in bcd.nvidia = on; LibraryPrefs.setNvidia(on, for: entry.windowsPath) })) {
+                    fixLabel(L("Says there is no graphics card"), L("Report an NVIDIA GPU"))
+                }
+                .padItem("gx-nvidia", cornerRadius: 12, when: GPUCards.card(bcd.gpuCard) == nil, inset: -6) {
+                    let on = !bcd.nvidia; bcd.nvidia = on; LibraryPrefs.setNvidia(on, for: entry.windowsPath)
+                }
+                Toggle(isOn: Binding(get: { bcd.olderNvidia }, set: { on in bcd.olderNvidia = on; LibraryPrefs.setOlderNvidia(on, for: entry.windowsPath) })) {
+                    fixLabel(L("An older DirectX 9 game crashes, like Fallout 3"), L("Older NVIDIA card (Direct3D 9)"))
+                }
+                .padItem("gx-oldnvidia", cornerRadius: 12, when: GPUCards.card(bcd.gpuCard) == nil, inset: -6) {
+                    let on = !bcd.olderNvidia; bcd.olderNvidia = on; LibraryPrefs.setOlderNvidia(on, for: entry.windowsPath)
+                }
+            }
+            .disabled(GPUCards.card(bcd.gpuCard) != nil)
+            Toggle(isOn: Binding(get: { bcd.wineVCRT }, set: { on in bcd.wineVCRT = on; LibraryPrefs.setWineVCRT(on, for: entry.windowsPath) })) {
+                fixLabel(L("Error about msvcp or the C++ runtime"), L("Wine's C++ runtime"))
+            }
+            .padItem("gx-vcrt", cornerRadius: 12, inset: -6) { let on = !bcd.wineVCRT; bcd.wineVCRT = on; LibraryPrefs.setWineVCRT(on, for: entry.windowsPath) }
+            Toggle(isOn: Binding(get: { bcd.japanese }, set: { on in bcd.japanese = on; LibraryPrefs.setJapanese(on, for: entry.windowsPath) })) {
+                fixLabel(L("Text shows as squares or gibberish"), L("Japanese locale"))
+            }
+            .padItem("gx-japanese", cornerRadius: 12, inset: -6) { let on = !bcd.japanese; bcd.japanese = on; LibraryPrefs.setJapanese(on, for: entry.windowsPath) }
+            Picker(selection: Binding(get: { bcd.realSuspend.map { $0 ? 1 : 2 } ?? 0 },
+                                      set: { v in bcd.realSuspend = v == 0 ? nil : v == 1; LibraryPrefs.setRealSuspend(bcd.realSuspend, for: entry.windowsPath) })) {
+                Text("Automatic").tag(0)
+                Text("On").tag(1)
+                Text("Off").tag(2)
+            } label: {
+                fixLabel(L("A Unity game crashes while loading"), L("Pause threads fully. Can make other games freeze"))
+            }
+            .padItem("gx-suspend", cornerRadius: 12, inset: -6) {
+                let v = padNext([0, 1, 2], after: bcd.realSuspend.map { $0 ? 1 : 2 } ?? 0)
+                bcd.realSuspend = v == 0 ? nil : v == 1; LibraryPrefs.setRealSuspend(bcd.realSuspend, for: entry.windowsPath)
+            }
+            Toggle(isOn: Binding(get: { entry.largeReservations ?? false }, set: { entry.largeReservations = $0 ? true : nil })) {
+                fixLabel(L("Crashes asking for a lot of memory (64 GB or more)"), L("Large memory reservations"))
+            }
+            .padItem("gx-large", cornerRadius: 12, inset: -6) { entry.largeReservations = entry.largeReservations == true ? nil : true }
+        } header: { Text(L("Turn on only if you see this")) } footer: {
+            Text(L("Madeira already set this game up. Each switch applies at the next start."))
+        }
+        Section {
+            Picker(selection: $entry.x87Precision) {
+                Text("Automatic").tag(LibraryEntry.X87Precision.automatic)
+                Text("Reduced (faster)").tag(LibraryEntry.X87Precision.reduced)
+                Text("Full (accurate)").tag(LibraryEntry.X87Precision.full)
+            } label: {
+                compatLabel(L("x87 precision"), L("Automatic is fast for 32-bit games and accurate for 64-bit ones. Full can halve a 32-bit game's frame rate."))
+            }
+            .padItem("gx-x87", cornerRadius: 12, inset: -6) { entry.x87Precision = padNext(LibraryEntry.X87Precision.allCases, after: entry.x87Precision) }
+            Picker("CPU cores reported", selection: Binding(get: { entry.cpuCount ?? 0 }, set: { entry.cpuCount = $0 == 0 ? nil : $0 })) {
+                Text("Automatic").tag(0)
+                ForEach([1, 2, 4, 6], id: \.self) { Text("\($0)").tag($0) }
+            }
+            .padItem("gx-cpus", cornerRadius: 12, inset: -6) { let n = padNext([0, 1, 2, 4, 6], after: entry.cpuCount ?? 0); entry.cpuCount = n == 0 ? nil : n }
+            Picker(selection: Binding(get: { bcd.gpuCard }, set: { id in bcd.gpuCard = id; LibraryPrefs.setGPUCard(id, for: entry.windowsPath) })) {
+                Text("Automatic").tag("")
+                ForEach(GPUCards.all, id: \.id) { Text($0.title).tag($0.id) }
+            } label: {
+                compatLabel("Graphics card the game sees", "For games that refuse this GPU or only run on cards they know")
+            }
+            .padItem("gx-gpu", cornerRadius: 12, inset: -6) {
+                let id = padNext([""] + GPUCards.all.map(\.id), after: bcd.gpuCard); bcd.gpuCard = id; LibraryPrefs.setGPUCard(id, for: entry.windowsPath)
+            }
+            if entry.anisotropyLimit != nil {
+                Picker("D3D9 anisotropic filtering", selection: Binding(get: { entry.anisotropyLimit ?? 0 }, set: { entry.anisotropyLimit = $0 == 0 ? nil : $0 })) {
+                    Text("Application default").tag(0)
+                    ForEach([1, 2, 4, 8], id: \.self) { Text("Up to \($0)×").tag($0) }
+                }
+                .padItem("gx-aniso", cornerRadius: 12, inset: -6) { let n = padNext([0, 1, 2, 4, 8], after: entry.anisotropyLimit ?? 0); entry.anisotropyLimit = n == 0 ? nil : n }
+            }
+            Group {
+                Toggle("Fast synchronization", isOn: Binding(get: { entry.fastSync ?? true }, set: { entry.fastSync = $0 }))
+                    .padItem("gx-fastsync", cornerRadius: 12, when: syncEngine == .fastsync, inset: -6) { entry.fastSync = !(entry.fastSync ?? true) }
+                Toggle("Fast semaphore waits (experimental)",
+                       isOn: Binding(get: { entry.semaphoreFastPath ?? false }, set: { entry.semaphoreFastPath = $0 }))
+                    .padItem("gx-semaphore", cornerRadius: 12, when: syncEngine == .fastsync, inset: -6) { entry.semaphoreFastPath = !(entry.semaphoreFastPath ?? false) }
+            }
+            .disabled(syncEngine != .fastsync)
+        } header: { Text(L("Performance and hardware")) } footer: {
+            if syncEngine != .fastsync { Text("Choose Fastsync in Settings › Memory & sync to use these.") }
+        }
+        Section {
+            Button(L("Reset to Madeira's setup"), systemImage: "arrow.counterclockwise") { confirmResetFixes = true }
+                .padItem("gx-reset", cornerRadius: 12, inset: -6) { confirmResetFixes = true }
+                .confirmationDialog(GameRecommendations.question(recommended, desktop: entry.desktop == true),
+                                    isPresented: $confirmResetFixes, titleVisibility: .visible) {
+                    Button("Reset", role: .destructive) { resetToRecommended(); fixBump += 1 }
+                }
+        } footer: {
+            Text(GameRecommendations.note(recommended, desktop: entry.desktop == true))
+        }
+    }
+
     private func compatLabel(_ title: String, _ note: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
@@ -3977,8 +4176,8 @@ struct LibraryDetail: View {
         // (get-help) While lines Get Help added are in this game's config (GetHelpView.swift).
         if GetHelp.enabled {
             GetHelpUndoSection(windowsPath: entry.windowsPath, title: entry.title) { reloadBCD() }
-            if AutoTune.enabled && MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON") {
-                AutoFixSection(windowsPath: entry.windowsPath, title: entry.title) { reloadBCD() }   // (auto-fix)
+            if AutoTune.enabled && MadeiraConfig.flag("MADEIRA_AUTO_FIX_BUTTON"), !Self.pageA {
+                AutoFixSection(windowsPath: entry.windowsPath, title: entry.title) { reloadBCD() }   // (auto-fix; game-page-a: on Fixes)
             }
             if GetHelp.key != nil { GetHelpWorksSection(entry: entry) }
         }
@@ -7550,7 +7749,7 @@ extension LibraryDetail {
                             .onReceive(NotificationCenter.default.publisher(for: AutoTune.configChanged)) { n in
                                 if (n.object as? String) == entry.windowsPath { reloadBCD() }
                             }
-                        gamePageFixRow.frame(maxWidth: 360)
+                        if Self.pageA { gamePageACard.frame(maxWidth: 360) } else { gamePageFixRow.frame(maxWidth: 360) }
                     }
                 }
             } else {
@@ -7567,7 +7766,7 @@ extension LibraryDetail {
                     .onReceive(NotificationCenter.default.publisher(for: AutoTune.configChanged)) { n in
                         if (n.object as? String) == entry.windowsPath { reloadBCD() }
                     }
-                gamePageFixRow
+                if Self.pageA { gamePageACard } else { gamePageFixRow }
             }
             // A game Valve's client starts (Madeira Dock): can it start without a connection?
             if DockOffline.enabled, let appID = entry.steamAppID, !entry.startsSteamGameDirectly {
@@ -7709,7 +7908,7 @@ extension LibraryDetail {
     }
 
     private func lookGroupTitle(_ group: [Page]) -> String? {
-        if group.contains(.display) { return L("Display and controls") }
+        if group.contains(.display) { return Self.pageA ? L("Settings") : L("Display and controls") }
         if group.contains(.advanced) { return L("Game files") }
         switch group.first {
         case .steam?, .cloud?, .achievements?, .workshop?: return "Steam"
@@ -7726,7 +7925,7 @@ extension LibraryDetail {
         case .display: return .blue
         case .controls, .binds, .assist, .mouse: return .purple
         case .launch: return Color(uiColor: .systemGray)
-        case .compatibility: return .orange
+        case .compatibility: return Self.pageA ? .green : .orange
         case .steam, .cloud, .achievements, .workshop: return Color(red: 0.17, green: 0.36, blue: 0.58)
         case .gog: return Color(red: 0.18, green: 0.48, blue: 0.54)
         case .itch: return Color(red: 0.72, green: 0.26, blue: 0.23)
