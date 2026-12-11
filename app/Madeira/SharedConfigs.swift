@@ -48,7 +48,30 @@ enum SharedConfigs {
     static let refreshEvery: TimeInterval = 6 * 3600
     static let idPrefix = "shared-"
 
-    struct Line: Codable, Equatable { let key: String; let value: String }
+    /// (list-build-range) `min_build` / `max_build`: the line is only for builds in that range (CFBundleVersion, both ends
+    /// included), so a pushed line never lands on a build that has no code for it. A line without them is for every build.
+    struct Line: Codable, Equatable { let key: String; let value: String; var min_build: Int? = nil; var max_build: Int? = nil }
+
+    /// (list-build-range) env.MADEIRA_LIST_BUILD_RANGE = 1: Madeira tells the Get Help server its build number and that it
+    /// understands build ranges, so the server may answer with a file whose lines carry them. Off by default: nothing is
+    /// sent and the server answers with the plain file, as before. (A kept line that carries a range is always checked.)
+    static let buildRanges = MadeiraConfig.flag("MADEIRA_LIST_BUILD_RANGE", fallback: false)
+    /// This app's build number ("201" -> 201); 0 when it is not a number.
+    static let appBuild = Int((Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "") ?? 0
+
+    static func fits(_ line: Line, build: Int = appBuild) -> Bool {
+        if let low = line.min_build, build < low { return false }
+        if let high = line.max_build, build > high { return false }
+        return true
+    }
+    /// The lines of a list this build takes.
+    static func usable(_ lines: [Line], build: Int = appBuild) -> [Line] { lines.filter { fits($0, build: build) } }
+    /// The two request headers, only with the switch on.
+    static func addBuildHeaders(_ request: inout URLRequest) {
+        guard buildRanges else { return }
+        request.setValue("1", forHTTPHeaderField: "x-madeira-list-ranges")
+        request.setValue(String(appBuild), forHTTPHeaderField: "x-madeira-build")
+    }
     struct Config: Codable, Equatable { let game: String; let game_key: String; let lines: [Line] }
     struct File: Codable { let format: Int; let made: String; let configs: [Config] }
 
@@ -74,7 +97,9 @@ enum SharedConfigs {
             CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0)
         }
         let value = line.value.trimmingCharacters(in: .whitespaces)
-        return keyOK && !value.isEmpty && value.count <= 300 && !value.contains("\n") && !value.contains("\r")
+        let rangeOK = [line.min_build, line.max_build].allSatisfy { $0 == nil || (1...99_999).contains($0!) }
+            && (line.min_build ?? 1) <= (line.max_build ?? 99_999)   // (list-build-range)
+        return keyOK && rangeOK && !value.isEmpty && value.count <= 300 && !value.contains("\n") && !value.contains("\r")
     }
 
     /// The configs in a file, by game key; nil when it is not a file Madeira knows.
@@ -88,12 +113,12 @@ enum SharedConfigs {
     /// The text the game's config gets: the standard list, then the shared lines.
     static func configText(_ c: Config, standard: String) -> String {
         standard + "\n# Shared settings: other players said these work for this game, and Madeira approved them.\n"
-            + c.lines.map { "\($0.key) = \($0.value.trimmingCharacters(in: .whitespaces))" }.joined(separator: "\n")
+            + usable(c.lines).map { "\($0.key) = \($0.value.trimmingCharacters(in: .whitespaces))" }.joined(separator: "\n")
     }
 
     /// The shared recommendation for a game, from `configs`; nil when there is none.
     static func recommendation(title: String, configs: [String: Config]?, standard: GameRecommendation) -> GameRecommendation? {
-        guard let c = configs?[gameKey(title)] else { return nil }
+        guard let c = configs?[gameKey(title)], !usable(c.lines).isEmpty else { return nil }   // (list-build-range) no line for this build: no shared list
         return GameRecommendation(id: idPrefix + c.game_key, title: title, version: 1,
                                   config: configText(c, standard: standard.config))
     }
@@ -176,6 +201,7 @@ enum SharedConfigs {
         UserDefaults.standard.set(now, forKey: "shared-configs-checked")
         var request = URLRequest(url: GetHelpCore.server.appendingPathComponent("shared/configs"), timeoutInterval: 20)
         request.setValue(key, forHTTPHeaderField: "x-madeira-key")
+        addBuildHeaders(&request)   // (list-build-range) only with env.MADEIRA_LIST_BUILD_RANGE = 1
         URLSession.shared.dataTask(with: request) { data, response, _ in
             let http = response as? HTTPURLResponse
             guard http?.statusCode == 200, let data, let sig = http?.value(forHTTPHeaderField: "x-madeira-signature"),

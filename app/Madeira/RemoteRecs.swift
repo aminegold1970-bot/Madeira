@@ -99,7 +99,7 @@ enum RemoteRecs {
     }
 
     static func text(_ lines: [SharedConfigs.Line]) -> String {
-        lines.map { "\($0.key) = \($0.value.trimmingCharacters(in: .whitespaces))" }.joined(separator: "\n")
+        SharedConfigs.usable(lines).map { "\($0.key) = \($0.value.trimmingCharacters(in: .whitespaces))" }.joined(separator: "\n")   // (list-build-range)
     }
 
     /// `base`: the list it replaces (built-in or the standard list). Everything the entry does not say stays as in
@@ -129,7 +129,8 @@ enum RemoteRecs {
     /// The list to use instead of `base` (what the built-in rules found: a built-in list, the standard
     /// list, or nil), or nil to keep `base`. `standardID`: GameRecommendations.standard.id.
     static func replacement(base: GameRecommendation?, steamAppID: Int?, in recs: [Entry]?, standardID: String) -> GameRecommendation? {
-        guard let recs else { return nil }
+        guard let all = recs else { return nil }
+        let recs = all.filter { !SharedConfigs.usable($0.lines).isEmpty }   // (list-build-range) a list with no line for this build is not there
         if let base, base.id != standardID {
             guard let e = recs.first(where: { $0.id == base.id }) else { return nil }
             if e.version > base.version {
@@ -209,6 +210,7 @@ enum RemoteRecs {
         UserDefaults.standard.set(now, forKey: "remote-recs-checked")
         var request = URLRequest(url: GetHelpCore.server.appendingPathComponent("shared/recs"), timeoutInterval: 20)
         request.setValue(key, forHTTPHeaderField: "x-madeira-key")
+        SharedConfigs.addBuildHeaders(&request)   // (list-build-range) only with env.MADEIRA_LIST_BUILD_RANGE = 1
         URLSession.shared.dataTask(with: request) { data, response, _ in
             let http = response as? HTTPURLResponse
             guard http?.statusCode == 200, let data, let sig = http?.value(forHTTPHeaderField: "x-madeira-signature"),

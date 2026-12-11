@@ -22,12 +22,20 @@ swiftc = shutil.which('swiftc')
 if not swiftc:
     print('SKIP swift part (no swiftc)'); sys.exit(1 if fails or args.require_swift else 0)
 stubs = r'''import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 enum MadeiraConfig { static func flag(_ n: String, fallback: Bool = true) -> Bool { true } }
 final class LogStore { static let shared = LogStore(); enum Level { case info, error }; func log(_ m: String, level: Level = .info) {} }
 enum GetHelp { static let enabled = true; static var key: String? { nil } }
 enum GetHelpCore { static let server = URL(string: "https://example.invalid")! }
 enum SharedConfigs {
-  struct Line: Codable, Equatable { let key: String; let value: String }
+  struct Line: Codable, Equatable { let key: String; let value: String; var min_build: Int? = nil; var max_build: Int? = nil }
+  // (list-build-range) the same rules as SharedConfigs.swift, for a build numbered 200
+  static let appBuild = 200
+  static func fits(_ l: Line, build: Int = appBuild) -> Bool { !(l.min_build.map { build < $0 } ?? false) && !(l.max_build.map { build > $0 } ?? false) }
+  static func usable(_ lines: [Line], build: Int = appBuild) -> [Line] { lines.filter { fits($0, build: build) } }
+  static func addBuildHeaders(_ request: inout URLRequest) {}
   static let publicKey = ""
   static func verify(_ d: Data, signature: String) -> Bool { false }
   static func safe(_ l: Line) -> Bool { !l.key.isEmpty && !l.value.isEmpty && !l.value.contains("\n") && !l.key.contains(" ") }
@@ -73,6 +81,13 @@ check(RemoteRecs.replacement(base: st, steamAppID: 999, in: recs, standardID: st
 check(RemoteRecs.replacement(base: builtOld, steamAppID: 123, in: recs, standardID: std)?.id == "fnv", "a built-in list for the game beats a remote- app id list")
 check(RemoteRecs.replacement(base: nil, steamAppID: nil, in: recs, standardID: std) == nil, "no base and no app id: nothing")
 check(RemoteRecs.replacement(base: builtOld, steamAppID: nil, in: nil, standardID: std) == nil, "no file: nothing")
+// (list-build-range) the stub build is 200
+let ranged = #"{"id":"fnv","title":"Fallout NV","version":9,"lines":[{"key":"pool","value":"512"},{"key":"newfix","value":"1","min_build":201},{"key":"oldfix","value":"1","max_build":199},{"key":"both","value":"1","min_build":200,"max_build":200}],"reason":"r"}"#
+let later = #"{"id":"remote-y","title":"Later Game","version":1,"app_ids":[55],"lines":[{"key":"newfix","value":"1","min_build":201}],"reason":"r"}"#
+let rp = RemoteRecs.parse(file(ranged + "," + later))
+check(rp?.recs.count == 2, "lines with build ranges parse")
+check(RemoteRecs.replacement(base: builtOld, steamAppID: nil, in: rp?.recs, standardID: std)?.config == "pool = 512\nboth = 1", "a line outside this build's range is left out")
+check(RemoteRecs.replacement(base: st, steamAppID: 55, in: rp?.recs, standardID: std) == nil, "a list with no line for this build is not there")
 exit(bad == 0 ? 0 : 1)
 '''
 d = Path(tempfile.mkdtemp())
