@@ -140,6 +140,7 @@ enum AutoTune {
             DispatchQueue.main.async {
                 var s = state(windowsPath)
                 let record = GetHelp.record(windowsPath)
+                var tookOut = false   // (auto-fix-self) this run's verdict took a tried fix out again
                 // 0. The player took the lines out (Undo, Reset, by hand in the record): nothing to judge.
                 if let trial = s.trial, !(record.map { GetHelpCore.blocks(of: $0).contains { $0.source == GetHelpCore.Source.autoTune(trial.rule).tag } } ?? false) {
                     s.tried.append(trial.rule); s.trial = nil
@@ -160,6 +161,7 @@ enum AutoTune {
                     case .takeOut(let why):
                         GetHelp.undoAutoTune(windowsPath: windowsPath, title: title, rule: trial.rule)
                         s.tried.append(trial.rule); s.trial = nil
+                        tookOut = true; clearSelfNote(windowsPath)   // (auto-fix-self) the card must not name a fix that is out
                         LogStore.shared.log("[auto-tune] took \(trial.rule) out for \(title): \(why)")
                     case .wait:
                         s.trial?.unclear += 1
@@ -189,6 +191,21 @@ enum AutoTune {
                         s.offer = rule.id; s.offerAt = Date()
                         LogStore.shared.log("[auto-tune] offer ready for \(title): \(rule.id) (\(rule.reason)) would add "
                                             + rule.lines.map { "\($0.key) = \($0.value)" }.joined(separator: "; "))
+                        // (auto-fix-self) Cameron, Dec 11: "I basically just want it to auto-fix things". The offer is
+                        // applied at once as a trial (same writer, same record, same Undo), so the next start tries it
+                        // and the run after judges it. env.MADEIRA_AUTO_FIX_SELF = 0, or the game's own switch on its
+                        // Fixes page, keeps the old way (the player taps Fix this game).
+                        // At most selfTries fixes that did not stay per game; after that only the Fix this game tap applies one.
+                        if selfApplies(windowsPath), s.tried.count < selfTries {
+                            save(s, windowsPath)
+                            if tryNextStart(windowsPath: windowsPath, title: title) {
+                                s = state(windowsPath)
+                                UserDefaults.standard.set(rule.id, forKey: selfNoteKey(windowsPath))
+                                LogStore.shared.log("[auto-fix-self] \(title): applied \(rule.id) by itself for the next start")
+                            } else {
+                                s = state(windowsPath)
+                            }
+                        }
                     } else {
                         if s.offer != nil { s.offer = nil; s.offerAt = nil }
                         if rules.contains(where: { s.tried.contains($0.id) && $0.when.contains(ending.rawValue) && scan.showsSign($0) }) {
@@ -200,7 +217,13 @@ enum AutoTune {
                 }
                 save(s, windowsPath)
                 // (stopped-fix) The "Stopped" box was set up before this scan finished: let it catch up with the offer.
-                MainActor.assumeIsolated { GetHelpCenter.shared.autoTuneJudged(windowsPath) }
+                // (auto-fix-self) A fix Madeira tried did not help and nothing else is on trial: Get Help opens in place
+                // of the Stopped box (Cameron's plan, Dec 11: "undo if not ... open Get Help").
+                let toHelp = tookOut && s.trial == nil && selfApplies(windowsPath)
+                MainActor.assumeIsolated {
+                    if toHelp { GetHelpCenter.shared.autoFixDidNotHelp(windowsPath) }
+                    else { GetHelpCenter.shared.autoTuneJudged(windowsPath) }
+                }
             }
         }
     }
@@ -238,6 +261,8 @@ enum AutoTune {
         guard enabled, s.trial == nil, !s.tried.contains(id), rules.contains(where: { $0.id == id }) else { return }
         s.trial = .init(rule: id, appliedAt: Date())
         save(s, windowsPath)
+        // (auto-fix-self) JITPoolAuto wrote by itself too: the game page says so, with Undo.
+        if selfOn { UserDefaults.standard.set(id, forKey: selfNoteKey(windowsPath)) }
         LogStore.shared.log("[auto-fix] \(title): \(id) will be judged by the next run")
     }
 
@@ -249,6 +274,31 @@ enum AutoTune {
         save(s, windowsPath)
         LogStore.shared.log("[auto-tune] offer: not now")
     }
+
+    // MARK: Fixes by itself (auto-fix-self)
+
+    /// (auto-fix-self) Global switch, default on: a fix Madeira knows is applied by itself after the second failed
+    /// run like it (needTwice), instead of waiting for a tap. env.MADEIRA_AUTO_FIX_SELF = 0: tap only, as before.
+    static let selfOn = MadeiraConfig.flag("MADEIRA_AUTO_FIX_SELF", fallback: true)
+    /// (auto-fix-self) How many fixes that did not stay Madeira applies by itself for one game before it stops trying.
+    static let selfTries = 3
+    private static func selfOffKey(_ windowsPath: String) -> String { "autoFixSelf.off." + windowsPath.lowercased() }
+    private static func selfNoteKey(_ windowsPath: String) -> String { "autoFixSelf.note." + windowsPath.lowercased() }
+    /// This game's own switch (Game details › Fixes › Fix this game automatically). On unless the player turned it off.
+    static func selfEnabled(_ windowsPath: String) -> Bool { !UserDefaults.standard.bool(forKey: selfOffKey(windowsPath)) }
+    static func setSelfEnabled(_ on: Bool, _ windowsPath: String) {
+        UserDefaults.standard.set(!on, forKey: selfOffKey(windowsPath))
+        LogStore.shared.log("[auto-fix-self] this game's switch: \(on ? "on" : "off")")
+    }
+    static func selfApplies(_ windowsPath: String) -> Bool { enabled && selfOn && selfEnabled(windowsPath) }
+    /// The rule Madeira applied by itself and has not been seen on the game page yet, with its plain reason, for the
+    /// "Madeira fixed something" card. Gone after Undo, a failed trial, or once the player closed the card.
+    static func selfNote(_ windowsPath: String) -> AutoTuneCore.Rule? {
+        guard let id = UserDefaults.standard.string(forKey: selfNoteKey(windowsPath)),
+              !addedLines(windowsPath).isEmpty else { return nil }
+        return rules.first { $0.id == id }
+    }
+    static func clearSelfNote(_ windowsPath: String) { UserDefaults.standard.removeObject(forKey: selfNoteKey(windowsPath)) }
 
     // MARK: Fix this game (auto-fix)
 
@@ -301,6 +351,7 @@ enum AutoTune {
         s.tried.append(contentsOf: ids.filter { !s.tried.contains($0) })
         s.trial = nil; s.offer = nil; s.offerAt = nil; s.seen = nil
         save(s, windowsPath)
+        clearSelfNote(windowsPath)   // (auto-fix-self)
         LogStore.shared.log("[auto-fix] \(title): Undo took out \(ids.sorted().joined(separator: ", ")) (\(out ? "lines removed" : "nothing to remove"))")
         return out
     }
