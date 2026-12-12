@@ -1868,6 +1868,7 @@ TEST_DEFAULTS = {
     "env.MADEIRA_IMAGE_PATCH_TRACE": ("3", "safe", "exe:RobloxStudioBeta.exe"),   # batch 3: steps 81 + 85
     "env.MADEIRA_ILLEGAL_OWNER": ("1", "safe", "exe:RobloxStudioBeta.exe"),       # batch 3: illegal-owner (195)
     "env.MADEIRA_VA_OCCUPANT_TRACE": ("1", "safe", "exe:BeamNG.drive.x64.exe steam:284160"),   # batch 3: va-occupant (195)
+    "env.MADEIRA_UCRT_ATTACH_ORDER": ("1", "risky: hides ucrtbase's attached flag during the program's import walk", "exe:RobloxStudioBeta.exe"),   # batch 3: step 96 ucrt-attach-order
     # per game: behaviour fixes
     "env.MADEIRA_DBGCORE": ("stub", "safe", "steam:2907670"),                     # DR. MATBEN
     "env.MADEIRA_EC_KEEP_JIT_REGS": ("1", "risky: rewrites x13/x14/x23/x24/x28 on every EC context restore; unproven", _FH6),
@@ -1888,6 +1889,8 @@ OVERLAY.setdefault("env.MADEIRA_ILLEGAL_OWNER", {"category": "Memory & JIT pool"
                    "note": "[illegal-owner] 1: on a c000001d, names the JIT-pool copy that holds the pc (log only, first 6). Test builds turn it on for Roblox Studio. 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_VA_OCCUPANT_TRACE", {"category": "Memory & JIT pool", "title": "Trace: what fills the memory map", "kind": "bool", "default": "0",
                    "note": "[va-occupant] 1: when the 64-bit guest band refuses an allocation, lists the host mappings in it by Mach tag (log only). Test builds turn it on for BeamNG.drive. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_UCRT_ATTACH_ORDER", {"category": "Memory & JIT pool", "title": "Show ucrtbase as attached only when the program's imports reach it", "kind": "bool", "default": "0",
+                   "note": "[ucrt-attach-order] 1: ucrtbase.dll (attached early for the emulator) is shown as not yet attached until the program's own imports reach it, as on Windows, so mimalloc-redirect.dll redirects. Test builds turn it on for Roblox Studio. 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_ACF_LOG", {"category": "Steam & Dock", "title": "Log writes to Steam install records", "kind": "bool", "default": "1",
                    "note": "(acf-write-log) Logging only: who writes appmanifest files, and their size and NUL bytes afterwards. 0 turns it off."})
 OVERLAY.setdefault("env.MADEIRA_WINSXS_X64_COMCTL", {})
