@@ -1904,6 +1904,8 @@ OVERLAY.setdefault("env.MADEIRA_RECORD_FULLSYNC", {"category": "Steam & Dock", "
                    "note": "[record-fullsync] 1: appmanifest_*.acf and libraryfolders.vdf get F_FULLFSYNC (fsync if refused) at flush, at close of a writable handle and after a rename (file + folder). Untested on a device. A game's own config only. 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_STEAM_CEF_FLAGS", {"category": "Steam & Dock", "title": "Extra switches for Steam's web helper", "kind": "text", "default": "",
                    "note": "[steam-cef-flags] Switches appended to steamwebhelper.exe's browser process (no --type=), after --single-process. Example: --disable-gpu --disable-gpu-compositing. A config's own line only. Empty / 0 / unset: nothing added."})
+OVERLAY.setdefault("env.MADEIRA_WEBVIEW2_NO_SANDBOX", {"category": "App & front end", "title": "WebView2: start Edge's helper without its sandbox", "kind": "bool", "default": "0",
+                   "note": "[webview2-no-sandbox] 1: programs that host Microsoft Edge WebView2 (Battle.net launcher) get it started without the sandbox. A config's own line only. 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_ACF_LOG", {"category": "Steam & Dock", "title": "Log writes to Steam install records", "kind": "bool", "default": "1",
                    "note": "(acf-write-log) Logging only: who writes appmanifest files, and their size and NUL bytes afterwards. 0 turns it off."})
 OVERLAY.setdefault("env.MADEIRA_WINSXS_X64_COMCTL", {})
