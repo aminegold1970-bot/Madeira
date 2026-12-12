@@ -3237,6 +3237,105 @@ static uint64_t ios_fault_guest_rip( const arm_thread_state64_t *state, uint64_t
     return rip;
 }
 
+/* [emulate-mrs] (Zomboid native Java, build 185). Based on Wine's own ill_handler in dlls/ntdll/unix/signal_arm64.c
+ * (Wine 11.22: "emulate mrs xN, CurrentEL"), which the task names as Wine MR 7009 by Billy Laws (LGPL-2.1-or-later);
+ * that MR could not be read from here (WineHQ GitLab refused automated access), so the CurrentEL part follows the
+ * Wine 11.22 code and the ID-register part is Madeira's. An ARM64 Windows program (the ARM64 java.exe) reads system
+ * registers that EL0 may not read on iOS: `mrs xN, CurrentEL`, then `mrs xN, ID_AA64ISAR0_EL1`. Both trap
+ * (EXC_BAD_INSTRUCTION / SIGILL). Here: CurrentEL reads 0; the ID_AA64* (and the AArch32 ID block, op1=0 CRn=0
+ * CRm=1..7) read the values built from this device's hw.optional sysctls (features the CPU has, nothing more;
+ * fields we do not fill are 0 = not implemented; SVE/SME/PAuth/RNDR/MTE stay 0); the result register is written
+ * (xzr ignored) and pc moves on by 4. MIDR/MPIDR (CRm=0) are not emulated. env.MADEIRA_EMULATE_MRS = 0: off.
+ * The first 8 emulated reads are logged. */
+static int ios_mrs_feat( const char *name )
+{
+    int v = 0; size_t n = sizeof(v);
+    if (sysctlbyname( name, &v, &n, NULL, 0 ) != 0) return 0;
+    return v != 0;
+}
+
+static void ios_mrs_id_values( uint64_t id[8][8] )
+{
+    uint64_t isar0 = 0, isar1 = 0, pfr0 = 0;
+#define F(n) ios_mrs_feat( "hw.optional.arm." n )
+    /* ID_AA64ISAR0_EL1 */
+    if (F("FEAT_PMULL")) isar0 |= 2ull << 4; else if (F("FEAT_AES")) isar0 |= 1ull << 4;
+    if (F("FEAT_SHA1")) isar0 |= 1ull << 8;
+    if (F("FEAT_SHA512")) isar0 |= 2ull << 12; else if (F("FEAT_SHA256")) isar0 |= 1ull << 12;
+    if (F("FEAT_CRC32") || ios_mrs_feat( "hw.optional.armv8_crc32" )) isar0 |= 1ull << 16;
+    if (F("FEAT_LSE") || ios_mrs_feat( "hw.optional.armv8_1_atomics" )) isar0 |= 2ull << 20;
+    if (F("FEAT_RDM")) isar0 |= 1ull << 28;
+    if (F("FEAT_SHA3")) isar0 |= 1ull << 32;
+    if (F("FEAT_DotProd")) isar0 |= 1ull << 44;
+    if (F("FEAT_FHM")) isar0 |= 1ull << 48;
+    if (F("FEAT_FlagM2")) isar0 |= 2ull << 52; else if (F("FEAT_FlagM")) isar0 |= 1ull << 52;
+    /* ID_AA64ISAR1_EL1 */
+    if (F("FEAT_DPB2")) isar1 |= 2ull << 0; else if (F("FEAT_DPB")) isar1 |= 1ull << 0;
+    if (F("FEAT_JSCVT")) isar1 |= 1ull << 12;
+    if (F("FEAT_FCMA")) isar1 |= 1ull << 16;
+    if (F("FEAT_LRCPC2")) isar1 |= 2ull << 20; else if (F("FEAT_LRCPC")) isar1 |= 1ull << 20;
+    if (F("FEAT_FRINTTS")) isar1 |= 1ull << 32;
+    if (F("FEAT_SB")) isar1 |= 1ull << 36;
+    if (F("FEAT_BF16")) isar1 |= 1ull << 44;
+    if (F("FEAT_I8MM")) isar1 |= 1ull << 52;
+    /* ID_AA64PFR0_EL1: EL0 and EL1 AArch64 only; FP and AdvSIMD implemented (1 = with half precision) */
+    pfr0 = 1ull << 0 | 1ull << 4;
+    if (F("FEAT_FP16")) pfr0 |= 1ull << 16 | 1ull << 20;
+    if (F("FEAT_DIT")) pfr0 |= 1ull << 48;
+    if (F("FEAT_CSV2")) pfr0 |= 1ull << 56;
+    if (F("FEAT_CSV3")) pfr0 |= 1ull << 60;
+#undef F
+    memset( id, 0, 8 * 8 * sizeof(uint64_t) );
+    id[4][0] = pfr0;     /* ID_AA64PFR0_EL1  (CRm 4, op2 0) */
+    id[6][0] = isar0;    /* ID_AA64ISAR0_EL1 (CRm 6, op2 0) */
+    id[6][1] = isar1;    /* ID_AA64ISAR1_EL1 (CRm 6, op2 1) */
+    /* everything else (MMFR*, ISAR2, PFR1, ZFR0, SMFR0, DFR*, the AArch32 block) reads 0 */
+}
+
+static int ios_emulate_mrs( arm_thread_state64_t *ss )
+{
+    static int mode = -1;            /* -1 unread, 0 off, 1 on */
+    static int ready;
+    static uint64_t id[8][8];
+    static int logged;
+    uint64_t pc = (uint64_t)__darwin_arm_thread_state64_get_pc( *ss );
+    uint32_t insn = 0;
+    vm_size_t got = sizeof(insn);
+    uint64_t val;
+    unsigned int rt, crm, op2;
+
+    if (mode < 0)
+    {
+        const char *e = getenv( "MADEIRA_EMULATE_MRS" );
+        mode = !(e && e[0] == '0' && !e[1]);
+    }
+    if (!mode || (pc & 3)) return 0;
+    if (vm_read_overwrite( mach_task_self(), (vm_address_t)pc, sizeof(insn), (vm_address_t)&insn, &got ) != KERN_SUCCESS
+        || got != sizeof(insn)) return 0;
+    rt = insn & 0x1f;
+    if ((insn & ~0x1fu) == 0xd5384240)                       /* mrs xN, CurrentEL (as in Wine's ill_handler) */
+        val = 0;
+    else if ((insn & 0xfffff000u) == 0xd5380000 && (crm = (insn >> 8) & 0xf) >= 1 && crm <= 7)
+    {                                                        /* mrs xN, op0=3 op1=0 CRn=0 CRm=1..7: the ID register block */
+        op2 = (insn >> 5) & 7;
+        if (!ready) { ios_mrs_id_values( id ); ready = 1; }
+        val = id[crm][op2];
+    }
+    else return 0;
+    if (rt < 29) ss->__x[rt] = val;                          /* x0..x28 */
+    else if (rt == 29) __darwin_arm_thread_state64_set_fp( *ss, (void *)(uintptr_t)val );       /* fp */
+    else if (rt == 30) __darwin_arm_thread_state64_set_lr_fptr( *ss, (void *)(uintptr_t)val );  /* lr */
+    /* rt == 31: xzr, the write is dropped */
+    __darwin_arm_thread_state64_set_pc_fptr( *ss, (void *)(uintptr_t)(pc + 4) );
+    if (logged < 8)
+    {
+        logged++;
+        dprintf( 2, "[emulate-mrs] pc=0x%llx insn=0x%08x x%u = 0x%llx (env.MADEIRA_EMULATE_MRS = 0 turns this off)\n",
+                 (unsigned long long)pc, insn, rt, (unsigned long long)val );
+    }
+    return 1;
+}
+
 extern int ios_recovery_log_sampling;   /* loader_ios.c: set by __wine_main from MADEIRA_RECOVERY_LOG_SAMPLE before any guest thread runs */
 
 /* [ill-log], log only: with env.MADEIRA_RECOVERY_LOG_SAMPLE = 1 the "ILL at pc" report of ill_handler below is kept for the
@@ -7239,6 +7338,10 @@ skip_reclaim_band: ;
             }
 
 dispatch_guest_fault:
+            /* [emulate-mrs] an ARM64 program's `mrs` of CurrentEL or an ID register: emulate and resume. */
+            if (!handled && req->exception == EXC_BAD_INSTRUCTION && ios_emulate_mrs( &state ))
+                handled = 1;
+
             /* madeira-bcd: a thread of an EXITED pseudo-process woke into its
              * reclaimed JIT copies; its ntdll copy is gone too, so guest SEH can
              * only re-fault until the ml461/ml465 terminal kills the whole app
@@ -14311,6 +14414,8 @@ static void ill_handler( int signal, siginfo_t *siginfo, void *sigcontext )
     EXCEPTION_RECORD rec = { EXCEPTION_ILLEGAL_INSTRUCTION };
     ucontext_t *context = sigcontext;
 #ifdef WINE_IOS
+    /* [emulate-mrs] the same emulation when the fault arrives as SIGILL (no Mach exception port on this thread). */
+    if (ios_emulate_mrs( &context->uc_mcontext->__ss )) return;
     const int ill_dbg_ok = ios_make_wine_logging_safe();  /* ml375: before any ERR */
     ios_track_signal( signal, context );
     const int ill_report = ios_ill_diag_admit( &context->uc_mcontext->__ss, PC_sig(context) );   /* [ill-log] MADEIRA_RECOVERY_LOG_SAMPLE */
