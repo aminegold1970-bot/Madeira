@@ -39698,6 +39698,47 @@ static void ios_ec_hook_report( int idx, const unsigned char *pe, const unsigned
 #endif
 
 
+#ifdef WINE_IOS
+/***********************************************************************
+ *           deny_ec_native_exec_write
+ *
+ * Madeira (Hades II + Hell2Modding): an x64 detour library (MinHook/SafetyHook style)
+ * asks for PAGE_EXECUTE_READWRITE on a function of an ARM64EC builtin DLL (here
+ * madeira_d3d12.dll) and writes an x86 "ff 25 <disp32>" + nop patch over ARM64 code.
+ * The ARM64 side then runs those bytes: 0xC000001D. With
+ * MADEIRA_EC_NATIVE_NOWRITE=1 (per-game env line, default OFF) such a request on
+ * pages the EC bitmap marks as native ARM64EC code fails with
+ * STATUS_INVALID_PAGE_PROTECTION, so the hook library reports "failed to create hook"
+ * and the game runs unhooked. Only the exec+write protections hook libraries use are
+ * refused; the loader's relocation pass uses PAGE_READWRITE and is not affected.
+ * Only ARM64EC sessions are touched: 32-bit and native ARM64 sessions keep every RWX request.
+ */
+static BOOL deny_ec_native_exec_write( void *base, SIZE_T size, ULONG new_prot )
+{
+    extern int ios_is_arm64ec_cur(void);
+    static int enabled = -1;
+    char *p;
+
+    if (!ios_is_arm64ec_cur()) return FALSE;
+    if (enabled < 0)
+    {
+        const char *env = getenv( "MADEIRA_EC_NATIVE_NOWRITE" );
+        enabled = env && atoi( env ) == 1;
+    }
+    if (!enabled) return FALSE;
+    if (!(new_prot & (PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) return FALSE;
+    for (p = base; p < (char *)base + size; p += page_size)
+    {
+        if (is_emulated_code( (ULONG_PTR)p )) continue;
+        ERR( "[ec-native-nowrite] refused %08x on EC native code %p (+%#lx); MADEIRA_EC_NATIVE_NOWRITE=0 allows it\n",
+             (unsigned int)new_prot, base, (unsigned long)size );
+        return TRUE;
+    }
+    return FALSE;
+}
+#endif
+
+
 /***********************************************************************
  *             NtProtectVirtualMemory   (NTDLL.@)
  *             ZwProtectVirtualMemory   (NTDLL.@)
@@ -39862,6 +39903,10 @@ NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T 
                     dprintf( 2, "[cow-prot] ml1310 #%u %p+%#lx old protection %#x reported as %#x (new %#x)\n",
                              cow_logged, base, (unsigned long)size, (unsigned)was, (unsigned)old, (unsigned)new_prot );
             }
+#endif
+#ifdef WINE_IOS
+            if (deny_ec_native_exec_write( base, size, new_prot )) status = STATUS_INVALID_PAGE_PROTECTION;
+            else
 #endif
             status = set_protection( view, base, size, new_prot );
         }
