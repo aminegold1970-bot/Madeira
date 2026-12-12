@@ -203,7 +203,7 @@ compile_objc "$DXMT_SRC/winemetal/unix/cache.c"          cache
 echo "=== airconv shader headers ==="
 # iOS 16.4 target: macOS metallibs are rejected by iOS ("library format not supported...").
 # metal2.4 / ios16.4 is supported by our min OS and A13 (iPhone SE 2) GPUs and keeps these shaders compatible.
-DXMT_METAL_STD="${DXMT_METAL_STD:-metal2.4}"
+DXMT_METAL_STD="${DXMT_METAL_STD:-ios-metal2.4}"
 DXMT_METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
 DXMT_METAL_TARGET="${DXMT_METAL_TARGET:-air64-apple-ios16.4}"
 mkdir -p "$BUILD_DIR/shader-headers"
@@ -270,7 +270,7 @@ echo "=== MADEIRA: dxmt_madeira_native -- internal command library ==="
 # min iOS target so the embedded metallib loads on iOS 16.4/16.5 devices.
 # The script's own timestamp is part of the cache check so a flag change here
 # regenerates the header.
-DXMT_METAL_STD="${DXMT_METAL_STD:-metal2.4}"
+DXMT_METAL_STD="${DXMT_METAL_STD:-ios-metal2.4}"
 DXMT_METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
 DXMT_METAL_TARGET="${DXMT_METAL_TARGET:-air64-apple-ios16.4}"
 if [ ! -f "$BUILD_DIR/shader-headers/dxmt_command.h" ] \
