@@ -10269,6 +10269,60 @@ static void setup_raise_exception( ucontext_t *sigcontext, EXCEPTION_RECORD *rec
  *
  * Modify the signal context to call the exception raise function.
  */
+#ifdef WINE_IOS
+/* [fault-addr] zomboid-memmove-fault-log, log only, env.MADEIRA_FAULT_ADDR_LOG = 1 (off by default).
+ * Project Zomboid (180/183/184) dies right after one fault in a pool image copy (ucrtbase memmove +0x61900,
+ * `str x8,[x10,#8]`) and the "pool pc -> PE ExceptionAddress" line does not say which page it was. For each
+ * exception raised from a pool-image pc this adds: the faulting data address and access type (access
+ * violations / in-page errors: ExceptionInformation[1] and [0]), the Windows thread id and TEB (from the
+ * faulting thread's x18, so it is right on the Mach delivery path too), whether this host thread is the
+ * iOS main thread, the instruction word, and the outcome AT THIS POINT: every fault that reaches
+ * setup_exception was NOT replayed by the store/alias emulators (those return before it) and is handed to
+ * the game's own handler; whether that handler then skips the instruction shows as the next fault or
+ * resume of the same thread. At most 200 lines a process, then a count every 1000. */
+static void ios_fault_addr_log( ucontext_t *sigcontext, const EXCEPTION_RECORD *rec, uint64_t pe )
+{
+    static int enabled = -1;
+    static unsigned long n;
+    unsigned long c;
+    const TEB *teb = (const TEB *)(uintptr_t)REGn_sig(18, sigcontext);
+    uint32_t insn = 0;
+    const char *access = "-";
+    ULONG_PTR addr = 0;
+
+    if (enabled < 0)
+    {
+        const char *e = getenv( "MADEIRA_FAULT_ADDR_LOG" );
+        enabled = e && *e && *e != '0';
+    }
+    if (!enabled) return;
+    c = __sync_add_and_fetch( &n, 1 );
+    if (c > 200)
+    {
+        if (c % 1000 == 0) ERR( "[fault-addr] %lu pool-pc exceptions so far (lines capped at 200)\n", c );
+        return;
+    }
+    if ((rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION || rec->ExceptionCode == EXCEPTION_IN_PAGE_ERROR)
+        && rec->NumberParameters >= 2)
+    {
+        addr = rec->ExceptionInformation[1];
+        switch (rec->ExceptionInformation[0])
+        {
+        case EXCEPTION_READ_FAULT:    access = "read"; break;
+        case EXCEPTION_WRITE_FAULT:   access = "write"; break;
+        case EXCEPTION_EXECUTE_FAULT: access = "execute"; break;
+        default:                      access = "other"; break;
+        }
+    }
+    (void)ios_fault_read_insn( (uint64_t)PC_sig(sigcontext), &insn );
+    ERR( "[fault-addr] #%lu code %08x pool pc %p (PE %p, insn 0x%08x) %s address %p | tid %04lx teb %p | ios-main-thread %d | "
+         "outcome: not replayed, raised to the game's handler (off: env.MADEIRA_FAULT_ADDR_LOG = 0)\n",
+         c, (unsigned)rec->ExceptionCode, (void *)PC_sig(sigcontext), (void *)(uintptr_t)pe, (unsigned)insn, access,
+         (void *)addr, teb ? (unsigned long)HandleToULong( teb->ClientId.UniqueThread ) : 0ul, teb,
+         pthread_main_np() );
+}
+#endif
+
 static void setup_exception( ucontext_t *sigcontext, EXCEPTION_RECORD *rec )
 {
     CONTEXT context;
@@ -10291,6 +10345,7 @@ static void setup_exception( ucontext_t *sigcontext, EXCEPTION_RECORD *rec )
             { static unsigned long pe_storm; if (ios_sig_storm_gate( &pe_storm ))
             ERR( "setup_exception: pool pc %p -> PE ExceptionAddress %p\n",
                  (void *)PC_sig(sigcontext), rec->ExceptionAddress ); }
+            ios_fault_addr_log( sigcontext, rec, pe );
         }
     }
 #endif
