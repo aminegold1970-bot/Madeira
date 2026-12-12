@@ -2422,6 +2422,60 @@ static size_t ios_jit_data_align_delta( const void *image_base, size_t image_siz
     return (0x4000 - (first_w & 0x3fff)) & 0x3fff;
 }
 
+/* ios-image-tail-page (A.A.U. Black Site, Dec 6 2026, UNPROVEN until a device test):
+ * with a .data shift the image ends data_delta past a 16 KB boundary, so FEX / xtajit
+ * reads the last dword of the 16 KB-rounded range (`ldr [x17-4]`, x17 = image end rounded
+ * up to 16 KB) and the game died 0.39 s in with an access violation there (UnityPlayer.dll,
+ * read of 0x71ec3ffffc, `[fault-rgn] NO wine view`, host unmapped). Make sure the last
+ * 16 KB page of a shifted copy is host-mapped and readable: if it is not, take it with a
+ * FIXED (never overwriting) zero-filled allocation, read-only. A page that is already
+ * mapped and readable is left alone and only logged. env.MADEIRA_IMAGE_TAIL_PAGE = 0 turns it off. */
+static void ios_image_tail_page_ensure( const char *name, char *rx_image, size_t image_size, size_t data_delta )
+{
+    static int on = -1;
+    static unsigned int n_logged;
+    mach_vm_address_t end, want, a;
+    mach_vm_size_t rsz = 0;
+    vm_region_basic_info_data_64_t inf;
+    mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t obj = MACH_PORT_NULL;
+    kern_return_t kr;
+    int mapped;
+
+    if (on < 0) { const char *e = getenv( "MADEIRA_IMAGE_TAIL_PAGE" ); on = !(e && e[0] == '0'); }
+    if (!on || !data_delta || !rx_image || !image_size) return;
+    end = ((mach_vm_address_t)(uintptr_t)rx_image + image_size + 0x3fff) & ~(mach_vm_address_t)0x3fff;
+    want = end - 0x4000;   /* the last 16 KB page, where the read of end-4 lands */
+    a = want;
+    kr = mach_vm_region( mach_task_self(), &a, &rsz, VM_REGION_BASIC_INFO_64,
+                         (vm_region_info_t)&inf, &cnt, &obj );
+    mapped = (kr == KERN_SUCCESS && a <= want && (inf.protection & VM_PROT_READ));
+    if (mapped)
+    {
+        if (n_logged++ < 8)
+            dprintf( 2, "[image-tail] %s last 16KB page %p already readable (prot=%x max=%x), nothing to do\n",
+                     name ? name : "?", (void *)(uintptr_t)want, inf.protection, inf.max_protection );
+        return;
+    }
+    if (kr == KERN_SUCCESS && a <= want)
+    {
+        /* mapped but not readable: leave it (changing max protection of pool pages is unsafe) */
+        if (n_logged++ < 8)
+            dprintf( 2, "[image-tail] %s last 16KB page %p mapped without READ (prot=%x max=%x): left alone\n",
+                     name ? name : "?", (void *)(uintptr_t)want, inf.protection, inf.max_protection );
+        return;
+    }
+    {
+        mach_vm_address_t addr = want;
+        kr = mach_vm_allocate( mach_task_self(), &addr, 0x4000, VM_FLAGS_FIXED );
+        if (kr == KERN_SUCCESS)
+            kr = mach_vm_protect( mach_task_self(), addr, 0x4000, FALSE, VM_PROT_READ );
+        if (n_logged++ < 8)
+            dprintf( 2, "[image-tail] %s last 16KB page %p was unmapped: mapped zero read-only, kr=%d\n",
+                     name ? name : "?", (void *)(uintptr_t)want, (int)kr );
+    }
+}
+
 /* where an image's x18 trampolines start in its pool allocation
  * (log 2026-10-26 23:43). With a .data shift the image starts data_delta into
  * the allocation, and its last 16 KB page can hold .data, which the pool maps
@@ -22247,6 +22301,8 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
 
             /* Record mapping for the entire image */
             ios_jit_add_mapping(image_base, (char *)jit_rx_base + offset, image_size);
+            ios_image_tail_page_ensure( ios_pe_module_name( image_base, image_size ),
+                                        (char *)jit_rx_base + offset, image_size, data_delta );   /* ios-image-tail-page */
             ios_pool_img_note( ios_pe_module_name( image_base, image_size ), alloc_size );   /* ml1435 */
 
             int image_in_low = ios_jit_low_contains( (uintptr_t)jit_rx_base + offset );
@@ -23054,6 +23110,8 @@ int ios_jit_copy_module_for_child(void *module_addr, void *child_peb)
     /* task #34: verify HERE, before relocations/x18 patching legitimately
      * diverge the copy from its source. This is the path that produces the
      * per-pseudo-process copies that keep dying (libarm64ecfex, rpcrt4). */
+    ios_image_tail_page_ensure( ios_pe_module_name( src, m->size ), rx_dest, m->size,
+                                ios_jit_data_align_delta( m->pe_base, m->size ) );   /* ios-image-tail-page */
     sys_icache_invalidate(rx_dest, m->size);
     ios_jit_verify_copy( src, rx_dest, m->size,
                          ios_pe_module_name( src, m->size ),
