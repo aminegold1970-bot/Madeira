@@ -1258,6 +1258,10 @@ OVERLAY = {
                         "command_line_args_disabled, so Chromium switches given with env.MADEIRA_CHILD_ARGS (such as "
                         "--single-process) reach it. For a game whose Chromium helper processes are refused memory "
                         "(BeamNG.drive). Default off; set it in the game's own file; log [cef-cmdline]."},
+    "env.MADEIRA_CEF_REAP_BIG": {"category": "Memory & JIT pool", "title": "Free a dead Chromium process's big reservations", "kind": "bool", "default": "1",
+                "note": "[cef-reap-big] (State of Decay 2) on (default): a CEF host's reservations of 256 MB up to 1 GB are remembered like its 1 GB+ ones and released after the process dies (after env.MADEIRA_CEF_REAP_GRACE_MS). Only while the CEF gate is on. 0: as in 0.2.184 (they stay reserved until the session ends)."},
+    "env.MADEIRA_CEF_REAP_GRACE_MS": {"category": "Memory & JIT pool", "title": "Wait before freeing a dead Chromium process's reservations (ms)", "kind": "int", "default": "2000",
+                "note": "[cef-reap-big] milliseconds a dead CEF process's 256 MB-1 GB reservations wait before they are released, so a thread still unwinding cannot touch freed memory. 1 GB+ reservations keep their old timing."},
     "env.MADEIRA_CEF_PA_EXES": {"category": "Memory & JIT pool", "title": "Games that run Chromium in their own process",
                 "kind": "text", "default": "",
                 "note": "Exe names, separated by ';' (e.g. BeamNG.drive.x64.exe). A listed program gets the address "

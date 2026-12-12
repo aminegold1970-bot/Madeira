@@ -33,7 +33,7 @@ def function(src, sig):
 
 
 # --- textual: which routes ask which question -------------------------------------
-assert native.count('ios_sc_current_is_cef_host()') == 7, native.count('ios_sc_current_is_cef_host()')
+assert native.count('ios_sc_current_is_cef_host()') == 8, native.count('ios_sc_current_is_cef_host()')   # 7 routes + ios_cef_big_host (MADEIRA_CEF_REAP_BIG)
 for needle in (
     'ios_sc2_reported_highest( real, wow64, ios_sc_layout_mode, ios_sc_current_is_cef_host() );',
     'if (a < IOS_SC2_L_BASE || !ios_sc_grant_n || !ios_sc_current_is_cef_host()) return;',

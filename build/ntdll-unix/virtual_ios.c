@@ -17288,6 +17288,50 @@ static int ios_sc_current_is_cef_host(void)
     return ios_sc_path_is_helper( pp->ImagePathName.Buffer, n ) || ios_cef_pa_listed( pp->ImagePathName.Buffer, n );
 }
 
+/* env.MADEIRA_CEF_REAP_BIG (default on; 0 = off): a CEF host's reservations of 256 MB up to
+ * (not including) 1 GB are remembered like its jumbo ones, so they are released after the
+ * process dies. Chromium/V8 make several 512 MB reserves per process (State of Decay 2's
+ * UnrealCEFSubProcess.exe: [bigres] size=0x20000000 prot=0x1, 4-5 per start) and a dead
+ * pseudo-process's views are not unmapped (see ios_sc_grants below). */
+static int ios_cef_reap_big_on(void)
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_CEF_REAP_BIG" );
+        on = !(e && e[0] == '0');
+    }
+    return on;
+}
+
+/* 1 for a reserve that is "big" but below the jumbo class (>= 1 GB). Pure: size and type only. */
+static int ios_cef_big_range( size_t size, ULONG type )
+{
+    return size >= 0x10000000 && size < 0x40000000 && (type & MEM_RESERVE);
+}
+
+/* ms a dead host's big grants wait before they are released (env.MADEIRA_CEF_REAP_GRACE_MS,
+ * default 2000): a laggard thread of the dead process may still unwind (see the pool
+ * reuse grace in ios_jit_reclaim_process). Jumbo grants keep their old timing. */
+static unsigned long long ios_cef_reap_grace_ms(void)
+{
+    static long long g = -1;
+    if (g < 0)
+    {
+        const char *e = getenv( "MADEIRA_CEF_REAP_GRACE_MS" );
+        g = e && e[0] ? atoll( e ) : 2000;
+        if (g < 0) g = 0;
+    }
+    return (unsigned long long)g;
+}
+
+/* The calling process is a CEF host AND this is a big reserve we remember for the reap. */
+static int ios_cef_big_host( size_t size, ULONG type )
+{
+    return ios_cef_reap_big_on() && ios_cef_big_range( size, type ) && ios_sc_cef_enabled()
+           && ios_sc_current_is_cef_host();
+}
+
 /* The calling process's image name for [sc-cef] lines, in `buf` (ASCII, '?'
  * for anything else). */
 static const char *ios_sc_host_name( char *buf, size_t cap )
@@ -19697,16 +19741,21 @@ static void ios_sc2_boot_holds(void)
  * helper found [0x7800000000, 0x7d00000000) still taken. `view` is the real
  * view ([view, view + real) is reserved), `report` the address the guest was
  * given (and `asked` its size). */
-#define IOS_SC_GRANT_MAX 32
-static struct { uint64_t view, report, real, asked; void *peb; int kind, dead; } ios_sc_grants[IOS_SC_GRANT_MAX];
+#define IOS_SC_GRANT_MAX 256   /* was 32: a CEF host's big (< 1 GB) reserves are 4-5 per process */
+static struct { uint64_t view, report, real, asked; void *peb; int kind, dead, big; unsigned long long died_ms; } ios_sc_grants[IOS_SC_GRANT_MAX];
+static unsigned long long ios_sc_big_freed_mb;
+static unsigned ios_sc_big_freed_n, ios_sc_grant_full;
 static int ios_sc_grant_n, ios_sc_grant_dead_n;
 static pthread_mutex_t ios_sc_grant_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void ios_sc_grant_add( uint64_t view, uint64_t report, uint64_t real, uint64_t asked, int kind, void *peb )
+static void ios_sc_grant_add_ex( uint64_t view, uint64_t report, uint64_t real, uint64_t asked, int kind, void *peb, int big )
 {
     pthread_mutex_lock( &ios_sc_grant_lock );
+    if (ios_sc_grant_n >= IOS_SC_GRANT_MAX) ios_sc_grant_full++;
     if (ios_sc_grant_n < IOS_SC_GRANT_MAX)
     {
+        ios_sc_grants[ios_sc_grant_n].big = big;
+        ios_sc_grants[ios_sc_grant_n].died_ms = 0;
         ios_sc_grants[ios_sc_grant_n].view = view;
         ios_sc_grants[ios_sc_grant_n].report = report;
         ios_sc_grants[ios_sc_grant_n].real = real;
@@ -19717,6 +19766,11 @@ static void ios_sc_grant_add( uint64_t view, uint64_t report, uint64_t real, uin
         ios_sc_grant_n++;
     }
     pthread_mutex_unlock( &ios_sc_grant_lock );
+}
+
+static void ios_sc_grant_add( uint64_t view, uint64_t report, uint64_t real, uint64_t asked, int kind, void *peb )
+{
+    ios_sc_grant_add_ex( view, report, real, asked, kind, peb, 0 );
 }
 
 /* Does the live helper `peb` hold a grant of this kind? */
@@ -19737,7 +19791,12 @@ static void ios_sc_grants_owner_died( void *peb )
     if (!peb || !ios_sc_grant_n) return;
     pthread_mutex_lock( &ios_sc_grant_lock );
     for (i = 0; i < ios_sc_grant_n; i++)
-        if (ios_sc_grants[i].peb == peb && !ios_sc_grants[i].dead) { ios_sc_grants[i].dead = 1; n++; }
+        if (ios_sc_grants[i].peb == peb && !ios_sc_grants[i].dead)
+        {
+            ios_sc_grants[i].dead = 1;
+            ios_sc_grants[i].died_ms = ios_now_ms();
+            n++;
+        }
     ios_sc_grant_dead_n += n;
     pthread_mutex_unlock( &ios_sc_grant_lock );
     if (n)
@@ -35315,11 +35374,17 @@ static void ios_sc_reap_dead( void )
         MEMORY_BASIC_INFORMATION mbi;
         NTSTATUS st = STATUS_MEMORY_NOT_ALLOCATED;
 
+        unsigned long long now = ios_now_ms(), real = 0;
+        int big = 0;
+
         pthread_mutex_lock( &ios_sc_grant_lock );
         for (i = 0; i < ios_sc_grant_n; i++)
         {
             if (!ios_sc_grants[i].dead) continue;
+            if (ios_sc_grants[i].big && now - ios_sc_grants[i].died_ms < ios_cef_reap_grace_ms()) continue;
             view = ios_sc_grants[i].view;
+            real = ios_sc_grants[i].real;
+            big = ios_sc_grants[i].big;
             report = ios_sc_grants[i].report;
             peb = ios_sc_grants[i].peb;
             kind = ios_sc_grants[i].kind;
@@ -35340,29 +35405,69 @@ static void ios_sc_reap_dead( void )
             st = NtFreeVirtualMemory( NtCurrentProcess(), &b, &s, MEM_RELEASE );
         }
         if (!st) ios_sc_rehold( kind );
-        dprintf( 2, "[sc-cef] reclaimed a dead CEF host's reservation (peb=%p kind=%d): view 0x%llx "
-                    "(given as 0x%llx) %s\n", peb, kind, (unsigned long long)view, (unsigned long long)report,
-                 st ? "was already gone" : "released and held again" );
+        if (big && !st) { ios_sc_big_freed_n++; ios_sc_big_freed_mb += real >> 20; }
+        dprintf( 2, "[sc-cef] reclaimed a dead CEF host's reservation (peb=%p kind=%d%s): view 0x%llx "
+                    "(given as 0x%llx) %s", peb, kind, big ? " big" : "", (unsigned long long)view,
+                 (unsigned long long)report, st ? "was already gone" : "released and held again" );
+        if (big) dprintf( 2, " [cef-reap-big] %u freed, %llu MB so far, %u grants dropped (table full)", ios_sc_big_freed_n,
+                          ios_sc_big_freed_mb, ios_sc_grant_full );
+        dprintf( 2, "\n" );
     }
 }
 
 /* Record a jumbo grant of the calling helper that no layout code recorded
  * (the V8 cage, a kernel pick): only a real view starting at `ret`. */
-static void ios_sc_grant_note( void *ret, SIZE_T size )
+static void ios_sc_grant_note_ex( void *ret, SIZE_T size, int big )
 {
     uint64_t r = (uint64_t)(ULONG_PTR)ret;
     MEMORY_BASIC_INFORMATION mbi;
     int i, known = 0;
 
     pthread_mutex_lock( &ios_sc_grant_lock );
-    for (i = 0; i < ios_sc_grant_n; i++)
+    for (i = 0; i < ios_sc_grant_n; )
+    {
+        /* [cef-reap-big] a DEAD big grant at this very address: the range was freed and has just been handed out
+         * again, so the old entry is stale. Dropping it keeps the reap from freeing this new view. */
+        if (big && ios_sc_grants[i].big && ios_sc_grants[i].dead && ios_sc_grants[i].view == r)
+        {
+            ios_sc_grants[i] = ios_sc_grants[--ios_sc_grant_n];
+            ios_sc_grant_dead_n--;
+            continue;
+        }
         if (ios_sc_grants[i].view == r || ios_sc_grants[i].report == r) known = 1;
+        i++;
+    }
     pthread_mutex_unlock( &ios_sc_grant_lock );
     if (known) return;
     if (NtQueryVirtualMemory( NtCurrentProcess(), ret, MemoryBasicInformation, &mbi, sizeof(mbi), NULL )
         || mbi.AllocationBase != ret || mbi.State == MEM_FREE) return;
-    ios_sc_grant_add( r, r, size, size, r == (uint64_t)IOS_CAGE_BASE ? IOS_SC_K_CAGE : IOS_SC_K_OTHER,
-                      ios_jit_current_peb() );
+    ios_sc_grant_add_ex( r, r, size, size, r == (uint64_t)IOS_CAGE_BASE ? IOS_SC_K_CAGE : IOS_SC_K_OTHER,
+                         ios_jit_current_peb(), big );
+}
+
+static void ios_sc_grant_note( void *ret, SIZE_T size )
+{
+    ios_sc_grant_note_ex( ret, size, 0 );
+}
+
+/* The live owner released a big grant itself (NtFreeVirtualMemory MEM_RELEASE at its base): forget it,
+ * so the reap can never free a later view that reused that address (another process's, or its own). */
+static void ios_cef_big_grant_drop( void *base )
+{
+    uint64_t b = (uint64_t)(ULONG_PTR)base;
+    void *peb;
+    int i;
+
+    if (!ios_sc_grant_n) return;
+    peb = ios_jit_current_peb();
+    pthread_mutex_lock( &ios_sc_grant_lock );
+    for (i = 0; i < ios_sc_grant_n; i++)
+        if (ios_sc_grants[i].big && !ios_sc_grants[i].dead && ios_sc_grants[i].view == b && ios_sc_grants[i].peb == peb)
+        {
+            ios_sc_grants[i] = ios_sc_grants[--ios_sc_grant_n];
+            break;
+        }
+    pthread_mutex_unlock( &ios_sc_grant_lock );
 }
 
 /* NtFreeVirtualMemory(MEM_RELEASE) of `base` by the calling process. Returns
@@ -36330,6 +36435,8 @@ NTSTATUS WINAPI NtAllocateVirtualMemory( HANDLE process, PVOID *ret, ULONG_PTR z
         /* madeira-bcd: a helper's large ask first releases what dead helpers held */
         if (is_jumbo && ios_sc_grant_dead_n && ios_sc_cef_enabled() && ios_sc_current_is_cef_host())
             ios_sc_reap_dead();
+        else if (!is_jumbo && ios_sc_grant_dead_n && ios_cef_big_host( jumbo_size, type ))
+            ios_sc_reap_dead();   /* [cef-reap-big] */
         /* ml151: a commit landing in a SOFT pool range — see ios_soft. The range
          * was never backed, so materialise exactly this sub-range now. Check the
          * kernel map first: if something already owns the VA (furniture, most
@@ -37140,6 +37247,8 @@ NTSTATUS WINAPI NtAllocateVirtualMemory( HANDLE process, PVOID *ret, ULONG_PTR z
         if (is_jumbo && st) ios_pool_map_report( "big reserve failed" );   /* [pool-map] */
         /* madeira-bcd: remember a helper's large reservation for ios_sc_reap_dead */
         if (is_jumbo && !st && ios_sc_cef_enabled() && ios_sc_current_is_cef_host()) ios_sc_grant_note( *ret, *size_ptr );
+        else if (!is_jumbo && !st && *ret && ios_cef_big_host( *size_ptr, type ))
+            ios_sc_grant_note_ex( *ret, *size_ptr, 1 );   /* [cef-reap-big] */
         if (!st && *size_ptr >= 0x10000000 && *size_ptr < 0x40000000 && (type & MEM_RESERVE))
             ios_bigres_note( *ret, *size_ptr );
         if (!st) ios_span_census( *ret, *size_ptr, 0 );   /* ml435 (#73) */
@@ -38703,6 +38812,7 @@ retry_code_carve_reuse:
             if ((type & MEM_COMMIT) && *ret && ios_sc_layout_mode == 2 && (ULONG_PTR)*ret < ios_sc2_arena_lo)
                 ios_sc2_note_commit( *ret, *size_ptr );
             if (sc2 && ios_sc_grant_dead_n) ios_sc_reap_dead();
+            else if (!is_jumbo && ios_sc_grant_dead_n && ios_cef_big_host( jumbo_size, type )) ios_sc_reap_dead();   /* [cef-reap-big] */
             if (sc2 && ios_sc2_ex_cage( *size_ptr, type, protect, limit_low, limit_high, align, attributes,
                                         ios_cage_holdback_live ))
             {
@@ -38727,6 +38837,8 @@ retry_code_carve_reuse:
                 st = allocate_virtual_memory( ret, size_ptr, type, protect,
                                               limit_low, limit_high, align, attributes );
             if (sc2 && !st) ios_sc_grant_note( *ret, *size_ptr );
+            else if (!is_jumbo && !st && *ret && ios_cef_big_host( *size_ptr, type ))
+                ios_sc_grant_note_ex( *ret, *size_ptr, 1 );   /* [cef-reap-big] */
         }
         /* ml1298: the same oversized reserve through VirtualAlloc2, when nothing constrains it */
         if (st && !jumbo_hint && !limit_low && !limit_high && !align && !attributes
@@ -39226,6 +39338,7 @@ NTSTATUS WINAPI NtFreeVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T *si
 
     /* ml433 (#72): keep the jumbo ledger honest — see ios_bigres_release. */
     if (type & MEM_RELEASE) ios_bigres_release( base );
+    if ((type & MEM_RELEASE) && ios_sc_grant_n) ios_cef_big_grant_drop( base );   /* [cef-reap-big] */
     /* ml435 (#73): band span lifecycle census — resolve MEM_RELEASE size=0 from the view. */
     if ((type & MEM_RELEASE) && (uintptr_t)base >= 0x7c00000000ULL)
     {
