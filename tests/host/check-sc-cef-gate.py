@@ -146,6 +146,7 @@ sc_decl += 'enum { IOS_SC_K_V1 = 8 };\nstatic int ios_sc_layout_mode = -1, grant
 # madeira-bcd: the arena starts here (IOS_SC2_RDR2_ARENA_BASE with env MADEIRA_RDR2_VA_HOLD; not modelled)
 sc_decl += 'static uint64_t ios_sc2_arena_lo = IOS_SC_ARENA_BASE;\n'
 sc_decl += 'static void *ios_jit_current_peb( void ) { return (void *)1; }\n'
+sc_decl += 'static int ios_sc2_arena_top_live;\nstatic uint64_t ios_sc2_arena_top_bytes( uint64_t asz ) { return 0; }\nstatic void mmap_add_reserved_area( void *a, size_t s ) {}\n'   # batch 3 step 116: [sc2-arena-top], off here
 sc_decl += 'static void ios_va_release_note( void ) {}\n'
 sc_decl += 'static const char *ios_sc_host_name( char *b, size_t n ) { snprintf( b, n, "SocialClubHelper.exe" ); return b; }\n'   # the placement proof's epoch (check-place-proof.py)
 sc_decl += ('static void ios_sc_grant_add( uint64_t v, uint64_t r, uint64_t real, uint64_t asked, int k, void *p ) '

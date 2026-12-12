@@ -72,6 +72,8 @@ static void ios_bigres_report(const char *s) {}
 static uintptr_t ios_usable_va_floor;
 static void ios_oversize_commit_failed(const void *addr, SIZE_T size, NTSTATUS status) {}
 static int ios_jumbo_aligned_enabled(void) { return 1; }   /* ml2020's aligned walk, on as by default */
+static const uint64_t ios_req_hint = 0;   /* batch 3 step 97: [fex-spill] (off here: returns the failure unchanged) */
+static NTSTATUS ios_fex_spill_try(void **r, SIZE_T *s, ULONG t, ULONG p, NTSTATUS failed) { return failed; }
 static NTSTATUS run(void **ret, SIZE_T *size_ptr, ULONG type, ULONG protect)
 {
     NTSTATUS st = STATUS_NO_MEMORY;
