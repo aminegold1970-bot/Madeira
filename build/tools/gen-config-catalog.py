@@ -1869,6 +1869,8 @@ TEST_DEFAULTS = {
     "env.MADEIRA_ILLEGAL_OWNER": ("1", "safe", "exe:RobloxStudioBeta.exe"),       # batch 3: illegal-owner (195)
     "env.MADEIRA_VA_OCCUPANT_TRACE": ("1", "safe", "exe:BeamNG.drive.x64.exe steam:284160"),   # batch 3: va-occupant (195)
     "env.MADEIRA_UCRT_ATTACH_ORDER": ("1", "risky: hides ucrtbase's attached flag during the program's import walk", "exe:RobloxStudioBeta.exe"),   # batch 3: step 96 ucrt-attach-order
+    "env.MADEIRA_BAND_CENSUS": ("1", "safe", "exe:BeamNG.drive.x64.exe steam:284160"),   # batch 3: step 116 (census beside sc2-arena-top)
+    "env.MADEIRA_SC2_ARENA_TOP_MB": ("8192", "risky: shrinks the emulator's arena in the Social Club layout 2", "exe:BeamNG.drive.x64.exe steam:284160"),   # batch 3: step 116 sc2-arena-top
     # per game: behaviour fixes
     "env.MADEIRA_DBGCORE": ("stub", "safe", "steam:2907670"),                     # DR. MATBEN
     "env.MADEIRA_EC_KEEP_JIT_REGS": ("1", "risky: rewrites x13/x14/x23/x24/x28 on every EC context restore; unproven", _FH6),
@@ -1893,6 +1895,8 @@ OVERLAY.setdefault("env.MADEIRA_UCRT_ATTACH_ORDER", {"category": "Memory & JIT p
                    "note": "[ucrt-attach-order] 1: ucrtbase.dll (attached early for the emulator) is shown as not yet attached until the program's own imports reach it, as on Windows, so mimalloc-redirect.dll redirects. Test builds turn it on for Roblox Studio. 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_BAND_FULL_FEX_SPILL", {"category": "Memory & JIT pool", "title": "When the memory map is full, use the idle top of the emulator's arena", "kind": "bool", "default": "0",
                    "note": "[fex-spill] (band-full-fex-spill) 1: a hint-less request of at most 64 MB that failed with no memory is tried once more inside the FEX arena, top-down, while env.MADEIRA_BAND_FULL_FEX_KEEP_MB (default 4096) stays free. Risky: guest memory inside the emulator's arena. No test-default row; BeamNG.drive's own config. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_SC2_ARENA_TOP_MB", {"category": "Memory & JIT pool", "title": "Social Club layout 2: FEX arena only the top N MB", "kind": "int", "default": "0",
+                   "note": "[sc2-arena-top] N (MB): with env.MADEIRA_SC_PA_POOLS = 2 the FEX arena is only the top N MB of its 12 GB (min 4096) and the lower part becomes ordinary address space for the game. Risky: shrinks the emulator's arena. Test builds set 8192 for BeamNG.drive. 0 / unset: off (whole 12 GB)."})
 OVERLAY.setdefault("env.MADEIRA_ACF_LOG", {"category": "Steam & Dock", "title": "Log writes to Steam install records", "kind": "bool", "default": "1",
                    "note": "(acf-write-log) Logging only: who writes appmanifest files, and their size and NUL bytes afterwards. 0 turns it off."})
 OVERLAY.setdefault("env.MADEIRA_WINSXS_X64_COMCTL", {})
