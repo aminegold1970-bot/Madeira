@@ -10106,6 +10106,10 @@ static void ios_log_guest_exception( const char *via, const EXCEPTION_RECORD *re
             line[16 * 9] = 0;
             dprintf(2, "[illegal-insn] c000001d pc=%llx ec-addr=%p words(-8..+7, pc is 9th)=%s rev=illegal-insn-words\n",
                     (unsigned long long)pc, rec->ExceptionAddress, line);
+            {
+                extern void ios_illegal_owner_report( uint64_t pc );
+                ios_illegal_owner_report( (uint64_t)pc );
+            }
         }
     }
     /* rev=illegal-x64-bytes: the [illegal-insn] line above shows only the ARM words at the pool pc

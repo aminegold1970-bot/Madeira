@@ -2429,7 +2429,8 @@ static size_t ios_jit_data_align_delta( const void *image_base, size_t image_siz
  * read of 0x71ec3ffffc, `[fault-rgn] NO wine view`, host unmapped). Make sure the last
  * 16 KB page of a shifted copy is host-mapped and readable: if it is not, take it with a
  * FIXED (never overwriting) zero-filled allocation, read-only. A page that is already
- * mapped and readable is left alone and only logged. env.MADEIRA_IMAGE_TAIL_PAGE = 0 turns it off. */
+ * mapped and readable is left alone and only logged. Off unless env.MADEIRA_IMAGE_TAIL_PAGE = 1
+ * (test builds set it for A.A.U. Black Site only; rule 3, Dec 9). */
 static void ios_image_tail_page_ensure( const char *name, char *rx_image, size_t image_size, size_t data_delta )
 {
     static int on = -1;
@@ -2442,7 +2443,7 @@ static void ios_image_tail_page_ensure( const char *name, char *rx_image, size_t
     kern_return_t kr;
     int mapped;
 
-    if (on < 0) { const char *e = getenv( "MADEIRA_IMAGE_TAIL_PAGE" ); on = !(e && e[0] == '0'); }
+    if (on < 0) { const char *e = getenv( "MADEIRA_IMAGE_TAIL_PAGE" ); on = (e && e[0] == '1'); }
     if (!on || !data_delta || !rx_image || !image_size) return;
     end = ((mach_vm_address_t)(uintptr_t)rx_image + image_size + 0x3fff) & ~(mach_vm_address_t)0x3fff;
     want = end - 0x4000;   /* the last 16 KB page, where the read of end-4 lands */
@@ -6536,6 +6537,33 @@ out:
     errno = saved_errno;
 }
 /* image-patch-test:end */
+
+/* illegal-owner: who owns a JIT-pool pc that raised c000001d (Roblox Studio, 194: pc 0x1570b8004 held zero words
+ * then raw x64 bytes, and no logged image owns that range). Prints every mapping whose pool copy contains pc, or
+ * says none does. Reads only; first 6 per session. Off unless env.MADEIRA_ILLEGAL_OWNER = 1 (test builds set it
+ * for Roblox Studio). */
+void ios_illegal_owner_report( uint64_t pc )
+{
+    static volatile int said;
+    const char *on = getenv( "MADEIRA_ILLEGAL_OWNER" );
+    unsigned i, hits = 0;
+
+    if (!on || on[0] != '1' || __sync_add_and_fetch( &said, 1 ) > 6) return;
+    for (i = 0; i < IOS_JIT_MAX_MAPPINGS; i++)
+    {
+        const struct ios_jit_mapping *m = &ios_jit_mappings[i];
+        uint64_t base = (uint64_t)(uintptr_t)m->jit_base;
+        if (!base || !m->size || pc < base || pc - base >= m->size) continue;
+        hits++;
+        dprintf( 2, "[illegal-owner] pc=%llx in pool copy #%u: pe=%p pool=%p size=%#lx off=%#llx machine=%#x(valid %d) "
+                    "hybrid=%d unmapped=%d owner_peb=%p text=[%#lx+%#lx] rev=illegal-owner-1\n",
+                 (unsigned long long)pc, i, m->pe_base, m->jit_base, (unsigned long)m->size,
+                 (unsigned long long)(pc - base), m->machine_cached, m->machine_valid, m->hybrid_cached,
+                 m->unmapped, m->owner_peb, (unsigned long)m->text_offset, (unsigned long)m->text_size );
+    }
+    if (!hits) dprintf( 2, "[illegal-owner] pc=%llx in NO live pool copy (freed or stale range) rev=illegal-owner-1\n",
+                        (unsigned long long)pc );
+}
 
 /* Translate a PE address to JIT pool address. Returns original if not mapped.
  * Owner-aware: resolves against the calling thread's process. */
@@ -20288,6 +20316,72 @@ volatile int ios_in_mach_exc;
  * set_vprot, and the map_image section loop), so find_view() is safe. */
 static struct file_view *find_view( const void *addr, size_t size );
 
+/* va-occupant-trace (BeamNG.drive, Dec 7 2026): when the 64-bit guest band refuses an
+ * allocation, every gap Wine believes is free turns out host-occupied ("[va-scan] FAILED
+ * window=0x7100000000..0x7200000000 ... skips=684 tries=684 ... firstfail=0x7100090000
+ * errno=17(File exists)", 190 iPhone run 01:47). Nothing said what the host has there.
+ * This walks the kernel's regions across the failed window once per refusal (first 48,
+ * then every 256th) and prints, per Mach user tag, how many regions and bytes sit where
+ * Wine has NO view and NO reserved area, plus the first such region at the first-fail
+ * address. Read-only; runs only on the failure path, under virtual_mutex (find_view).
+ * Off unless env.MADEIRA_VA_OCCUPANT_TRACE = 1 (test builds set it for BeamNG.drive). */
+static void ios_va_occupant_trace( void *win_lo, void *win_hi, void *fail_addr, size_t want )
+{
+    static int on = -1;
+    static unsigned long n;
+    enum { NT = 12 };
+    unsigned int tag[NT]; unsigned long cnt[NT]; unsigned long long bytes[NT];
+    int nt = 0, i;
+    unsigned long walked = 0, orphan = 0, wine = 0;
+    mach_vm_address_t a, end;
+    char first[200];
+
+    if (on < 0) { const char *e = getenv( "MADEIRA_VA_OCCUPANT_TRACE" ); on = (e && e[0] == '1'); }
+    if (!on) return;
+    if (++n > 48 && (n % 256)) return;
+    if (!win_lo || win_hi <= win_lo) return;
+
+    first[0] = 0;
+    a = (mach_vm_address_t)(uintptr_t)win_lo;
+    end = (mach_vm_address_t)(uintptr_t)win_hi;
+    while (a < end && walked < 200000)
+    {
+        mach_vm_address_t r = a;
+        mach_vm_size_t sz = 0;
+        natural_t depth = 0;
+        vm_region_submap_info_data_64_t info;
+        mach_msg_type_number_t icnt = VM_REGION_SUBMAP_INFO_COUNT_64;
+        struct reserved_area *area;
+        int in_resv = 0;
+
+        if (mach_vm_region_recurse( mach_task_self(), &r, &sz, &depth,
+                                    (vm_region_recurse_info_t)&info, &icnt ) != KERN_SUCCESS) break;
+        if (r >= end) break;
+        walked++;
+        if (find_view( (void *)(uintptr_t)r, 0 )) { wine++; a = r + sz; continue; }
+        LIST_FOR_EACH_ENTRY( area, &reserved_areas, struct reserved_area, entry )
+        {
+            if ((mach_vm_address_t)(uintptr_t)area->base <= r &&
+                r < (mach_vm_address_t)(uintptr_t)area->base + area->size) { in_resv = 1; break; }
+        }
+        if (in_resv) { wine++; a = r + sz; continue; }
+        orphan++;
+        for (i = 0; i < nt; i++) if (tag[i] == info.user_tag) break;
+        if (i == nt && nt < NT) { tag[nt] = info.user_tag; cnt[nt] = 0; bytes[nt] = 0; nt++; }
+        if (i < nt) { cnt[i]++; bytes[i] += sz; }
+        if (!first[0] && r + sz > (mach_vm_address_t)(uintptr_t)fail_addr)
+            snprintf( first, sizeof(first), "0x%llx+0x%llx tag=%u prot=%x/%x share=%u ref=%u res=%uK",
+                      (unsigned long long)r, (unsigned long long)sz, info.user_tag, info.protection,
+                      info.max_protection, info.share_mode, info.ref_count, info.pages_resident * 16 );
+        a = r + sz;
+    }
+    dprintf( 2, "[va-occupant] #%lu window %p..%p refused 0x%lx: %lu host regions, %lu Wine-owned, %lu with NO Wine view"
+                " | first orphan near %p: %s (env.MADEIRA_VA_OCCUPANT_TRACE = 0 turns this off)\n",
+             n, win_lo, win_hi, (unsigned long)want, walked, wine, orphan, fail_addr, first[0] ? first : "none" );
+    for (i = 0; i < nt; i++)
+        dprintf( 2, "[va-occupant] #%lu   tag=%u: %lu regions, %llu MB\n", n, tag[i], cnt[i], bytes[i] >> 20 );
+}
+
 static int ios_guest_image_write_enabled(void)
 {
     static int cached = -1;
@@ -24936,6 +25030,7 @@ static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
             }
 #ifdef WINE_IOS
             if (!ptr) ios_fex_arena_census( start, end, size, align_mask );
+            if (!ptr) ios_va_occupant_trace( start, end, ios_scan_fail_addr, size );   /* va-occupant-trace */
             else ios_fex_arena_headroom( start, end );
 #endif
             if (ptr)
