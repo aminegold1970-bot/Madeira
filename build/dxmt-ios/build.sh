@@ -211,7 +211,13 @@ for name in air_msad air_samplepos air_tessellation; do
     src="$DXMT_SRC/airconv/shaders/$name.metal"
     dst="$BUILD_DIR/shader-headers/$name.h"
     if [ ! -f "$dst" ] || [ "$src" -nt "$dst" ] || [ "$0" -nt "$dst" ]; then
-        xcrun -sdk "$DXMT_METAL_SDK" metal -std="$DXMT_METAL_STD" --target="$DXMT_METAL_TARGET" \
+        # air_tessellation uses mesh/object shader features unavailable in Metal 2.4.
+        # Compile it with metal3.0 for build compatibility; it is only used by tessellation.
+        shader_std="$DXMT_METAL_STD"
+        if [ "$name" = "air_tessellation" ]; then
+            shader_std="${DXMT_TESS_METAL_STD:-metal3.0}"
+        fi
+        xcrun -sdk "$DXMT_METAL_SDK" metal -std="$shader_std" --target="$DXMT_METAL_TARGET" \
             -o "$BUILD_DIR/shader-headers/$name.air" -c "$src"
         xxd -n "$name" -i "$BUILD_DIR/shader-headers/$name.air" "$dst"
     fi

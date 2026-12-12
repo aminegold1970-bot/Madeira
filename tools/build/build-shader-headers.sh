@@ -42,13 +42,16 @@ PY
 
 # iOS 16.4 target: embedded metallib/air must load on the app's min OS (iOS 16.4).
 # macOS/metal3.1 builds are rejected by iOS 16 devices at runtime.
-# Use metal2.4 (not 3.0): A13 devices (iPhone SE 2 / iPhone12,8) do not support Metal 3.
+# Use ios-metal2.4 (not 3.0): A13 devices (iPhone SE 2 / iPhone12,8) do not support Metal 3.
 METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
 METAL_FLAGS=(-std="${DXMT_METAL_STD:-ios-metal2.4}" --target="${DXMT_METAL_TARGET:-air64-apple-ios16.4}")
-if xcrun -sdk "$METAL_SDK" metal -o "$PROBE_AIR_5" -c "$TESS_SRC_5" "${METAL_FLAGS[@]}" >/dev/null 2>"$PROBE_LOG_5"; then
+# air_tessellation uses mesh/object shader address spaces not available in Metal 2.4.
+# Compile it with metal3.0 for build compatibility; it is only used when tessellation is active.
+TESS_METAL_FLAGS=(-std="${DXMT_TESS_METAL_STD:-metal3.0}" --target="${DXMT_METAL_TARGET:-air64-apple-ios16.4}")
+if xcrun -sdk "$METAL_SDK" metal -o "$PROBE_AIR_5" -c "$TESS_SRC_5" "${TESS_METAL_FLAGS[@]}" >/dev/null 2>"$PROBE_LOG_5"; then
   TESS_SRC="$TESS_SRC_5"
   echo "Metal atomic signature: five arguments"
-elif xcrun -sdk "$METAL_SDK" metal -o "$PROBE_AIR_4" -c "$TESS_SRC_4" "${METAL_FLAGS[@]}" >/dev/null 2>"$PROBE_LOG_4"; then
+elif xcrun -sdk "$METAL_SDK" metal -o "$PROBE_AIR_4" -c "$TESS_SRC_4" "${TESS_METAL_FLAGS[@]}" >/dev/null 2>"$PROBE_LOG_4"; then
   TESS_SRC="$TESS_SRC_4"
   echo "Metal atomic signature: four arguments"
 else
@@ -59,8 +62,12 @@ fi
 
 for name in "${SHADERS[@]}"; do
   shader_src="$SRC/$name.metal"
-  [[ "$name" != air_tessellation ]] || shader_src="$TESS_SRC"
+  flags=("${METAL_FLAGS[@]}")
+  if [[ "$name" == air_tessellation ]]; then
+    shader_src="$TESS_SRC"
+    flags=("${TESS_METAL_FLAGS[@]}")
+  fi
   echo "shader $name: compiling"
-  xcrun -sdk "$METAL_SDK" metal -o "$OUT/$name.air" -c "$shader_src" "${METAL_FLAGS[@]}"
+  xcrun -sdk "$METAL_SDK" metal -o "$OUT/$name.air" -c "$shader_src" "${flags[@]}"
   xxd -n "$name" -i "$OUT/$name.air" "$OUT/$name.h"
 done
