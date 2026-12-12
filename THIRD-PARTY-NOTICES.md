@@ -261,6 +261,16 @@ through `build/tools/gen-config-catalog.py`. A few files share one to four lines
 fork (`Onboarding.swift`, `check-onboarding.py`, `check-pool-split.py`,
 `storage_device_ios.h` and others) and are not listed.
 
+
+### Upstream Madeira pull requests by TimmyTurner51, taken via BCD (outside code, batch 3 / build 202)
+
+Three opt-in fixes (all OFF unless their switch is 1) are ports of open willfaust/Madeira pull requests by
+TimmyTurner51 (LGPL-2.1-or-later), taken via BCD 0.1.1009 by thebcd69 (https://github.com/thebcd69/bcd-games,
+commit 438afa4): #658 emu-ret-fastpath (`env.MADEIRA_EMU_RET_FASTPATH`, build/ntdll-unix/signal_arm64_ios.c),
+#655 audio-clock-guard (`env.MADEIRA_AUDIO_CLOCK_GUARD`, build/ntdll-unix/audio_clock_guard.h, audio_null_ios.c),
+#656 sendport-cache (`env.MADEIRA_SENDPORT_CACHE`, build/wineserver/mach_ios.c). The copied lines keep their
+licence notice and credit comments. A build containing them is posted with its full source.
+
 ## Microsoft Visual C++ runtime redistributables — NOT DISTRIBUTED
 
 Games built with MSVC require Microsoft's Visual C++ runtime DLLs. Those are

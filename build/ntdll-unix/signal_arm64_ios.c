@@ -9236,6 +9236,23 @@ static void syscall_frame_fixup_for_fastpath( struct syscall_frame *frame )
     frame->x[17] = frame->sp;
 }
 
+/* madeira fix-marker: bcd-emu-ret-fastpath-1 (switch for the Upstream Madeira #658 port in
+ * signal_set_full_context). Read once per process; logs its state once. */
+static int ios_emu_ret_fastpath_on(void)
+{
+    static int state = -1;
+    int v = state;
+    if (v < 0)
+    {
+        const char *e = getenv( "MADEIRA_EMU_RET_FASTPATH" );
+        v = (e && e[0] == '1' && !e[1]) ? 1 : 0;
+        if (__sync_bool_compare_and_swap( &state, -1, v ))
+            dprintf( 2, "[emu-ret-fastpath] rev=bcd-emu-ret-fastpath-1 %s\n",
+                     v ? "on (MADEIRA_EMU_RET_FASTPATH=1)" : "off" );
+    }
+    return v;
+}
+
 /***********************************************************************
  *           save_fpu
  *
@@ -9576,6 +9593,15 @@ NTSTATUS signal_set_full_context( CONTEXT *context )
             }
             frame->sp = (ULONG_PTR)user_context;
             frame->pc = (ULONG_PTR)IOS_PFUNC(KiUserEmulationDispatcher);
+            /* madeira fix-marker: bcd-emu-ret-fastpath-1
+             * Upstream Madeira #658 (TimmyTurner51), taken via BCD 0.1.1009 (thebcd69,
+             * https://github.com/thebcd69/bcd-games commit 438afa4): KiUserEmulationDispatcher reads
+             * CONTEXT from SP and does not consume x16/x17; the fixup lets
+             * __wine_syscall_dispatcher_return take the userspace ret-x16 fastpath
+             * instead of raise(SIGUSR2).
+             * Madeira change (Dec 11 2026): OFF by default; env.MADEIRA_EMU_RET_FASTPATH = 1 in ONE
+             * game's own config turns it on. Unset or 0 = the code before this fix, unchanged. */
+            if (ios_emu_ret_fastpath_on()) syscall_frame_fixup_for_fastpath( frame );
         }
     }
     return status;
