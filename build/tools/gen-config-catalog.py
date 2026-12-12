@@ -896,6 +896,8 @@ OVERLAY = {
                 "note": "On (default): ask again every 500 ms for up to 10 s when Steam's install folder does not match yet, and log both paths. 0: as before."},
     "env.MADEIRA_POOL_OCCUPANTS": {"category": "Memory", "title": "Log what fills the JIT pool window (log only)", "kind": "bool", "default": "1",
                 "note": "[pool-occupants] on (default): one line per large mapping below the pool window at start. 0: off."},
+    "env.MADEIRA_MID_MAP": {"category": "Memory", "title": "Log what occupies 12 to 64 GB of the address map (log only)", "kind": "bool", "default": "1",
+                "note": "[mid-map] on (default): runs and free gaps of 64 MB or more in 12-64 GB, at app start and before the JIT pool request. 0: off."},
     "env.MADEIRA_VERSION_LINE": {"category": "App & front end", "title": "Settings > About: version line", "kind": "bool", "default": "1",
                 "note": "On (default): the About page shows the version and build number. 0: section hidden."},
     "env.MADEIRA_UPDATE_CHECK": {"category": "App & front end", "title": "Settings > About: check for a newer public build", "kind": "bool", "default": "1",

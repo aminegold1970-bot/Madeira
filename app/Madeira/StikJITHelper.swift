@@ -33,6 +33,76 @@ enum StikJITHelper {
             }
             oa += osz
         }
+        logMidMap(when)   // [mid-map] log only: what occupies 12-64 GB (env.MADEIRA_MID_MAP = 0 = off)
+    }
+
+    /// [mid-map] (fix folder mid-map) LOG ONLY (env.MADEIRA_MID_MAP = 0 turns it off). Names what occupies
+    /// 12 GB to 64 GB, [0x300000000, 0x1000000000): on the 512 GB map `[va-profile]` shows fixed maps at
+    /// 32-63 GB refused (kr=3) and `[va-gaps]` lists no free gap there, while a 63 GB map has ~52 GB free
+    /// at 0x300000000. Neighbouring regions with the same tag/protection/share mode are joined into one
+    /// run. Prints runs and free gaps of 64 MB or more (at most 40 lines) and one summary line, tagged
+    /// with `when`. Called from logBigMappings, so it runs at app start and just before the JIT pool
+    /// request. Read-only vm_region_recurse_64; allocates nothing; stops after 20000 regions.
+    static func logMidMap(_ when: String) {
+        if !MadeiraConfig.flag("MADEIRA_MID_MAP", fallback: true) { return }
+        let lo: UInt64 = 0x300000000, hi: UInt64 = 0x1000000000
+        var oa: vm_address_t = vm_address_t(lo)
+        var cursor = lo                         // end of the last region seen (clamped into [lo, hi))
+        var lines = 0, regions = 0, runs = 0
+        var mappedBytes: UInt64 = 0, freeBytes: UInt64 = 0, bigGap: UInt64 = 0, bigGapAt: UInt64 = 0
+        var runStart: UInt64 = 0, runEnd: UInt64 = 0, runRegions = 0, runResident: UInt64 = 0
+        var runTag: UInt32 = 0, runProt: Int32 = 0, runMax: Int32 = 0, runShare = 0
+        var haveRun = false, truncated = false
+        func emit(_ s: String) { if lines < 40 { LogStore.shared.log(s); lines += 1 } }
+        func flushRun() {
+            if !haveRun { return }
+            runs += 1
+            if runEnd - runStart >= 64 << 20 {
+                emit(String(format: "[mid-map] %@: 0x%llx+%lluMB tag=%u prot=%d/%d share=%ld regions=%ld resident=%llu pages",
+                            when, runStart, (runEnd - runStart) >> 20, runTag, runProt, runMax, runShare, runRegions, runResident))
+            }
+            haveRun = false
+        }
+        func gap(_ from: UInt64, _ to: UInt64) {
+            if to <= from { return }
+            let g = to - from
+            freeBytes += g
+            if g > bigGap { bigGap = g; bigGapAt = from }
+            if g >= 64 << 20 { emit(String(format: "[mid-map] %@: FREE 0x%llx+%lluMB", when, from, g >> 20)) }
+        }
+        while UInt64(oa) < hi {
+            if regions >= 20000 { truncated = true; break }
+            var osz: vm_size_t = 0
+            var odepth: natural_t = 0
+            var oinfo = vm_region_submap_info_data_64_t()
+            var ocnt = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<Int32>.size)
+            let okr = withUnsafeMutablePointer(to: &oinfo) {
+                $0.withMemoryRebound(to: Int32.self, capacity: Int(ocnt)) {
+                    vm_region_recurse_64(mach_task_self_, &oa, &osz, &odepth, $0, &ocnt)
+                }
+            }
+            if okr != KERN_SUCCESS || UInt64(oa) >= hi { break }
+            regions += 1
+            let rs = max(UInt64(oa), lo), re = min(UInt64(oa) + UInt64(osz), hi)
+            if rs > cursor { flushRun(); gap(cursor, rs) }
+            let share = Int(oinfo.share_mode)
+            if haveRun && rs == runEnd && oinfo.user_tag == runTag && oinfo.protection == runProt
+                && oinfo.max_protection == runMax && share == runShare {
+                runEnd = re; runRegions += 1; runResident += UInt64(oinfo.pages_resident)
+            } else {
+                flushRun()
+                haveRun = true; runStart = rs; runEnd = re; runRegions = 1; runResident = UInt64(oinfo.pages_resident)
+                runTag = oinfo.user_tag; runProt = oinfo.protection; runMax = oinfo.max_protection; runShare = share
+            }
+            mappedBytes += re - rs
+            cursor = re
+            oa += osz
+        }
+        flushRun()
+        if !truncated { gap(cursor, hi) }
+        LogStore.shared.log(String(format: "[mid-map] %@: summary 12-64GB mapped=%lluMB free=%lluMB largest-free=0x%llx+%lluMB regions=%ld runs=%ld%@ rev=mid-map-1",
+                                   when, mappedBytes >> 20, freeBytes >> 20, bigGapAt, bigGap >> 20, regions, runs,
+                                   truncated ? " TRUNCATED at 20000 regions" : ""))
     }
 
 
