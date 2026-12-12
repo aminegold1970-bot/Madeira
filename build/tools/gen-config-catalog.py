@@ -787,6 +787,10 @@ OVERLAY = {
     # (ffs-walk-trace) wine/dlls/ntdll/ffs_walk_trace.c, read in loader.c load_arm64ec_module.
     "env.MADEIRA_FFS_WALK_TRACE": {"category": "Debugging / logs", "title": "Overwatch 2: name the system export a 64-bit program walks into", "kind": "bool", "default": "0",
                 "note": "[ffs-walk] Log only, off by default. 1: for each read access violation of a 64-bit program, scan the fast-forward export thunks of loaded system DLLs and log an export whose ARM64EC body, read as x86 call/jmp, lands within 15 bytes of the fault (Overwatch_loader reads kernelbase VirtualProtect as x64). Capped: 64 match lines, 24 no-match lines, 2048 scans per process."},
+    # (x64-api-bodies) wine/dlls/ntdll/x64_api_bodies.c, installed in loader.c load_arm64ec_module.
+    "env.MADEIRA_X64_API_BODIES": {"category": "x86 emulation (FEX)", "title": "Overwatch 2: give kernelbase VirtualProtect a real x64 body", "kind": "choice", "default": "",
+                "note": "[x64-bodies] Off by default (game config). 1: VirtualProtect's fast-forward thunk jumps to a real x64 body (NtProtectVirtualMemory through ntdll's x64 syscall stub) in its own page near kernelbase, with an unwind entry. 2: the same body in the zero bytes after kernelbase .hexpthk (refuses if they are not there). ARM64EC callers are unchanged. For Overwatch_loader, which disassembles VirtualProtect as x64.",
+                "choices": [("", "Off (default)"), ("1", "Own page near kernelbase"), ("2", "Inside kernelbase (.hexpthk slack)")]},
     "env.MADEIRA_INT2D_LOG": {"category": "Debugging / logs", "title": "Log what a game's handler gets for a breakpoint (int 0x2d / int3)", "kind": "bool", "default": "1",
                 "note": "[int2d-log] rev=int2d-log-1 (Black Ops III anti-tamper) on (default): the first 24 STATUS_BREAKPOINT exceptions of an x64 program (then every 2000th) are logged with ExceptionAddress, Rip, Rax, the parameters and the bytes before Rip. Log only, changes nothing. 0: no lines."},
     "env.MADEIRA_EC_EXIT_PROBE": {"category": "Debugging / logs", "title": 'Overwatch 2: record what happens before it quits', "kind": "bool", "default": "0",
