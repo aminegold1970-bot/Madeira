@@ -49,8 +49,8 @@ tds = {k: v for k, v in gen.OVERLAY.items() if v.get('testDefault')}
 bad = [k for k, v in tds.items() if not (k.startswith('env.') and re.fullmatch(r'[A-Za-z0-9._-]{1,16}', str(v['testDefault'])))]
 check(len(tds) > 0 and not bad, f'{len(tds)} catalog testDefaults, all env. options with a short plain value' + (f': bad {bad}' if bad else ''))
 traces = [k for k, v in tds.items() if v.get('testRisk') == 'safe' and k in (
-    'env.DXMT_D11_TEX_TRACE', 'env.MADEIRA_NEEDLE_SCAN', 'env.MADEIRA_FAULT_ADDR_LOG', 'env.MADEIRA_FFS_WALK_TRACE',
-    'env.MADEIRA_GUEST_REGMEM', 'env.MADEIRA_KK_SHAPE_PROBE', 'env.MADEIRA_GL_TRAP_MISSING', 'env.MADEIRA_IMAGE_PATCH_TRACE')]
+    'env.DXMT_D11_TEX_TRACE', 'env.MADEIRA_NEEDLE_SCAN', 'env.MADEIRA_INT2D_LOG', 'env.MADEIRA_FFS_WALK_TRACE',
+    'env.MADEIRA_GUEST_REGMEM', 'env.MADEIRA_IMAGE_PATCH_TRACE', 'env.MADEIRA_ILLEGAL_OWNER', 'env.MADEIRA_VA_OCCUPANT_TRACE')]   # batch 3 (202)
 nog = [k for k in traces if not re.fullmatch(r'(?:(?:exe:[A-Za-z0-9_.-]+\.exe|steam:\d+)[ ,]?)+', tds[k].get('testGames', ''))]
 check(len(traces) == 8 and not nog, 'job L change: every trace starts ON only for its games (exe:/steam: list)' + (f': {nog}' if nog else ''))
 never = {'env.MADEIRA_JIT_ALIAS_RELEASE', 'env.MADEIRA_FEX_DECODE_PAST_CALL'}
@@ -62,7 +62,7 @@ check(inv.exists() and not miss, 'inventory: every default-off fix/diag is ON in
 risky = [k for k, v in tds.items() if v.get('testRisk', '').startswith('risky') and len(v['testRisk']) < 12]
 check(not risky, 'every ON-risky test default says why')
 every = sorted(k for k, v in tds.items() if not v.get('testGames'))
-check(every == ['env.MADEIRA_LOG_OUTBOX', 'env.MADEIRA_TLS_ALERT_TRACE', 'env.MADEIRA_WATCH'],
+check(every == ['env.MADEIRA_LOG_OUTBOX'],   # batch 3 (202): no new row for every game
       f'rule 3: only the log-only / inert switches are ON for every game: {every}')
 def on_for(key, exe='', appid=None):
     toks = tds.get(key, {}).get('testGames', '').split()
@@ -70,8 +70,16 @@ def on_for(key, exe='', appid=None):
 pg = [k for k, v in tds.items() if v.get('testGames')]
 wrong = [k for k in pg if on_for(k, 'PlanetCrafter.exe', 1284190)]
 check(not wrong, f'rule 3: a game in no list reads OFF for every per-game switch: {wrong}')
-check(on_for('env.MADEIRA_X64_API_BODIES', 'Overwatch.exe') and on_for('env.MADEIRA_X64_API_BODIES', '', 2357570)
-      and not on_for('env.MADEIRA_X64_API_BODIES', 're9.exe', 3764200), 'x64-api-bodies: ON for Overwatch only (194 regression)')
+check('env.MADEIRA_X64_API_BODIES' not in tds, 'x64-api-bodies: no test default at all (Overwatch 2 own config only; 194 regression)')
+check(on_for('env.MADEIRA_GUEST_REGMEM', 're9.exe') and on_for('env.MADEIRA_D3D12_NEW_OPTIONS', '', 3764200)
+      and on_for('env.MADEIRA_WINSXS_X64_COMCTL', '', 3764200) and on_for('env.MADEIRA_WINSXS_X64_COMCTL', 'hoi4.exe')
+      and on_for('env.MADEIRA_INT2D_LOG', 'BlackOps3.exe') and on_for('env.MADEIRA_FFS_WALK_TRACE', 'Overwatch.exe')
+      and on_for('env.MADEIRA_ILLEGAL_OWNER', 'RobloxStudioBeta.exe') and on_for('env.MADEIRA_VA_OCCUPANT_TRACE', '', 284160),
+      'batch 3 (202): per-game rows for RE Requiem, HOI4, BO3, Overwatch 2, Roblox Studio, BeamNG')
+for _k in ('MADEIRA_EMULATE_MRS', 'MADEIRA_CEF_REAP_BIG', 'MADEIRA_INT2D_LOG', 'MADEIRA_KK_SHAPE_PROBE', 'MADEIRA_GL_TRAP_MISSING',
+           'MADEIRA_FAULT_ADDR_LOG', 'MADEIRA_APC_KEEP_INPROC', 'MADEIRA_GNUTLS_NO_CHACHA20', 'MADEIRA_EC_NATIVE_NOWRITE',
+           'MADEIRA_TLS_ALERT_TRACE', 'MADEIRA_IMAGE_TAIL_PAGE', 'MADEIRA_GUEST_REGMEM', 'MADEIRA_D3D12_NEW_OPTIONS'):
+    check(gen.OVERLAY.get('env.' + _k, {}).get('default') == '0', f'batch 3 (202): env.{_k} is OFF by default in the catalog')
 badtok = [(k, t) for k in pg for t in tds[k]['testGames'].split() if not re.fullmatch(r'exe:[^ ,]+\.exe|steam:[0-9]+', t)]
 check(not badtok, f'every per-game token is exe:<name>.exe or steam:<id>: {badtok}')
 

@@ -2136,7 +2136,29 @@ static void madeira_seed_winsxs_arm64_comctl(NSFileManager *fm, NSString *prefix
     /* The links name the bundle path, which changes on reinstall: always rebuild. */
     [fm removeItemAtPath:manifest error:nil];
     [fm removeItemAtPath:link error:nil];
-    if (!use_arm64ec) return;   /* a native ARM64 target: leave no entry from an earlier x64 session */
+    /* comctl-v6-native-target (old line 188; opt-in since build 202): a Steam (Dock) session starts
+     * dockhost.exe/explorer.exe as a native ARM64 program (use_arm64ec false), but the 64-bit game it
+     * launches is an ARM64EC child of the same prefix and reads this same winsxs store. Returning here
+     * for a native target meant the game (RE Requiem, 187 log: "PE routing: machine=0xaa64
+     * bundle=aarch64-windows", no 64-bit Common-Controls line, then "unimplemented function
+     * COMCTL32.dll.345") never got the entry. Default: as 184, no entry for a native target.
+     * env.MADEIRA_WINSXS_X64_COMCTL = 1 (the game's own config; test builds set it for RE Requiem and
+     * Hearts of Iron IV) seeds it for a native target too; env.MADEIRA_WINSXS_COMCTL_NATIVE = 0 is the
+     * off line for that part and wins. An x64 target is unchanged: seeded unless X64_COMCTL = 0. */
+    if (!use_arm64ec)
+    {
+        const char *n = getenv("MADEIRA_WINSXS_COMCTL_NATIVE");
+        if (!(e && e[0] == '1'))
+        {
+            dprintf(STDERR_FILENO, "[WineProc] winsxs: native ARM64 session, 64-bit Common-Controls 6.0 not seeded (env.MADEIRA_WINSXS_X64_COMCTL = 1 turns it on)\n");
+            return;   /* leave no entry from an earlier x64 session */
+        }
+        if (n && n[0] == '0')
+        {
+            dprintf(STDERR_FILENO, "[WineProc] winsxs: native ARM64 session, 64-bit Common-Controls 6.0 left out (MADEIRA_WINSXS_COMCTL_NATIVE=0)\n");
+            return;
+        }
+    }
     if (e && e[0] == '0')
     {
         dprintf(STDERR_FILENO, "[WineProc] winsxs: MADEIRA_WINSXS_X64_COMCTL=0, no 64-bit Common-Controls 6.0\n");

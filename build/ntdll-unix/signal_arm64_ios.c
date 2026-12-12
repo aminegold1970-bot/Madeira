@@ -3245,7 +3245,7 @@ static uint64_t ios_fault_guest_rip( const arm_thread_state64_t *state, uint64_t
  * (EXC_BAD_INSTRUCTION / SIGILL). Here: CurrentEL reads 0; the ID_AA64* (and the AArch32 ID block, op1=0 CRn=0
  * CRm=1..7) read the values built from this device's hw.optional sysctls (features the CPU has, nothing more;
  * fields we do not fill are 0 = not implemented; SVE/SME/PAuth/RNDR/MTE stay 0); the result register is written
- * (xzr ignored) and pc moves on by 4. MIDR/MPIDR (CRm=0) are not emulated. env.MADEIRA_EMULATE_MRS = 0: off.
+ * (xzr ignored) and pc moves on by 4. MIDR/MPIDR (CRm=0) are not emulated. Off by default since build 202 (Project Zomboid only): env.MADEIRA_EMULATE_MRS = 1 turns it on, 0 / unset: off.
  * The first 8 emulated reads are logged. */
 static int ios_mrs_feat( const char *name )
 {
@@ -3307,7 +3307,7 @@ static int ios_emulate_mrs( arm_thread_state64_t *ss )
     if (mode < 0)
     {
         const char *e = getenv( "MADEIRA_EMULATE_MRS" );
-        mode = !(e && e[0] == '0' && !e[1]);
+        mode = (e && e[0] == '1' && !e[1]);   /* batch 3 (202): opt-in, off by default; env.MADEIRA_EMULATE_MRS = 1 turns it on */
     }
     if (!mode || (pc & 3)) return 0;
     if (vm_read_overwrite( mach_task_self(), (vm_address_t)pc, sizeof(insn), (vm_address_t)&insn, &got ) != KERN_SUCCESS
@@ -3330,7 +3330,7 @@ static int ios_emulate_mrs( arm_thread_state64_t *ss )
     if (logged < 8)
     {
         logged++;
-        dprintf( 2, "[emulate-mrs] pc=0x%llx insn=0x%08x x%u = 0x%llx (env.MADEIRA_EMULATE_MRS = 0 turns this off)\n",
+        dprintf( 2, "[emulate-mrs] pc=0x%llx insn=0x%08x x%u = 0x%llx (env.MADEIRA_EMULATE_MRS = 1 is on; 0 or no line turns this off)\n",
                  (unsigned long long)pc, insn, rt, (unsigned long long)val );
     }
     return 1;

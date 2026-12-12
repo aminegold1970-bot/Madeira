@@ -17375,7 +17375,7 @@ static int ios_sc_current_is_cef_host(void)
     return ios_sc_path_is_helper( pp->ImagePathName.Buffer, n ) || ios_cef_pa_listed( pp->ImagePathName.Buffer, n );
 }
 
-/* env.MADEIRA_CEF_REAP_BIG (default on; 0 = off): a CEF host's reservations of 256 MB up to
+/* env.MADEIRA_CEF_REAP_BIG (default off since build 202; 1 = on, State of Decay 2 only): a CEF host's reservations of 256 MB up to
  * (not including) 1 GB are remembered like its jumbo ones, so they are released after the
  * process dies. Chromium/V8 make several 512 MB reserves per process (State of Decay 2's
  * UnrealCEFSubProcess.exe: [bigres] size=0x20000000 prot=0x1, 4-5 per start) and a dead
@@ -17386,7 +17386,7 @@ static int ios_cef_reap_big_on(void)
     if (on < 0)
     {
         const char *e = getenv( "MADEIRA_CEF_REAP_BIG" );
-        on = !(e && e[0] == '0');
+        on = (e && e[0] == '1');   /* batch 3 (202): opt-in, off by default; env.MADEIRA_CEF_REAP_BIG = 1 turns it on */
     }
     return on;
 }

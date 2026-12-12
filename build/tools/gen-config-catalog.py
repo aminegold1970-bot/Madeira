@@ -781,8 +781,8 @@ OVERLAY = {
                 "note": "[getctx-null] rev=getctx-null-1 (Crash Bandicoot N. Sane Trilogy; idea from armada-os/armada PR 988) on (default): NtGetContextThread(thread, NULL) returns STATUS_ACCESS_VIOLATION like Windows instead of faulting inside ntdll. First 8 calls logged. 0: a NULL context faults as before."},
     "env.MADEIRA_BOOT_TIME": {"category": "Wine core (ntdll)", "title": 'Wine: boot time follows the same clock', "kind": "bool", "default": "1",
                 "note": '[boot-time] (Overwatch 2): on (default): the system boot time is the current time minus the tick clock (the same clock as the shared data page and the performance counter). 0: as before.'},
-    "env.MADEIRA_EMULATE_MRS": {"category": "Wine core (ntdll)", "title": "Wine: answer system-register reads of ARM64 programs", "kind": "bool", "default": "1",
-                "note": "[emulate-mrs] (Project Zomboid with the ARM64 Java) on (default): when a native ARM64 Windows program reads CurrentEL or an ID_AA64* feature register (not allowed on iOS), Wine answers instead of stopping it: CurrentEL 0, the feature registers from this device's own feature list (hw.optional), others 0. The first 8 reads are logged. 0: the program gets an illegal-instruction exception, as in 0.2.184."},
+    "env.MADEIRA_EMULATE_MRS": {"category": "Wine core (ntdll)", "title": "Wine: answer system-register reads of ARM64 programs", "kind": "bool", "default": "0",
+                "note": "[emulate-mrs] (Project Zomboid with the ARM64 Java) off by default since build 202 (1 in the game's own config turns it on). When on: when a native ARM64 Windows program reads CurrentEL or an ID_AA64* feature register (not allowed on iOS), Wine answers instead of stopping it: CurrentEL 0, the feature registers from this device's own feature list (hw.optional), others 0. The first 8 reads are logged. 0: the program gets an illegal-instruction exception, as in 0.2.184."},
     "env.MADEIRA_PROC_LIST_SYSTEM": {"category": "Wine core (ntdll)", "title": 'Wine: show the Idle and System processes', "kind": "bool", "default": "1",
                 "note": '[proc-list-system] (Overwatch 2): on (default): the process list includes Idle (pid 0) and System (pid 4), and opening process 4 says access denied. Needs MADEIRA_BOOT_TIME. 0: as before.'},
     # (zomboid-memmove-fault-log) build/ntdll-unix/signal_arm64_ios.c setup_exception.
@@ -801,8 +801,8 @@ OVERLAY = {
     # (guest-regmem) build/ntdll-unix/signal_arm64_ios.c, after ios_guest_fault_context (ml1291).
     "env.MADEIRA_GUEST_REGMEM": {"category": "Debugging / logs", "title": "At a game-code fault, log what the guest registers point to", "kind": "bool", "default": "0",
                 "note": "[guest-regmem] Off by default (game config). 1: at the first 2 faults whose guest rip is inside a PE image, log 0x180 bytes behind every register holding a user pointer, and one level deeper for rax and r14; rev 2 adds a third level for r14 (pointers in each member's first 0x20 bytes, 0x40 bytes each, image pointers skipped, at most 24) (Resident Evil Requiem re9.exe+0x53f492e null hash-map bucket array). Reads only."},
-    "env.MADEIRA_INT2D_LOG": {"category": "Debugging / logs", "title": "Log what a game's handler gets for a breakpoint (int 0x2d / int3)", "kind": "bool", "default": "1",
-                "note": "[int2d-log] rev=int2d-log-1 (Black Ops III anti-tamper) on (default): the first 24 STATUS_BREAKPOINT exceptions of an x64 program (then every 2000th) are logged with ExceptionAddress, Rip, Rax, the parameters and the bytes before Rip. Log only, changes nothing. 0: no lines."},
+    "env.MADEIRA_INT2D_LOG": {"category": "Debugging / logs", "title": "Log what a game's handler gets for a breakpoint (int 0x2d / int3)", "kind": "bool", "default": "0",
+                "note": "[int2d-log] rev=int2d-log-1 (Black Ops III anti-tamper) off by default since build 202 (1 in the game's own config turns it on). When on: the first 24 STATUS_BREAKPOINT exceptions of an x64 program (then every 2000th) are logged with ExceptionAddress, Rip, Rax, the parameters and the bytes before Rip. Log only, changes nothing. 0: no lines."},
     "env.MADEIRA_EC_EXIT_PROBE": {"category": "Debugging / logs", "title": 'Overwatch 2: record what happens before it quits', "kind": "bool", "default": "0",
                 "note": '(game-only-probes) Off for every library game except Overwatch 2 / Battle.net, where Madeira leaves it on; a line here or in the game\'s own config still wins. env.MADEIRA_GAME_ONLY_PROBES = 0 puts the old behaviour (on for every game) back. [exit-probe] (Overwatch 2, log only): on (default): a 65536-block history for Overwatch.exe is kept and logged when the process ends, at the known crash addresses and at the first unrecoverable raise; the exit and message calls leading up to it are logged too. Needs MADEIRA_EC_CRASHMAILER_DUMP. 0: off.'},
     "env.MADEIRA_EC_PFAF_INT3": {"category": "x86 emulation (FEX)", "title": 'FEX: alignment flag for int3 / invalid / single-step traps', "kind": "bool", "default": "1",
@@ -1297,8 +1297,8 @@ OVERLAY = {
                         "command_line_args_disabled, so Chromium switches given with env.MADEIRA_CHILD_ARGS (such as "
                         "--single-process) reach it. For a game whose Chromium helper processes are refused memory "
                         "(BeamNG.drive). Default off; set it in the game's own file; log [cef-cmdline]."},
-    "env.MADEIRA_CEF_REAP_BIG": {"category": "Memory & JIT pool", "title": "Free a dead Chromium process's big reservations", "kind": "bool", "default": "1",
-                "note": "[cef-reap-big] (State of Decay 2) on (default): a CEF host's reservations of 256 MB up to 1 GB are remembered like its 1 GB+ ones and released after the process dies (after env.MADEIRA_CEF_REAP_GRACE_MS). Only while the CEF gate is on. 0: as in 0.2.184 (they stay reserved until the session ends)."},
+    "env.MADEIRA_CEF_REAP_BIG": {"category": "Memory & JIT pool", "title": "Free a dead Chromium process's big reservations", "kind": "bool", "default": "0",
+                "note": "[cef-reap-big] (State of Decay 2) off by default since build 202 (1 in the game's own config turns it on). When on: a CEF host's reservations of 256 MB up to 1 GB are remembered like its 1 GB+ ones and released after the process dies (after env.MADEIRA_CEF_REAP_GRACE_MS). Only while the CEF gate is on. 0: as in 0.2.184 (they stay reserved until the session ends)."},
     "env.MADEIRA_CEF_REAP_GRACE_MS": {"category": "Memory & JIT pool", "title": "Wait before freeing a dead Chromium process's reservations (ms)", "kind": "int", "default": "2000",
                 "note": "[cef-reap-big] milliseconds a dead CEF process's 256 MB-1 GB reservations wait before they are released, so a thread still unwinding cannot touch freed memory. 1 GB+ reservations keep their old timing."},
     "env.MADEIRA_CEF_PA_EXES": {"category": "Memory & JIT pool", "title": "Games that run Chromium in their own process",
@@ -1855,20 +1855,48 @@ _AOT = "steam:526870 steam:294100 steam:1030300"          # aot-diskcache retest
 TEST_DEFAULTS = {
     # (batch 2) manifest-keep, dock-wait-library, installscript-scan-light and steam-offline have NO row: off in every
     # build until the drive investigation says they are safe.
-    # acf-write-log is not here: it is in the wineserver and returns with batch 3.
+    # (batch 3, build 202) acf-write-log needs no row: env.MADEIRA_ACF_LOG is log only and on by default in the
+    # wineserver. No row for every game was added; X64_API_BODIES has NO row (Overwatch 2's own config only: it broke 194).
     # every game: log only, or inert by itself
     "env.MADEIRA_LOG_OUTBOX": ("1", "safe"),                  # log-outbox: test builds send their logs; public builds off
     # per game: traces
     "env.DXMT_D11_TEX_TRACE": ("1", "safe", "exe:t6sp.exe exe:t6mp.exe exe:t6zm.exe steam:202970 steam:202990 steam:212910"),
     "env.MADEIRA_NEEDLE_SCAN": ("1", "safe", _BO3),
-    "env.MADEIRA_IMAGE_PATCH_TRACE": ("3", "safe", "exe:RobloxStudioBeta.exe"),
+    "env.MADEIRA_INT2D_LOG": ("1", "safe", _BO3),                                 # batch 3: step 22
+    "env.MADEIRA_FFS_WALK_TRACE": ("1", "safe", _OW),                             # batch 3: step 76
+    "env.MADEIRA_GUEST_REGMEM": ("1", "safe", _RE9),                              # batch 3: steps 78 + 87 (rev 2)
+    "env.MADEIRA_IMAGE_PATCH_TRACE": ("3", "safe", "exe:RobloxStudioBeta.exe"),   # batch 3: steps 81 + 85
+    "env.MADEIRA_ILLEGAL_OWNER": ("1", "safe", "exe:RobloxStudioBeta.exe"),       # batch 3: illegal-owner (195)
+    "env.MADEIRA_VA_OCCUPANT_TRACE": ("1", "safe", "exe:BeamNG.drive.x64.exe steam:284160"),   # batch 3: va-occupant (195)
     # per game: behaviour fixes
     "env.MADEIRA_DBGCORE": ("stub", "safe", "steam:2907670"),                     # DR. MATBEN
     "env.MADEIRA_EC_KEEP_JIT_REGS": ("1", "risky: rewrites x13/x14/x23/x24/x28 on every EC context restore; unproven", _FH6),
     "env.MADEIRA_EC_SMC_BLOCK": ("1", "risky: per-block SMC check can miss code that rewrites itself inside a block", _FH6),
     "env.MADEIRA_EC_VMETA_LOAD_FENCE": ("1", "safe", "exe:cs2.exe steam:730"),
     "env.MADEIRA_KK_METAL_ARCHIVE": ("1", "risky: keeps Apple's compiled shaders between runs; kk-bg-compile needs it", _DETROIT),
+    "env.MADEIRA_D3D12_NEW_OPTIONS": ("1", "safe", _RE9),                         # batch 3: step 88
+    "env.MADEIRA_WINSXS_X64_COMCTL": ("1", "safe", _RE9 + " exe:hoi4.exe steam:394360"),   # batch 3: comctl-v6-native-target (opt-in)
 }
+# (batch 3, build 202) PC-side items from the old line 185-198: every one OFF by default, on with 1 in the game's own config.
+OVERLAY.setdefault("env.MADEIRA_EC_NATIVE_NOWRITE", {"category": "Memory & JIT pool", "title": "Refuse execute+write on native ARM64EC code (Hades II mods)", "kind": "bool", "default": "0",
+                   "note": "[ec-native-nowrite] Off by default; Hades II's own config only. 1: an x64 hook library's PAGE_EXECUTE_READWRITE request on pages of native ARM64EC code fails with STATUS_INVALID_PAGE_PROTECTION, so the hook is not written over ARM64 code. Risky: hook libraries fail to hook. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_TLS_ALERT_TRACE", {"category": "Debugging / logs", "title": "Trace: TLS alert records", "kind": "bool", "default": "0",
+                   "note": "[tls-alert] Log only, off by default. 1: one line per TLS alert record sent or received (level and description of a plaintext alert, only the length of an encrypted one; no payload). 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_IMAGE_TAIL_PAGE", {"category": "Memory & JIT pool", "title": "Map the missing last page of a shifted image", "kind": "bool", "default": "0",
+                   "note": "[image-tail] (aau-image-tail-page) Off by default; A.A.U. Black Site's own config only. 1: after a data-align shift, if the last 16 KB page of the image copy is not mapped, map it zero-filled and read-only. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_ILLEGAL_OWNER", {"category": "Memory & JIT pool", "title": "Trace: who owns the memory of an illegal instruction", "kind": "bool", "default": "0",
+                   "note": "[illegal-owner] 1: on a c000001d, names the JIT-pool copy that holds the pc (log only, first 6). Test builds turn it on for Roblox Studio. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_VA_OCCUPANT_TRACE", {"category": "Memory & JIT pool", "title": "Trace: what fills the memory map", "kind": "bool", "default": "0",
+                   "note": "[va-occupant] 1: when the 64-bit guest band refuses an allocation, lists the host mappings in it by Mach tag (log only). Test builds turn it on for BeamNG.drive. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_ACF_LOG", {"category": "Steam & Dock", "title": "Log writes to Steam install records", "kind": "bool", "default": "1",
+                   "note": "(acf-write-log) Logging only: who writes appmanifest files, and their size and NUL bytes afterwards. 0 turns it off."})
+OVERLAY.setdefault("env.MADEIRA_WINSXS_X64_COMCTL", {})
+OVERLAY["env.MADEIRA_WINSXS_X64_COMCTL"].update({"category": "App & front end", "title": "Common-Controls 6.0 for 64-bit programs", "kind": "choice", "default": "",
+                   "choices": [("", "Default: x64 game sessions only"), ("1", "Also in Steam / native ARM64 sessions"), ("0", "Off")],
+                   "note": "(hoi4-comctl-v6-x64, comctl-v6-native-target) No line: the 64-bit Common-Controls 6.0 side-by-side entry is seeded when the game itself is an x64 program, as in 184. 1 (the game's own config; test builds set it for Resident Evil Requiem and Hearts of Iron IV): also when the session starts as a native ARM64 program, as a Steam session does (fixes \"unimplemented function COMCTL32.dll.345\"). 0: no entry."})
+OVERLAY.setdefault("env.MADEIRA_WINSXS_COMCTL_NATIVE", {})
+OVERLAY["env.MADEIRA_WINSXS_COMCTL_NATIVE"].update({"category": "App & front end", "title": "Common-Controls 6.0 in Steam sessions: off line", "kind": "bool", "default": "1",
+                   "note": "(comctl-v6-native-target) Only matters with env.MADEIRA_WINSXS_X64_COMCTL = 1. 0: a session that starts as a native ARM64 program (Steam) gets no 64-bit Common-Controls 6.0 entry, as in 184."})
 OVERLAY.setdefault("env.MADEIRA_LOG_OUTBOX", {"category": "App & front end", "title": "Send logs to the Madeira team", "kind": "bool", "default": "0",
                    "note": "(log-outbox) On in internal test builds, off in public builds. 1: crash reports, Get Help reports and logs after a crash are saved and uploaded until the server has them. 0: off."})
 OVERLAY.setdefault("env.MADEIRA_TEST_DEFAULTS", {"category": "App & front end", "title": "Test build: queued fixes start on", "kind": "bool", "default": "1",
