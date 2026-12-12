@@ -1891,6 +1891,8 @@ OVERLAY.setdefault("env.MADEIRA_VA_OCCUPANT_TRACE", {"category": "Memory & JIT p
                    "note": "[va-occupant] 1: when the 64-bit guest band refuses an allocation, lists the host mappings in it by Mach tag (log only). Test builds turn it on for BeamNG.drive. 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_UCRT_ATTACH_ORDER", {"category": "Memory & JIT pool", "title": "Show ucrtbase as attached only when the program's imports reach it", "kind": "bool", "default": "0",
                    "note": "[ucrt-attach-order] 1: ucrtbase.dll (attached early for the emulator) is shown as not yet attached until the program's own imports reach it, as on Windows, so mimalloc-redirect.dll redirects. Test builds turn it on for Roblox Studio. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_BAND_FULL_FEX_SPILL", {"category": "Memory & JIT pool", "title": "When the memory map is full, use the idle top of the emulator's arena", "kind": "bool", "default": "0",
+                   "note": "[fex-spill] (band-full-fex-spill) 1: a hint-less request of at most 64 MB that failed with no memory is tried once more inside the FEX arena, top-down, while env.MADEIRA_BAND_FULL_FEX_KEEP_MB (default 4096) stays free. Risky: guest memory inside the emulator's arena. No test-default row; BeamNG.drive's own config. 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_ACF_LOG", {"category": "Steam & Dock", "title": "Log writes to Steam install records", "kind": "bool", "default": "1",
                    "note": "(acf-write-log) Logging only: who writes appmanifest files, and their size and NUL bytes afterwards. 0 turns it off."})
 OVERLAY.setdefault("env.MADEIRA_WINSXS_X64_COMCTL", {})
