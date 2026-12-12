@@ -6549,7 +6549,7 @@ void ios_illegal_owner_report( uint64_t pc )
     unsigned i, hits = 0;
 
     if (!on || on[0] != '1' || __sync_add_and_fetch( &said, 1 ) > 6) return;
-    for (i = 0; i < IOS_JIT_MAX_MAPPINGS; i++)
+    for (i = 0; i < ios_jit_mapping_count; i++)   /* as the final old line (198): stop at the high-water count */
     {
         const struct ios_jit_mapping *m = &ios_jit_mappings[i];
         uint64_t base = (uint64_t)(uintptr_t)m->jit_base;
