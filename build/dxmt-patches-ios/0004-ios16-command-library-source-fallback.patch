@@ -1,0 +1,104 @@
+diff --git a/src/dxmt/dxmt_command.cpp b/src/dxmt/dxmt_command.cpp
+index a73cb6b..d7a0582 100644
+--- a/src/dxmt/dxmt_command.cpp
++++ b/src/dxmt/dxmt_command.cpp
+@@ -4,6 +4,9 @@
+ #include "dxmt_format.hpp"
+ 
+ #include "dxmt_command.h"
++#if defined(__APPLE__)
++#include "dxmt_command_source.h"
++#endif
+ 
+ #include <cfloat>
+ #define CREATE_PIPELINE(name)                                                                                          \
+@@ -17,8 +20,24 @@ InternalCommandLibrary::InternalCommandLibrary(WMT::Device device) {
+   library_ = device.newLibrary(dxmt_command, dxmt_command_len, error);
+ 
+   if (error) {
++#if defined(__APPLE__)
++    /* Build-9 symptom (iPhone12,8 iOS 16.5): prebuilt metallib rejected with
++     * MTLLibraryErrorDomain "library format is not supported..." depending on
++     * the host toolchain. Fall back to runtime source compilation from the
++     * same embedded dxmt_command.metal. This is slower at first launch but
++     * uses the device's own Metal compiler/format. */
++    ERR("Failed to load prebuilt internal command library, falling back to source compile: ", error.description().getUTF8String());
++    WMT::Reference<WMT::Error> src_error;
++    std::string source(reinterpret_cast<const char *>(dxmt_command_source), dxmt_command_source_len);
++    library_ = device.newLibrary(source.c_str(), src_error);
++    if (src_error) {
++      ERR("Failed to compile internal command library from source: ", src_error.description().getUTF8String());
++      abort();
++    }
++#else
+     ERR("Failed to create internal command library: ", error.description().getUTF8String());
+     abort();
++#endif
+   }
+ };
+ 
+diff --git a/src/winemetal/Metal.hpp b/src/winemetal/Metal.hpp
+index 9f90cc5..e3f0ab5 100644
+--- a/src/winemetal/Metal.hpp
++++ b/src/winemetal/Metal.hpp
+@@ -777,6 +777,11 @@ public:
+     return Reference<Library>(MTLDevice_newLibrary(handle, data, &error.handle));
+   }
+ 
++  Reference<Library>
++  newLibrary(const char *source, Error &error) {
++    return Reference<Library>(MTLDevice_newLibraryWithSource(handle, source, &error.handle));
++  }
++
+   Reference<ComputePipelineState>
+   newComputePipelineState(const Function &compute_function, Error &error) {
+     WMTComputePipelineInfo info;
+diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
+index 8592f89..8aaf204 100644
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -1360,6 +1360,32 @@ _MTLDevice_newLibrary(void *obj) {
+   return STATUS_SUCCESS;
+ }
+ 
++WINEMETAL_API obj_handle_t
++MTLDevice_newLibraryWithSource(obj_handle_t device, const char *source, obj_handle_t *err_out) {
++  @autoreleasepool {
++    NSError *err = nil;
++    if (err_out) *err_out = 0;
++    if (!source) return 0;
++    NSString *src = [[NSString alloc] initWithUTF8String:source];
++    if (!src) return 0;
++    MTLCompileOptions *opts = [[MTLCompileOptions alloc] init];
++    /* Use Metal 2.4 for iOS 16.4/A13 compatibility (Metal 3.0 is rejected on A13). */
++#if defined(__IPHONE_16_0) || defined(__MAC_13_0)
++    if (@available(iOS 16.0, macOS 13.0, *)) {
++      opts.languageVersion = MTLLanguageVersion2_4;
++    }
++#endif
++    id<MTLLibrary> lib = [(id<MTLDevice>)device newLibraryWithSource:src options:opts error:&err];
++    [opts release];
++    [src release];
++    if (err) {
++      if (err_out) *err_out = (obj_handle_t)err;
++      return 0;
++    }
++    return (obj_handle_t)lib;
++  }
++}
++
+ static NTSTATUS
+ _MTLLibrary_newFunction(void *obj) {
+   struct unixcall_generic_obj_uint64_obj_ret *params = obj;
+diff --git a/src/winemetal/winemetal.h b/src/winemetal/winemetal.h
+index bfd5c86..45473b2 100644
+--- a/src/winemetal/winemetal.h
++++ b/src/winemetal/winemetal.h
+@@ -588,6 +588,7 @@ enum WMTAttributeFormat : uint32_t {
+ };
+ 
+ WINEMETAL_API obj_handle_t MTLDevice_newLibrary(obj_handle_t device, obj_handle_t data, obj_handle_t *err_out);
++WINEMETAL_API obj_handle_t MTLDevice_newLibraryWithSource(obj_handle_t device, const char *source, obj_handle_t *err_out);
+ 
+ WINEMETAL_API obj_handle_t MTLLibrary_newFunction(obj_handle_t library, const char *name);
+ 

@@ -280,6 +280,7 @@ DXMT_METAL_STD="${DXMT_METAL_STD:-ios-metal2.4}"
 DXMT_METAL_SDK="${DXMT_METAL_SDK:-iphoneos}"
 DXMT_METAL_TARGET="${DXMT_METAL_TARGET:-air64-apple-ios16.4}"
 if [ ! -f "$BUILD_DIR/shader-headers/dxmt_command.h" ] \
+   || [ ! -f "$BUILD_DIR/shader-headers/dxmt_command_source.h" ] \
    || [ "$DXMT_SRC/dxmt/dxmt_command.metal" -nt "$BUILD_DIR/shader-headers/dxmt_command.h" ] \
    || [ "$0" -nt "$BUILD_DIR/shader-headers/dxmt_command.h" ]; then
     mkdir -p "$BUILD_DIR/shader-headers"
@@ -287,7 +288,8 @@ if [ ! -f "$BUILD_DIR/shader-headers/dxmt_command.h" ] \
      && xcrun -sdk "$DXMT_METAL_SDK" metal -std="$DXMT_METAL_STD" --target="$DXMT_METAL_TARGET" \
           -o dxmt_command.air -c "$DXMT_SRC/dxmt/dxmt_command.metal" \
      && xcrun -sdk "$DXMT_METAL_SDK" metallib -o dxmt_command.metallib dxmt_command.air \
-     && xxd -n dxmt_command -i dxmt_command.metallib dxmt_command.h)
+     && xxd -n dxmt_command -i dxmt_command.metallib dxmt_command.h \
+     && xxd -n dxmt_command_source -i "$DXMT_SRC/dxmt/dxmt_command.metal" dxmt_command_source.h)
     echo "  dxmt_command.h                           OK (-std=$DXMT_METAL_STD sdk=$DXMT_METAL_SDK target=$DXMT_METAL_TARGET)"
 else
     echo "  dxmt_command.h                           CACHED"
