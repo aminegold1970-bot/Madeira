@@ -1906,6 +1906,8 @@ OVERLAY.setdefault("env.MADEIRA_STEAM_CEF_FLAGS", {"category": "Steam & Dock", "
                    "note": "[steam-cef-flags] Switches appended to steamwebhelper.exe's browser process (no --type=), after --single-process. Example: --disable-gpu --disable-gpu-compositing. A config's own line only. Empty / 0 / unset: nothing added."})
 OVERLAY.setdefault("env.MADEIRA_WEBVIEW2_NO_SANDBOX", {"category": "App & front end", "title": "WebView2: start Edge's helper without its sandbox", "kind": "bool", "default": "0",
                    "note": "[webview2-no-sandbox] 1: programs that host Microsoft Edge WebView2 (Battle.net launcher) get it started without the sandbox. A config's own line only. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_SYSTEM_DPI_96", {"category": "App & front end", "title": "Use 96 dpi whatever the prefix says", "kind": "bool", "default": "0",
+                   "note": "[system-dpi] 1: this process uses 96 dpi even when the prefix's LogPixels is not 96 (pointer reaches only part of the screen, Portal 2 report). Cause not proven. A game's own config only. 0 / unset: no change (a log line names a LogPixels that is not 96)."})
 OVERLAY.setdefault("env.MADEIRA_ACF_LOG", {"category": "Steam & Dock", "title": "Log writes to Steam install records", "kind": "bool", "default": "1",
                    "note": "(acf-write-log) Logging only: who writes appmanifest files, and their size and NUL bytes afterwards. 0 turns it off."})
 OVERLAY.setdefault("env.MADEIRA_WINSXS_X64_COMCTL", {})
