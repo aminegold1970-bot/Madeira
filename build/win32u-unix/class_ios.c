@@ -399,21 +399,51 @@ WNDPROC alloc_winproc( WNDPROC func, BOOL ansi )
 }
 
 /* Get a window procedure pointer that can be passed to the Windows program. */
-WNDPROC get_winproc( WNDPROC proc, BOOL ansi )
+/* wndproc-trace (rev=wndproc-trace-1), LOG ONLY.  MADEIRA_WNDPROC_TRACE=1 prints every window-procedure pointer win32u hands back to a
+ * program (GetWindowLongPtr GWLP_WNDPROC, GetClassLongPtr GCLP_WNDPROC, GetClassInfoEx), with the caller's PEB and that PEB's user32
+ * base, so the value can be matched against the module map in the same log.  Written for Black Ops III: its protector reads the window
+ * procedure of its own windows and quits when the pointer lies outside every loaded module.  Off by default; changes no value. */
+static void ios_wndproc_trace( WNDPROC proc, BOOL ansi, WINDOWPROC *raw, WINDOWPROC *ptr, WNDPROC ret )
 {
-    WINDOWPROC *ptr = ios_resolve_builtin( get_winproc_ptr( proc ));
+    static int enabled = -1;
+    static unsigned int count;
+    unsigned int n;
+    const char *kind;
+    long index = -1;
 
-    if (!ptr || ptr == WINPROC_PROC16) return proc;
-    if (ansi)
+    if (enabled < 0)
     {
-        if (ptr->procA) return ptr->procA;
-        return proc;
+        const char *env = getenv( "MADEIRA_WNDPROC_TRACE" );
+        enabled = env && !strcmp( env, "1" );
     }
+    if (!enabled) return;
+    if ((n = __atomic_fetch_add( &count, 1, __ATOMIC_RELAXED )) >= 600) return;
+    if (!raw) kind = "plain";                                     /* not a handle: the program's own pointer, returned as it is */
+    else if (raw == WINPROC_PROC16) kind = "proc16";
     else
     {
-        if (ptr->procW) return ptr->procW;
-        return proc;
+        index = raw - winproc_array;
+        if (index < NTUSER_NB_PROCS) kind = (ptr != raw) ? "builtin-own" : "builtin-session";  /* session = no table for this PEB */
+        else kind = (ret == proc) ? "handle-kept" : "handle";     /* handle-kept: other charset, the 0xffffNNNN handle goes back */
     }
+    fprintf( stderr, "[wndproc-trace] rev=wndproc-trace-1 #%u peb=%p user32=%p proc=%#lx ansi=%d kind=%s index=%ld -> %#lx\n",
+             n + 1, (void *)NtCurrentTeb()->Peb, (void *)ios_cur_user32_module(), (unsigned long)(ULONG_PTR)proc, !!ansi, kind, index,
+             (unsigned long)(ULONG_PTR)ret );
+}
+
+WNDPROC get_winproc( WNDPROC proc, BOOL ansi )
+{
+    WINDOWPROC *raw = get_winproc_ptr( proc );
+    WINDOWPROC *ptr = ios_resolve_builtin( raw );
+    WNDPROC ret = proc;
+
+    if (ptr && ptr != WINPROC_PROC16)
+    {
+        if (ansi) { if (ptr->procA) ret = ptr->procA; }
+        else      { if (ptr->procW) ret = ptr->procW; }
+    }
+    ios_wndproc_trace( proc, ansi, raw, ptr, ret );
+    return ret;
 }
 
 void get_winproc_params( struct win_proc_params *params, BOOL fixup_ansi_dst )
