@@ -185,6 +185,8 @@ env.MADEIRA_TLS_ALERT_TRACE	OFF	diag	ON-safe	1	safe		ON=1 every game (log only /
 env.MADEIRA_WATCH	OFF	fix	ON-safe	1	safe		ON=1 every game (log only / inert)
 env.MADEIRA_LOG_OUTBOX	OFF	fix	ON-safe	1	safe		ON=1 every game (log only / inert)
 env.MADEIRA_ILLEGAL_OWNER	OFF	diag	ON-safe	1	safe		ON=1 for exe:RobloxStudioBeta.exe only (per game)
+env.MADEIRA_GL_PICKER	ON				MadeiraConfig.flag fallback true: on unless 0 (UI only: OpenGL picker in Settings)	app/Madeira/Library.swift:5034	
+env.MADEIRA_GETCTX_NULL	ON				PE env read: on unless 0	wine/dlls/ntdll/signal_arm64ec.c:2667	
 env.MADEIRA_VA_OCCUPANT_TRACE	OFF	diag	ON-safe	1	safe		ON=1 for exe:BeamNG.drive.x64.exe steam:284160 only (per game)
 env.MADEIRA_KK_BG_COMPILE	OFF	fix	ON-risky	1	risky: compiles pipelines on background threads; needs MADEIRA_KK_METAL_ARCHIVE		ON=1 for exe:DetroitBecomeHuman.exe steam:1222140 only (per game)
 env.MADEIRA_VK_GPU_CARD	OFF	fix	ON-risky	1	risky: the game is told it runs on another graphics card		ON=1 for exe:DetroitBecomeHuman.exe steam:1222140 only (per game)

@@ -776,6 +776,9 @@ OVERLAY = {
                 "note": '[cpu-identity] opt-in: off (default). 1: the native (non-emulated) system information also says AMD64.'},
     "env.MADEIRA_GETCTX_GUEST": {"category": "x86 emulation (FEX)", "title": "FEX: another thread's context shows its x64 state", "kind": "bool", "default": "1",
                 "note": "[getctx-guest] (Overwatch 2): on (default): reading another thread's context while it runs emulated code returns its x64 state (registers from the emulator; the program address only when it is inside the current block). 0: as before. MADEIRA_CTX_FRAME = 0 turns off the matching system-call-frame context; set both to 0 for a full rollback."},
+    # (getctx-null-context) wine/dlls/ntdll/signal_arm64ec.c NtGetContextThread; read from the Windows environment.
+    "env.MADEIRA_GETCTX_NULL": {"category": "Wine core (ntdll)", "title": "Wine: GetThreadContext with no context buffer fails cleanly", "kind": "bool", "default": "1",
+                "note": "[getctx-null] rev=getctx-null-1 (Crash Bandicoot N. Sane Trilogy; idea from armada-os/armada PR 988) on (default): NtGetContextThread(thread, NULL) returns STATUS_ACCESS_VIOLATION like Windows instead of faulting inside ntdll. First 8 calls logged. 0: a NULL context faults as before."},
     "env.MADEIRA_BOOT_TIME": {"category": "Wine core (ntdll)", "title": 'Wine: boot time follows the same clock', "kind": "bool", "default": "1",
                 "note": '[boot-time] (Overwatch 2): on (default): the system boot time is the current time minus the tick clock (the same clock as the shared data page and the performance counter). 0: as before.'},
     "env.MADEIRA_EMULATE_MRS": {"category": "Wine core (ntdll)", "title": "Wine: answer system-register reads of ARM64 programs", "kind": "bool", "default": "1",
