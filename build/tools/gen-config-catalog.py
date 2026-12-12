@@ -622,9 +622,10 @@ OVERLAY = {
                         "unallocated region C, preserving 4 MB for code buffers. Requires pool-low; 64-bit "
                         "processes only. Does not shrink live buffers or the pool-low-margin."},
     "env.MADEIRA_IMAGE_PATCH_TRACE": {"category": "Debugging / logs", "title": "DLL code patch trace", "kind": "choice", "default": "0",
-                "choices": [("0", "Off"), ("1", "Short patches (1-16 bytes, 64 lines)"), ("2", "Wide (up to 4096 bytes, 160 lines)")],
+                "choices": [("0", "Off"), ("1", "Short patches (1-16 bytes, 64 lines)"), ("2", "Wide (up to 4096 bytes, 160 lines)"), ("3", "Wide, also read-write protects")],
                 "note": "1 logs up to 64 successful 1–16 byte executable-image protection requests and their PE/pool bytes. "
                         "2 (image-patch-wide) also logs ranges up to 4096 bytes, up to 160 lines, comparing the first 16 bytes. "
+                        "3 (image-patch-wide-2) is 2 plus read-write and read-only protects without execute rights (data/IAT patching). "
                         "Read-only, owner-aware diagnostics; does not alter hooks or code."},
     "env.MADEIRA_MOUSE_ROUTING": {"title": "Mouse routing and pointer-lock fixes",
         "note": "Default on. 0 restores the previous desktop cursor routing, mouse button callbacks, surface-touch handling and key-window-only pointer lock. Keyboard input and manual Ctrl+Alt+P remain available. Fully restart Madeira after changing this switch."},
