@@ -150,6 +150,7 @@ and MetalSharp's FEX patches, written by **BOR1NG (Avery Felts, <https://github.
 
 | Fix (off switch) | MetalSharp source | Where |
 |---|---|---|
+| cs2-volatile-metadata, 0.2.185 (`env.MADEIRA_CS2_VOLATILE_STRIP = 0`): Counter-Strike 2's x64 modules lose their volatile metadata, so FEX orders every access | MetalSharp-Wine PR 172, commit c7136c8 (Avery Felts, LGPL-2.1-or-later) | `wine/dlls/ntdll/signal_arm64ec.c` |
 | bsd-sockets (`env.MADEIRA_BSD_SOCKETS = 0`) | MetalSharp-Wine 0155 (LGPL-2.1) | `wine/dlls/ntdll/unix/socket.c`, `virtual.c`, `unix_private.h`, `wine/dlls/ws2_32/unixlib.c`, `wine/server/fd.c`, `file.h`, `sock.c`, `build/wineserver/fd_ios.c`, `build/ntdll-unix/virtual_ios.c` |
 | isec-bound (`env.MADEIRA_EC_ISEC_BOUND = 0`) | MetalSharp-Wine 554d343543 (LGPL-2.1) | `wine/dlls/ntdll/signal_arm64ec.c` |
 | ro-view-cow (opt-in `env.MADEIRA_EC_RO_VIEW_COW = 1`) | MetalSharp-Wine (LGPL-2.1) | `build/ntdll-unix/virtual_ios.c` |
