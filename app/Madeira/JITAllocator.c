@@ -766,6 +766,121 @@ int64_t jit_test_execute_strategy2(void) {
     return result;
 }
 
+
+/* ============================================================================
+ * [pool-addr-probe] R-J2 (Dec 2): can the debugger's TXM "prepare" cover memory at an address
+ * WE hold, instead of the address its _M first-fit picks?  TEST ONLY, default off
+ * (madeira.cfg pool-addr-probe = 1 or 2), LOG ONLY: it uses its own 1 MB regions and never
+ * touches the real pool. Needs the debugger attached (call before jit26_detach).
+ * What prepare does (StikDebug universal.js, from public docs, not read in source here):
+ * `_M<size>,rx` allocates, then prepare_memory_region writes one byte (0x69) into each 16 KB
+ * page over the debug connection. Nothing in our source ever tried it on plain vm_allocate
+ * memory (Strategy 1 used a mach_make_memory_entry region: "TXM rejected self-mapped RX pages").
+ *   mode 1 PLAIN : vm_allocate region P (RW) -> prepare(P) -> write code -> vm_protect RX -> run.
+ *   mode 2 REMAP : debugger RX region X -> remap its pages to a chosen address Y (vm_allocate
+ *                  placeholder, FIXED|OVERWRITE) -> run at X (control), run at Y, free X, run at Y.
+ * Every step is appended to Documents/pool-addr-probe.log and fsynced BEFORE the step runs, so a
+ * kill still shows the last step reached. Code goes at +0x200 (prepare writes 0x69 at page start). */
+#include <setjmp.h>
+static sigjmp_buf g_pap_jmp;
+static volatile sig_atomic_t g_pap_armed;
+static void pap_fault(int sig) { if (g_pap_armed) siglongjmp(g_pap_jmp, sig); }
+static void pap_log(const char *fmt, ...) {
+    char buf[512];
+    va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+    jit_log("[pool-addr-probe] %s", buf);
+    const char *home = getenv("HOME");
+    if (!home) return;
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/Documents/pool-addr-probe.log", home);
+    FILE *f = fopen(path, "a");
+    if (!f) return;
+    fprintf(f, "%s\n", buf); fflush(f); fsync(fileno(f)); fclose(f);
+}
+/* run fn at addr; returns the result, or -1000-signal if it faulted */
+static int64_t pap_run(const char *what, void *addr) {
+    struct sigaction sa, o1, o2, o3;
+    memset(&sa, 0, sizeof(sa)); sa.sa_handler = pap_fault; sa.sa_flags = SA_NODEFER;
+    sigaction(SIGSEGV, &sa, &o1); sigaction(SIGBUS, &sa, &o2); sigaction(SIGILL, &sa, &o3);
+    pap_log("RUN %s at %p ...", what, addr);
+    int64_t r;
+    int sig = sigsetjmp(g_pap_jmp, 1);
+    if (sig == 0) {
+        g_pap_armed = 1;
+        r = ((int64_t (*)(void))addr)();
+        g_pap_armed = 0;
+    } else { g_pap_armed = 0; r = -1000 - sig; }
+    sigaction(SIGSEGV, &o1, NULL); sigaction(SIGBUS, &o2, NULL); sigaction(SIGILL, &o3, NULL);
+    pap_log("RESULT %s: %lld (%s)", what, (long long)r,
+            r == 42 ? "EXECUTED OK" : (r <= -1000 ? "FAULTED, signal=-(r+1000)" : "wrong value"));
+    return r;
+}
+static void pap_put_code(void *rw) {
+    static const uint32_t code[] = { 0xD2800540 /* mov x0,#42 */, 0xD65F03C0 /* ret */ };
+    memcpy((char *)rw + 0x200, code, sizeof(code));
+}
+void madeira_pool_addr_probe(int mode) {
+    const vm_size_t size = 1 << 20;
+    mach_port_t task = mach_task_self();
+    pap_log("=== begin mode %d, debugged=%d ===", mode, jit_check_debugged() ? 1 : 0);
+    if (!jit_check_debugged()) { pap_log("not debugged: stop"); return; }
+    if (mode == 1) {
+        vm_address_t p = 0;
+        kern_return_t kr = vm_allocate(task, &p, size, VM_FLAGS_ANYWHERE);
+        pap_log("vm_allocate plain RW kr=%d at 0x%lx", kr, (unsigned long)p);
+        if (kr != KERN_SUCCESS) return;
+        pap_log("prepare(P,size) ...");
+        void *r = jit26_prepare_region((void *)p, size);
+        pap_log("prepare returned %p (0 = refused; equal to P = accepted)", r);
+        pap_put_code((void *)p);
+        sys_icache_invalidate((char *)p + 0x200, 8);
+        kr = vm_protect(task, p, size, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+        pap_log("vm_protect RX kr=%d (%s)", kr, kr == KERN_SUCCESS ? "ok" : mach_error_string(kr));
+        if (kr != KERN_SUCCESS) {
+            kr = vm_protect(task, p, size, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE);
+            pap_log("vm_protect RWX kr=%d (%s)", kr, kr == KERN_SUCCESS ? "ok" : mach_error_string(kr));
+        }
+        pap_run("plain region", (char *)p + 0x200);
+        vm_deallocate(task, p, size);
+    } else if (mode == 2) {
+        pap_log("debugger allocates RX region X ...");
+        void *x = jit26_prepare_region(NULL, size);
+        pap_log("X = %p", x);
+        if (!x) return;
+        vm_address_t rw = 0; vm_prot_t cp = 0, mp = 0;
+        kern_return_t kr = vm_remap(task, &rw, size, 0, VM_FLAGS_ANYWHERE, task, (vm_address_t)x, FALSE, &cp, &mp, VM_INHERIT_NONE);
+        pap_log("RW alias kr=%d at 0x%lx cur=0x%x max=0x%x", kr, (unsigned long)rw, cp, mp);
+        if (kr != KERN_SUCCESS) return;
+        kr = vm_protect(task, rw, size, FALSE, VM_PROT_READ | VM_PROT_WRITE);
+        pap_log("RW alias protect kr=%d", kr);
+        pap_put_code((void *)rw);
+        sys_icache_invalidate((char *)x + 0x200, 8);
+        int64_t ctl = pap_run("control X (debugger address)", (char *)x + 0x200);
+        vm_address_t y = 0;
+        kr = vm_allocate(task, &y, size, VM_FLAGS_ANYWHERE);
+        pap_log("placeholder Y (our chosen address) kr=%d at 0x%lx", kr, (unsigned long)y);
+        if (kr != KERN_SUCCESS) return;
+        vm_address_t yy = y; cp = mp = 0;
+        kr = vm_remap(task, &yy, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, task, (vm_address_t)x, FALSE, &cp, &mp, VM_INHERIT_NONE);
+        pap_log("remap X -> Y kr=%d at 0x%lx cur=0x%x max=0x%x", kr, (unsigned long)yy, cp, mp);
+        if (kr != KERN_SUCCESS || yy != y) return;
+        if (!(cp & VM_PROT_EXECUTE)) {
+            kr = vm_protect(task, y, size, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+            pap_log("Y protect RX kr=%d (%s)", kr, kr == KERN_SUCCESS ? "ok" : mach_error_string(kr));
+        }
+        sys_icache_invalidate((char *)y + 0x200, 8);
+        int64_t at_y = pap_run("Y (remapped, chosen address)", (char *)y + 0x200);
+        if (ctl == 42 && at_y == 42) {
+            kr = vm_deallocate(task, (vm_address_t)x, size);
+            pap_log("free X kr=%d (the debugger address is given back)", kr);
+            pap_run("Y after X freed", (char *)y + 0x200);
+        }
+        vm_deallocate(task, rw, size);
+        vm_deallocate(task, y, size);
+    }
+    pap_log("=== end ===");
+}
+
 /* ============================================================================
  * ml748 -- W^X A/B PROBE: does PROT_WRITE survive on FILE-BACKED image pages?
  *

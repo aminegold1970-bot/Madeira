@@ -76,6 +76,9 @@ uint64_t jit_available_memory(void);
 // Returns the prepared address (may differ from input on allocation).
 void *jit26_prepare_region(void *addr, size_t len);
 
+// [pool-addr-probe] test-only, log-only (madeira.cfg pool-addr-probe = 1|2). See JITAllocator.c.
+void madeira_pool_addr_probe(int mode);
+
 // iOS 26 BRK-based protocol: Tell the debugger to detach.
 void jit26_detach(void);
 

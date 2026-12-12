@@ -1900,6 +1900,10 @@ enum StikJITHelper {
     /// Detach the debugger. Call this after Wine is done loading PE DLLs.
     static func detachDebugger() {
         LogStore.shared.log("Detaching debugger...")
+        // [pool-addr-probe] test only, default off, log only (R-J2): pool-addr-probe = 1 (plain region) or 2 (remap)
+        if let pm = Int(MadeiraConfig.gameValue("pool-addr-probe") ?? MadeiraConfig.get("pool-addr-probe") ?? "0"), pm == 1 || pm == 2 {
+            madeira_pool_addr_probe(Int32(pm))
+        }
         jit26_detach()
         // task #34: signal in-process waiters (share-probe poller). CS_DEBUGGED
         // is sticky post-detach, so an env flag is the reliable signal.

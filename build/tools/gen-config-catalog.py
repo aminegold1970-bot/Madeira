@@ -1207,6 +1207,9 @@ OVERLAY = {
                         "of two runs above it (The Adventures of Elliot: 240 + 288 MB instead of 288 MB). Falls back to "
                         "the single run if the placement misses. On by default; 0 turns it off. Read at launch, the "
                         "game's own file wins."},
+    "pool-addr-probe": {"category": "Debugging / logs", "title": "TEST: can the debugger prepare JIT memory at our own address?", "kind": "choice", "default": "",
+                "choices": [("", "Off (default)"), ("1", "Plain region"), ("2", "Remapped debugger region")],
+                "note": "[pool-addr-probe] R-J2, test only, log only, off by default. 1: plain region we allocate, 2: debugger region remapped to an address we choose. Runs once just before the debugger detaches, on its own 1 MB regions (never the real pool); every step goes to Documents/pool-addr-probe.log before it runs. One launch per mode is enough; then set it back to 0."},
     "pool-b-hold": {"category": "Memory & JIT pool", "title": "Hold the split pool's second region from app start",
                 "kind": "bool", "default": "0",
                 "note": "Opt-in (madeira.cfg only: it is read before main, before a game's own file is known). At app start, reserve the free run above the main thread's stack, below 0x180000000, where pool-split puts region B, and release it right before the pool request, so a large mapping made during game start cannot land there (Halo MCC 0.2.183: a 223 MB mapping there left a 608 MB single-region pool and a blank Xbox sign-in). No memory cost. The log says [pool-b-hold] released, or why nothing was held. Unproven on device. Off by default."},
