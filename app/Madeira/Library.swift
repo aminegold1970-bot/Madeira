@@ -4319,6 +4319,12 @@ struct LibraryDetail: View {
     }
 }
 
+/// (page-fresh-entry) A game page that SwiftUI builds again starts from the stored entry, not from the copy taken
+/// when it was pushed (LibraryView.lookGameEntry). env.MADEIRA_PAGE_FRESH_ENTRY = 0: as before.
+enum PageFreshEntry {
+    static let on = MadeiraConfig.flag("MADEIRA_PAGE_FRESH_ENTRY")
+}
+
 /// How a game's page moves on its tab's page stack (LibraryView.lookRoute).
 struct LibraryDetailStack {
     /// One of the game page's own pages (Display, Controls...), pushed over it.
@@ -7477,13 +7483,30 @@ extension LibraryView {
                 .navigationBarTitleDisplayMode(.large)
                 .modifier(StockAccountsLayer())
         case .game(let id, let tab, let depth):
-            if let entry = lookGames[id] ?? model.entries.first(where: { $0.id == id }) {
+            if let entry = lookGameEntry(id) {
                 LibraryDetail(entry: entry, play: { play($0) }, stack: lookGameStack(tab: tab, depth: depth))
                     // PadHighlight owns the pad: the system's focus must not also press rows.
                     .modifier(ClaimGamepadEvents())
                     .logScreen("game page: \(entry.title)")
             }
         }
+    }
+
+    /// (page-fresh-entry) The entry a pushed game page starts from. The page keeps its own copy (@State), and SwiftUI
+    /// can build the page a second time while it is on the stack (Cameron's iPhone, 0.2.201, Dec 11: "open game
+    /// page" again 2 ms after "close game page (now the game)", closed 20 ms later). That second page started from
+    /// `lookGames`, the copy taken when the page was first pushed, and saved it when it closed
+    /// ("[library] ... an older copy was saved"), so settings changed on the page since (Launch arguments) were
+    /// overwritten with the old ones. Now it starts from the stored entry, as lookOpenGame does; only the folder is
+    /// the list's. A game the library has not stored yet still uses the list's copy.
+    /// env.MADEIRA_PAGE_FRESH_ENTRY = 0: the list's copy first, as before.
+    private func lookGameEntry(_ id: UUID) -> LibraryEntry? {
+        let listed = lookGames[id]
+        guard PageFreshEntry.on, var stored = model.entries.first(where: { $0.id == id }) else {
+            return listed ?? model.entries.first(where: { $0.id == id })
+        }
+        if let listed { stored.relativePath = listed.relativePath }
+        return stored
     }
 
     /// The store game picked in Search: its store's own sheet, now that the store's page is up.
