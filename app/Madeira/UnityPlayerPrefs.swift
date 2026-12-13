@@ -293,7 +293,9 @@ struct UnityOptionsPage: View {
                     }
                 }
             }
-            if !values.isEmpty {
+            if !values.isEmpty, Self.tidy {
+                tidySections
+            } else if !values.isEmpty {
                 Section {
                     ForEach(values) { value in row(value) }
                 } header: {
@@ -305,6 +307,7 @@ struct UnityOptionsPage: View {
                 ProgressView()
             }
         }
+        .modifier(UnityTidyBottomRoom())   // (unity-options-tidy) the last row clears the tab bar
         .navigationTitle("Unity game options").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(edits.isEmpty) } }
         .interactiveDismissDisabled(!edits.isEmpty || focused != nil)   // see IniFileEditor
@@ -314,6 +317,93 @@ struct UnityOptionsPage: View {
             Button("OK") {}
         } message: { value in
             Text(IniSettingHelp.info(key: value.title, value: value.shown).text + "\n\n" + value.name)
+        }
+    }
+
+    // MARK: (unity-options-tidy) Cameron, Dec 12 2026: "unity settings looks bad" (iPhone, 0.2.201, IMG_5430)
+
+    /// One row style for every value (name left, value right on the same line), plain names for the values Unity
+    /// itself writes, Unity's own bookkeeping values ("... Default", refresh rate, unity.*) folded under Advanced,
+    /// and room under the list so the last row is not behind the tab bar.
+    /// env.MADEIRA_UNITY_OPTIONS_TIDY = 0: the page as in build 201.
+    static let tidy = MadeiraConfig.flag("MADEIRA_UNITY_OPTIONS_TIDY")
+    @State private var showAdvanced = false
+
+    /// Values a player has no reason to change: what the game wrote as its defaults, the refresh-rate fraction,
+    /// which monitor, and Unity's own session records.
+    static func isAdvanced(_ title: String) -> Bool {
+        let t = title.lowercased()
+        return t.hasSuffix(" default") || t.contains("refreshrate") || t.hasPrefix("unity.") || t == "unityselectmonitor"
+    }
+
+    /// Names for Unity's own values that IniSettingHelp's table does not have (kept here so the page is unchanged
+    /// when the switch is off).
+    private static let moreNames: [String: String] = [
+        "screenmanager native refreshrate numerator": "Refresh rate",
+        "screenmanager native refreshrate denominator": "Refresh rate divider",
+    ]
+
+    /// A plain name for a value, or nil when the game's own name is all there is.
+    static func friendly(_ title: String) -> String? {
+        let lower = title.lowercased()
+        if let known = IniSettingHelp.known[lower]?.title ?? moreNames[lower] { return known }
+        if lower.hasSuffix(" default"), let base = friendly(String(title.dropLast(8))) { return base + " (game's default)" }
+        return nil
+    }
+
+    @ViewBuilder private var tidySections: some View {
+        let main = values.filter { !Self.isAdvanced($0.title) }
+        let advanced = values.filter { Self.isAdvanced($0.title) }
+        Section {
+            ForEach(main) { value in tidyRow(value) }
+        } header: {
+            Text(key.map { $0.components(separatedBy: "\\\\").dropFirst().joined(separator: " › ") } ?? "")
+        } footer: {
+            Text("Unity keeps these in the registry instead of a file. Close the game before saving.")
+        }
+        if !advanced.isEmpty {
+            Section {
+                DisclosureGroup(isExpanded: $showAdvanced) {
+                    ForEach(advanced) { value in tidyRow(value) }
+                } label: {
+                    Text(verbatim: "Advanced (\(advanced.count))")
+                }
+            } footer: {
+                Text(verbatim: "Values Unity keeps for itself: the game's defaults, the refresh rate and its own records. Leave them as they are.")
+            }
+        }
+    }
+
+    @ViewBuilder private func tidyRow(_ value: UnityPlayerPrefs.Value) -> some View {
+        let text = Binding(get: { edits[value.id] ?? value.shown },
+                           set: { edits[value.id] = $0 == value.shown ? nil : $0; saved = false })
+        let name = Self.friendly(value.title)
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: name ?? value.title).font(.callout)
+                if name != nil {
+                    Text(verbatim: value.title).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { if value.editable { focused = value.id } }
+            Button { info = value } label: { Image(systemName: "info.circle") }
+                .buttonStyle(.borderless).foregroundStyle(.blue)
+                .accessibilityLabel("About \(value.title)")
+            if value.editable {
+                TextField("", text: text)
+                    .multilineTextAlignment(.trailing).font(.callout.monospaced())
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .keyboardType(value.isText ? .default : .numbersAndPunctuation)
+                    .focused($focused, equals: value.id)
+                    .frame(width: 96)
+                    .padding(.vertical, 6)
+            } else {
+                Text(verbatim: value.shown).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2)
+                    .frame(width: 96, alignment: .trailing)
+            }
         }
     }
 
@@ -415,5 +505,12 @@ struct UnityOptionsPage: View {
         } catch {
             self.error = "Not saved: \(error.localizedDescription)"
         }
+    }
+}
+
+/// (unity-options-tidy) Room under the list for the floating tab bar (the page is a plain pushed Form).
+private struct UnityTidyBottomRoom: ViewModifier {
+    func body(content: Content) -> some View {
+        if UnityOptionsPage.tidy { content.contentMargins(.bottom, 110, for: .scrollContent) } else { content }
     }
 }
