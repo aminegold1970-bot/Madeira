@@ -3081,6 +3081,18 @@ struct ContentView: View {
             LibraryEntry.setGOGSetup(GOGLibrary.shared.setupBatch(for: entry), for: entry.id)
             GOGGalaxy.shared.prepare(entry)
         }
+        // (physx-parts) NVIDIA's PhysX installers before the game, once per prefix, only when the game's own config
+        // has env.MADEIRA_PHYSX = 1 or env.MADEIRA_PHYSX_LEGACY = 1 (both OFF by default). Without the lines nothing changes.
+        do {
+            let gogLines = entry.gogProductID != nil ? LibraryEntry.gogSetup(for: entry.id) : nil
+            if let physx = PhysXInstaller.setupBatch(gameConfig: GameProfile(windowsPath: entry.windowsPath).text, drive: LibraryModel.drive,
+                                                     hasMsiexec: DockInstallers.bundleHasMsiexec,
+                                                     log: { LogStore.shared.log("[physx-parts] library=\(entry.id) " + $0) }) {
+                LibraryEntry.setGOGSetup([gogLines, physx].compactMap { $0 }.joined(separator: "\r\n"), for: entry.id)
+            } else if entry.gogProductID == nil, LibraryEntry.gogSetup(for: entry.id) != nil {
+                LibraryEntry.setGOGSetup(nil, for: entry.id)   // PhysX lines of an earlier start of this entry
+            }
+        }
         do { if entry.desktop != true { _ = try LibraryModel.executable(entry.launchRelativePath) }; try entry.validate() }
         catch {
             LibraryEntry.setTransientArguments(nil, for: entry.id)

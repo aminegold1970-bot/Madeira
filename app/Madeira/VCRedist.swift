@@ -1290,3 +1290,220 @@ struct DXNativesSettingsSection: View {
         .onAppear { model.refresh() }
     }
 }
+
+// MARK: - NVIDIA PhysX System Software, per game (physx-parts)
+
+// (physx-parts) A Windows PC that has ever had a GeForce driver or a PhysX game has NVIDIA's PhysX System
+// Software: PhysXLoader.dll and the engine DLLs under Program Files (x86)\NVIDIA Corporation\PhysX, found
+// through the registry. A Steam game gets it from its install scripts (DockInstallers) and a GOG game from
+// GOG's redistributables (GOGSetup); a game from anywhere else has nothing, and stops with PhysXLoader.dll
+// missing or a "general protection fault". Nothing is bundled: Settings > Runtimes downloads NVIDIA's own
+// two installers from NVIDIA's download server, checks each one's size and SHA-256, and keeps them in
+// Documents/physx. They are run ONLY for a game whose own config has
+//     env.MADEIRA_PHYSX = 1          (System Software 9.21.0713: PhysX SDK 2.7.1, 2.7.3 to 2.8.4, 3.x), or
+//     env.MADEIRA_PHYSX_LEGACY = 1   (Legacy 9.13.0604: SDK 2.7.0 and older, 2.7.2: games up to about 2007)
+// once per prefix, silently, before the game, by the same batch lines GOG's installers use (GOGSetup.batchLines,
+// result files in C:\madeira-games\gog-setup; a failed installer is not run again until "Run again" in Settings).
+// The Settings row is hidden unless env.MADEIRA_PHYSX_ROW = 1 (madeira.cfg). Log tag: [physx-parts].
+
+enum PhysXPin {
+    struct Package: Sendable {
+        let id: String          // the result file's name (GOGSetup.resultPath)
+        let name: String
+        let fileName: String
+        let url: URL
+        let sha256: String
+        let bytes: Int64
+        let arguments: String   // silent install
+        let switchName: String  // the game's config line that asks for it
+        var isPackage: Bool { fileName.lowercased().hasSuffix(".msi") }
+    }
+    /// NVIDIA PhysX System Software 9.21.0713 (2021): a 7-Zip self-extractor that runs NVIDIA's setup.exe.
+    static let system = Package(
+        id: "madeira-physx-system", name: "NVIDIA PhysX System Software 9.21.0713",
+        fileName: "PhysX_9.21.0713_SystemSoftware.exe",
+        url: URL(string: "https://us.download.nvidia.com/Windows/9.21.0713/PhysX_9.21.0713_SystemSoftware.exe")!,
+        sha256: "26d62c5c347c15cb27c3be92bf10706113511b48b28aecc09f61ee58b3b62778", bytes: 27_152_680,
+        arguments: "/s", switchName: "env.MADEIRA_PHYSX")
+    /// NVIDIA PhysX Legacy System Software 9.13.0604 (2013): a Windows Installer package.
+    static let legacy = Package(
+        id: "madeira-physx-legacy", name: "NVIDIA PhysX Legacy System Software 9.13.0604",
+        fileName: "PhysX-9.13.0604-SystemSoftware-Legacy.msi",
+        url: URL(string: "https://us.download.nvidia.com/Windows/9.13.0604/PhysX-9.13.0604-SystemSoftware-Legacy.msi")!,
+        sha256: "2b78df4a9004f5c4220d62c363709e5ac5e2e58df9f2284df0254cbfa4970d91", bytes: 20_154_368,
+        arguments: "/qn", switchName: "env.MADEIRA_PHYSX_LEGACY")
+    static let all = [system, legacy]
+    static var megabytes: Int { Int((all.reduce(Int64(0)) { $0 + $1.bytes } + 500_000) / 1_000_000) }
+}
+
+enum PhysXInstaller {
+    /// Where the two installers are kept on the device.
+    static var folder: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("physx", isDirectory: true)
+    }
+    /// Where a session sees them: C:\madeira-games\physx.
+    static let windowsFolder = "C:\\madeira-games\\physx"
+
+    static func keptURL(_ package: PhysXPin.Package) -> URL { folder.appendingPathComponent(package.fileName) }
+
+    /// The kept file has the pinned size (its SHA-256 was checked when it was downloaded).
+    static func kept(_ package: PhysXPin.Package) -> Bool {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: keptURL(package).path)
+        return (attrs?[.size] as? Int64) == package.bytes
+    }
+
+    /// "1" and nothing else asks for a package (the game's own config text, GameProfile.text).
+    static func wanted(gameConfig: String) -> [PhysXPin.Package] {
+        let own = GameProfile.parse(gameConfig)
+        return PhysXPin.all.filter { own[$0.switchName]?.trimmingCharacters(in: .whitespaces) == "1" }
+    }
+
+    /// The batch lines that install what the game's config asks for and this prefix does not have yet, or nil.
+    /// The lines are GOGSetup's, with their labels renamed so a GOG game's own lines can stand beside them.
+    /// `log` gets one line for each thing left out, so a missing download is said, not silent.
+    static func setupBatch(gameConfig: String, drive: URL, hasMsiexec: Bool, log: (String) -> Void) -> String? {
+        let asked = wanted(gameConfig: gameConfig)
+        guard !asked.isEmpty else { return nil }
+        var programs: [GOGSetupProgram] = []
+        for package in asked {
+            guard GOGSetup.state(package.id, drive: drive) == .pending else { continue }   // done, or failed once: not again
+            guard kept(package) else { log("\(package.switchName) = 1 but \(package.fileName) is not downloaded (Settings > Runtimes > PhysX)"); continue }
+            if package.isPackage && !hasMsiexec { log("\(package.fileName) needs Windows Installer (msiexec.exe), which this build does not carry"); continue }
+            guard place(package, drive: drive) else { log("could not place \(package.fileName) in \(windowsFolder)"); continue }
+            programs.append(GOGSetupProgram(id: package.id, name: package.name, executable: package.fileName, arguments: package.arguments))
+        }
+        let lines = GOGSetup.batchLines(programs, folder: windowsFolder, drive: drive)
+        guard !lines.isEmpty else { return nil }
+        log("this start runs \(programs.map(\.executable).joined(separator: ", "))")
+        return lines.map { $0.replacingOccurrences(of: "gogsetup", with: "physxsetup") }.joined(separator: "\r\n")
+    }
+
+    /// The installer inside drive_c: a hard link to the kept file where the volume allows it, else a copy.
+    static func place(_ package: PhysXPin.Package, drive: URL) -> Bool {
+        let fm = FileManager.default
+        let dir = drive.appendingPathComponent("madeira-games/physx", isDirectory: true)
+        let target = dir.appendingPathComponent(package.fileName)
+        if ((try? fm.attributesOfItem(atPath: target.path))?[.size] as? Int64) == package.bytes { return true }
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? fm.removeItem(at: target)
+            do { try fm.linkItem(at: keptURL(package), to: target) } catch { try fm.copyItem(at: keptURL(package), to: target) }
+            return true
+        } catch { return false }
+    }
+}
+
+@MainActor final class PhysXModel: ObservableObject {
+    static let shared = PhysXModel()
+
+    /// env.MADEIRA_PHYSX_ROW = 1 shows the Settings row. Off by default.
+    static var rowEnabled: Bool { MadeiraConfig.flag("MADEIRA_PHYSX_ROW", fallback: false) }
+
+    @Published private(set) var working: String?
+    @Published private(set) var complete = false
+    @Published var error: String?
+
+    private init() { refresh() }
+
+    var busy: Bool { working != nil }
+    var status: String { working ?? (complete ? "Downloaded" : "Not downloaded") }
+
+    private func log(_ line: String) { LogStore.shared.log("[physx-parts] " + line) }
+
+    func refresh() { complete = PhysXPin.all.allSatisfy { PhysXInstaller.kept($0) } }
+
+    func install() {
+        guard !busy else { return }
+        error = nil
+        working = "Downloading…"
+        log("download: \(PhysXPin.all.map(\.fileName).joined(separator: ", ")) from NVIDIA, \(PhysXPin.megabytes) MB")
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                for package in PhysXPin.all where !PhysXInstaller.kept(package) {
+                    self.working = "Downloading \(package.fileName)…"
+                    try await Self.download(package)
+                    self.log("\(package.fileName): kept, size and SHA-256 match")
+                }
+                self.working = nil
+                self.refresh()
+                self.log("downloaded; run only for a game whose config has env.MADEIRA_PHYSX = 1 or env.MADEIRA_PHYSX_LEGACY = 1")
+            } catch {
+                self.working = nil
+                self.error = error.localizedDescription
+                self.log("failed: " + error.localizedDescription)
+            }
+        }
+    }
+
+    private static func download(_ package: PhysXPin.Package) async throws {
+        let (temp, response) = try await URLSession.shared.download(from: package.url)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, response.url?.scheme == "https" else {
+            throw VCRedistError.message("NVIDIA's download server did not send \(package.fileName).")
+        }
+        let size = (try? FileManager.default.attributesOfItem(atPath: temp.path))?[.size] as? Int64
+        let sum = try WineMonoInstaller.sha256(of: temp)
+        guard size == package.bytes, sum == package.sha256 else {
+            throw VCRedistError.message("\(package.fileName) does not match its pinned size and SHA-256. Nothing was kept.")
+        }
+        let fm = FileManager.default
+        try fm.createDirectory(at: PhysXInstaller.folder, withIntermediateDirectories: true)
+        let kept = PhysXInstaller.keptURL(package)
+        try? fm.removeItem(at: kept)
+        try fm.moveItem(at: temp, to: kept)
+    }
+
+    /// Forgets that the installers ran (or failed) in this prefix: the next start of a game with the line runs them again.
+    func runAgain() {
+        guard wine_process_is_running() == 0, wineserver_is_running() == 0 else { error = "A session is running. Try again when it has ended."; return }
+        GOGSetup.forget(PhysXPin.all.map(\.id), drive: LibraryModel.drive)
+        log("results forgotten; the installers run again at the next start of a game with the line")
+    }
+
+    /// Removes the kept installers. What they installed in the prefix stays.
+    func remove() {
+        guard !busy, wine_process_is_running() == 0, wineserver_is_running() == 0 else { return }
+        try? FileManager.default.removeItem(at: PhysXInstaller.folder)
+        try? FileManager.default.removeItem(at: LibraryModel.drive.appendingPathComponent("madeira-games/physx", isDirectory: true))
+        refresh()
+        error = nil
+        log("removed the kept installers")
+    }
+}
+
+struct PhysXSettingsSection: View {
+    @ObservedObject private var model = PhysXModel.shared
+    @State private var confirmRemove = false
+
+    var body: some View {
+        Section {
+            LabeledContent("NVIDIA PhysX installers", value: model.status)
+            if model.busy { ProgressView() }
+            if let error = model.error { Text(error).font(.caption).foregroundStyle(.red) }
+            if !model.busy {
+                if !model.complete {
+                    Button { model.install() } label: {
+                        Label(model.error == nil ? "Download" : "Try Again", systemImage: "arrow.down.circle")
+                    }
+                    .padRow("rt-physx-install") { model.install() }
+                } else {
+                    Button("Run again at the next start") { model.runAgain() }
+                        .padRow("rt-physx-again") { model.runAgain() }
+                    Button("Remove PhysX installers", role: .destructive) { confirmRemove = true }
+                        .padRow("rt-physx-remove") { confirmRemove = true }
+                }
+            }
+        } header: {
+            Text("PhysX (per game)")
+        } footer: {
+            Text("Some games need NVIDIA's PhysX System Software and stop without it. Madeira downloads NVIDIA's two installers (about \(PhysXPin.megabytes) MB) and keeps them on this device. They are run once, before the game, only for a game whose own config has the line env.MADEIRA_PHYSX = 1 (most PhysX games) or env.MADEIRA_PHYSX_LEGACY = 1 (games up to about 2007). NVIDIA's licence terms apply to the software.")
+        }
+        .confirmationDialog("Remove PhysX installers?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { model.remove() }
+        } message: {
+            Text("What they already installed stays. Games with the line run without the installers until they are downloaded again.")
+        }
+        .onAppear { model.refresh() }
+    }
+}
