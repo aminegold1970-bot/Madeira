@@ -54,4 +54,22 @@ assert i386_lines and all("build/dxmt-patches-ios" not in l for l in i386_lines)
 windows_runtime_manifest = runtime.split('"windows"', 1)[1].split('"dock"', 1)[0]
 assert '"build/dxmt-patches/*.patch"' in windows_runtime_manifest
 assert "dxmt-patches-ios" not in windows_runtime_manifest
+
+# The runtime shader compiler is built into the PE d3d9/d3d11 DLLs, so this
+# patch is shared (not iOS-only) and every DXMT consumer gets it.
+airconv_patch = (ROOT / "build/dxmt-patches/0002-ios16-airconv-metal-version.patch").read_text()
+added_airconv = "\n".join(line[1:] for line in airconv_patch.splitlines() if line.startswith("+"))
+for needle in [
+    'air64-apple-ios16.4.0',
+    "MTLBPlatform_iOS = 0x0001",
+    "MTLBOS_iOS = 0x82",
+    "OSVersionMajor = 16",
+    "airVersionMinor = 5",
+    "languageVersionMinor = 0",
+    "[airconv] metallib platform=iOS os=16.4 air=2.5 metal=3.0",
+    "metal_version_ = std::min(WMTMetal310, metal_version_);",
+]:
+    assert needle in added_airconv, needle
+assert "air64-apple-macosx" not in added_airconv
+assert "-  M.setTargetTriple(\"air64-apple-macosx14.0.0\");" in airconv_patch
 print("DXMT Metal API compatibility patch keeps the iOS 16.4 path launch-safe")

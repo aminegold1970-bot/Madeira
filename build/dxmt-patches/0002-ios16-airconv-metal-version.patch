@@ -1,0 +1,264 @@
+diff --git a/src/airconv/airconv_context.cpp b/src/airconv/airconv_context.cpp
+index 69dfc77..380f9e6 100644
+--- a/src/airconv/airconv_context.cpp
++++ b/src/airconv/airconv_context.cpp
+@@ -38,14 +38,17 @@ namespace dxmt {
+ 
+ void initializeModule(llvm::Module &M) {
+   M.setSourceFileName("airconv_generated.metal");
+-  M.setTargetTriple("air64-apple-macosx14.0.0");
++  /* Madeira: the metallib is loaded by the iOS Metal runtime, not macOS.
++   * A macOS AIR triple makes the library load but every function lookup
++   * return nil, which aborts the first Direct3D 11 draw. */
++  M.setTargetTriple("air64-apple-ios16.4.0");
+   M.setDataLayout(
+     "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:"
+     "64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-"
+     "v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:"
+     "16:32"
+   );
+-  M.setSDKVersion(VersionTuple(15, 0));
++  M.setSDKVersion(VersionTuple(16, 4));
+   M.addModuleFlag(Module::ModFlagBehavior::Error, "wchar_size", 4);
+   M.addModuleFlag(Module::ModFlagBehavior::Max, "frame-pointer", 2);
+   M.addModuleFlag(Module::ModFlagBehavior::Max, "air.max_device_buffers", 31);
+diff --git a/src/airconv/dxbc_converter.cpp b/src/airconv/dxbc_converter.cpp
+index db4ebbb..7c7f2e2 100644
+--- a/src/airconv/dxbc_converter.cpp
++++ b/src/airconv/dxbc_converter.cpp
+@@ -381,27 +381,19 @@ void setup_metal_version(llvm::Module &module, SM50_SHADER_METAL_VERSION metal_v
+ 
+   auto airVersion = module.getOrInsertNamedMetadata("air.version");
+   auto airLangVersion = module.getOrInsertNamedMetadata("air.language_version");
+-  switch (metal_verison) {
+-  case SM50_SHADER_METAL_320: {
+-    airVersion->addOperand(
+-        MDTuple::get(context, {createUnsignedInteger(2), createUnsignedInteger(7), createUnsignedInteger(0)})
+-    );
+-    airLangVersion->addOperand(MDTuple::get(
+-        context, {createString("Metal"), createUnsignedInteger(3), createUnsignedInteger(2), createUnsignedInteger(0)}
+-    ));
+-    module.setTargetTriple("air64-apple-macosx15.0.0");
+-    break;
+-  }
+-  default: {
+-    airVersion->addOperand(
+-        MDTuple::get(context, {createUnsignedInteger(2), createUnsignedInteger(6), createUnsignedInteger(0)})
+-    );
+-    airLangVersion->addOperand(MDTuple::get(
+-        context, {createString("Metal"), createUnsignedInteger(3), createUnsignedInteger(1), createUnsignedInteger(0)}
+-    ));
+-    break;
+-  }
+-  }
++  /* Madeira: stamp what the iOS 16.4 SDK emits. The device Metal runtime
++   * loads a metallib carrying a newer/macOS AIR version but then returns nil
++   * from newFunction for every entry point, so the first Direct3D 11 draw
++   * aborts. Metal 3.2 does not exist on iOS 16.4; clamp the SM320 request to
++   * Metal 3.0 rather than produce a library the device cannot use. */
++  (void)metal_verison;
++  airVersion->addOperand(
++      MDTuple::get(context, {createUnsignedInteger(2), createUnsignedInteger(5), createUnsignedInteger(0)})
++  );
++  airLangVersion->addOperand(MDTuple::get(
++      context, {createString("Metal"), createUnsignedInteger(3), createUnsignedInteger(0), createUnsignedInteger(0)}
++  ));
++  module.setTargetTriple("air64-apple-ios16.4.0");
+ }
+ 
+ llvm::Error convert_dxbc_pixel_shader(
+diff --git a/src/airconv/dxso_compile.cpp b/src/airconv/dxso_compile.cpp
+index a129694..82a4f5c 100644
+--- a/src/airconv/dxso_compile.cpp
++++ b/src/airconv/dxso_compile.cpp
+@@ -93,13 +93,14 @@ compile_dxso(
+   const bool ps_flat_colors = !is_vertex && ps_args != nullptr && ps_args->flat_shading != 0;
+ 
+   // air.version / air.language_version: AGX rejects PS metallibs
+-  // missing these. Mirrors dxbc::setup_metal_version's
+-  // SM50_SHADER_METAL_320 arm.
++  // missing these. Mirrors dxbc::setup_metal_version, which stamps the
++  // iOS 16.4 values: a newer or macOS AIR version makes newFunction return
++  // nil on the device.
+   auto u32_md = [&](uint32_t v) { return ConstantAsMetadata::get(ConstantInt::get(context, APInt{32, v})); };
+-  module.setTargetTriple("air64-apple-macosx15.0.0");
+-  module.getOrInsertNamedMetadata("air.version")->addOperand(MDTuple::get(context, {u32_md(2), u32_md(7), u32_md(0)}));
++  module.setTargetTriple("air64-apple-ios16.4.0");
++  module.getOrInsertNamedMetadata("air.version")->addOperand(MDTuple::get(context, {u32_md(2), u32_md(5), u32_md(0)}));
+   module.getOrInsertNamedMetadata("air.language_version")
+-      ->addOperand(MDTuple::get(context, {MDString::get(context, "Metal"), u32_md(3), u32_md(2), u32_md(0)}));
++      ->addOperand(MDTuple::get(context, {MDString::get(context, "Metal"), u32_md(3), u32_md(0), u32_md(0)}));
+ 
+   air::FunctionSignatureBuilder sig;
+ 
+diff --git a/src/airconv/ffp_compile.cpp b/src/airconv/ffp_compile.cpp
+index 74c04a3..14b2bc7 100644
+--- a/src/airconv/ffp_compile.cpp
++++ b/src/airconv/ffp_compile.cpp
+@@ -27,14 +27,14 @@ splat4(LLVMContext &context, float x, float y, float z, float w) {
+ }
+ 
+ // air.version / air.language_version / target triple: AGX rejects
+-// metallibs missing these; same values compile_dxso stamps.
++// metallibs missing these; same iOS 16.4 values compile_dxso stamps.
+ void
+ stamp_metal_version(LLVMContext &context, Module &module) {
+   auto u32_md = [&](uint32_t v) { return ConstantAsMetadata::get(ConstantInt::get(context, APInt{32, v})); };
+-  module.setTargetTriple("air64-apple-macosx15.0.0");
+-  module.getOrInsertNamedMetadata("air.version")->addOperand(MDTuple::get(context, {u32_md(2), u32_md(7), u32_md(0)}));
++  module.setTargetTriple("air64-apple-ios16.4.0");
++  module.getOrInsertNamedMetadata("air.version")->addOperand(MDTuple::get(context, {u32_md(2), u32_md(5), u32_md(0)}));
+   module.getOrInsertNamedMetadata("air.language_version")
+-      ->addOperand(MDTuple::get(context, {MDString::get(context, "Metal"), u32_md(3), u32_md(2), u32_md(0)}));
++      ->addOperand(MDTuple::get(context, {MDString::get(context, "Metal"), u32_md(3), u32_md(0), u32_md(0)}));
+ }
+ 
+ /* The generated vertex function. Same manual-fetch model as the DXSO
+diff --git a/src/airconv/metallib_writer.cpp b/src/airconv/metallib_writer.cpp
+index ec97552..0ac5118 100644
+--- a/src/airconv/metallib_writer.cpp
++++ b/src/airconv/metallib_writer.cpp
+@@ -2,6 +2,8 @@
+ #include "llvm/Bitcode/BitcodeWriter.h"
+ #include "llvm/IR/Constants.h"
+ 
++#include <cstdio>
++
+ using namespace llvm;
+ 
+ namespace dxmt::metallib {
+@@ -18,6 +20,13 @@ struct InputAttribute {
+ };
+ 
+ void MetallibWriter::Write(const llvm::Module &module, raw_ostream &OS) {
++  /* One line per DXMT module so the device log shows which airconv and which
++   * metallib metadata the loaded d3d9/d3d11 DLL is actually using. */
++  static bool logged_metadata = false;
++  if (!logged_metadata) {
++    logged_metadata = true;
++    fprintf(stderr, "[airconv] metallib platform=iOS os=16.4 air=2.5 metal=3.0\n");
++  }
+ 
+   SmallVector<char, 0> bitcode;
+   SmallVector<char, 0> public_metadata;
+@@ -62,9 +71,9 @@ void MetallibWriter::Write(const llvm::Module &module, raw_ostream &OS) {
+         });
+         function_def_stream << value(MTLB_VERS_TAG{
+           .airVersionMajor = 2,
+-          .airVersionMinor = 6,
++          .airVersionMinor = 5,
+           .languageVersionMajor = 3,
+-          .languageVersionMinor = 1,
++          .languageVersionMinor = 0,
+         });
+         while (fn->getNumOperands() > 3 && isa<MDTuple>(fn->getOperand(3).get())
+         ) {
+@@ -181,9 +190,9 @@ void MetallibWriter::Write(const llvm::Module &module, raw_ostream &OS) {
+         });
+         function_def_stream << value(MTLB_VERS_TAG{
+           .airVersionMajor = 2,
+-          .airVersionMinor = 6,
++          .airVersionMinor = 5,
+           .languageVersionMajor = 3,
+-          .languageVersionMinor = 1,
++          .languageVersionMinor = 0,
+         });
+         function_def_stream << "ENDT";
+         public_metadata_stream << value(4);
+@@ -215,9 +224,9 @@ void MetallibWriter::Write(const llvm::Module &module, raw_ostream &OS) {
+         });
+         function_def_stream << value(MTLB_VERS_TAG{
+           .airVersionMajor = 2,
+-          .airVersionMinor = 6,
++          .airVersionMinor = 5,
+           .languageVersionMajor = 3,
+-          .languageVersionMinor = 1,
++          .languageVersionMinor = 0,
+         });
+         function_def_stream << "ENDT";
+ 
+@@ -309,9 +318,9 @@ void MetallibWriter::Write(const llvm::Module &module, raw_ostream &OS) {
+         });
+         function_def_stream << value(MTLB_VERS_TAG{
+           .airVersionMajor = 2,
+-          .airVersionMinor = 6,
++          .airVersionMinor = 5,
+           .languageVersionMajor = 3,
+-          .languageVersionMinor = 1,
++          .languageVersionMinor = 0,
+         });
+         function_def_stream << "ENDT";
+ 
+@@ -350,9 +359,9 @@ void MetallibWriter::Write(const llvm::Module &module, raw_ostream &OS) {
+         });
+         function_def_stream << value(MTLB_VERS_TAG{
+           .airVersionMajor = 2,
+-          .airVersionMinor = 6,
++          .airVersionMinor = 5,
+           .languageVersionMajor = 3,
+-          .languageVersionMinor = 1,
++          .languageVersionMinor = 0,
+         });
+         function_def_stream << "ENDT";
+ 
+@@ -391,11 +400,14 @@ void MetallibWriter::Write(const llvm::Module &module, raw_ostream &OS) {
+   header.BitcodeSize = bitcode.size();
+ 
+   header.Type = FileType::MTLBType_Executable; // executable
+-  header.Platform = Platform::MTLBPlatform_macOS;
++  /* Madeira: iOS 16.4 values, matching an Xcode-built default.metallib for
++   * this deployment target. A macOS platform header loads but yields no
++   * functions on the device. */
++  header.Platform = Platform::MTLBPlatform_iOS;
+   header.VersionMajor = 2;
+   header.VersionMinor = 7;
+-  header.OS = OS::MTLBOS_macOS;
+-  header.OSVersionMajor = 14;
++  header.OS = OS::MTLBOS_iOS;
++  header.OSVersionMajor = 16;
+   header.OSVersionMinor = 4;
+ 
+   // write to stream
+diff --git a/src/airconv/metallib_writer.hpp b/src/airconv/metallib_writer.hpp
+index e51a29d..fa9fbd8 100644
+--- a/src/airconv/metallib_writer.hpp
++++ b/src/airconv/metallib_writer.hpp
+@@ -25,7 +25,7 @@ enum class MTLBFourCC : uint32_t {
+ 
+ const uint32_t MTLB_Magic = MTLB_FOURCC('M', 'T', 'L', 'B');
+ 
+-enum class Platform : uint16_t { MTLBPlatform_macOS = 0x8001 };
++enum class Platform : uint16_t { MTLBPlatform_iOS = 0x0001, MTLBPlatform_macOS = 0x8001 };
+ 
+ enum class FileType : uint8_t {
+   MTLBType_Executable = 0x00,
+@@ -33,6 +33,7 @@ enum class FileType : uint8_t {
+ 
+ enum class OS : uint8_t {
+   MTLBOS_macOS = 0x81,
++  MTLBOS_iOS = 0x82,
+ };
+ 
+ typedef struct __attribute__((packed)) {
+diff --git a/src/dxmt/dxmt_device.cpp b/src/dxmt/dxmt_device.cpp
+index 5b92bc4..f4b06f4 100644
+--- a/src/dxmt/dxmt_device.cpp
++++ b/src/dxmt/dxmt_device.cpp
+@@ -37,11 +37,12 @@ public:
+       break;
+     }
+     WMTGetOSVersion(&macos_major_version, &macos_minor_version, nullptr);
+-    if (macos_major_version >= 15) {
+-      metal_version_ = std::min(WMTMetal320, metal_version_);
+-    } else {
+-      metal_version_ = std::min(WMTMetal310, metal_version_);
+-    }
++    /* Madeira: on iOS this returns the iOS version (16.x), not the macOS
++     * version, so the old `>= 15` test selected Metal 3.2 on iOS 16. The
++     * converter then emitted AIR 3.2, which the iOS 16.4 runtime loads but
++     * cannot create functions from. Stay on the conservative feature set;
++     * airconv stamps the actual iOS 16.4 AIR/language version. */
++    metal_version_ = std::min(WMTMetal310, metal_version_);
+     if (!device_.supportsFamily(WMTGPUFamilyApple7)) {
+       WARN("Experimental non-Apple GPU support");
+       metal_version_ = WMTMetal310; // Metal 3.2 features we need are basically not available
