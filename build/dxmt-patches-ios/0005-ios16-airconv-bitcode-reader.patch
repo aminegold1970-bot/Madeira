@@ -1,0 +1,116 @@
+diff --git a/src/airconv/metallib_writer.cpp b/src/airconv/metallib_writer.cpp
+--- a/src/airconv/metallib_writer.cpp
++++ b/src/airconv/metallib_writer.cpp
+@@ -1,8 +1,14 @@
+ #include "metallib_writer.hpp"
+ #include "llvm/Bitcode/BitcodeWriter.h"
++#include "llvm/IR/BasicBlock.h"
+ #include "llvm/IR/Constants.h"
++#include "llvm/IR/IRBuilder.h"
++#include "llvm/IR/Instructions.h"
++#include "llvm/IR/Module.h"
++#include "llvm/Transforms/Utils/Cloning.h"
+ 
+ #include <cstdio>
++#include <memory>
+ 
+ using namespace llvm;
+ 
+@@ -19,6 +25,83 @@
+   // TODO: extend patch/control point here
+ };
+ 
++namespace {
++
++/* iOS 16.5's Metal compiler reads AIR bitcode with an older LLVM BitcodeReader
++ * that does not know the LLVM 15 function attributes below. airconv's
++ * optimizer stamps them on every generated function and on the `air.*`
++ * intrinsic declarations, and the reader then aborts the whole module with
++ * "Unknown attribute kind (70)". The device reports that as
++ * `AGXMetalA13 Code=3 "Compiler encountered an internal error"` from
++ * newLibraryWithData. They are optimization hints only, so serialize a module
++ * without them. */
++constexpr Attribute::AttrKind kAttributesUnsupportedByIosMetal[] = {
++  Attribute::WillReturn,
++  Attribute::NoFree,
++  Attribute::NoSync,
++  Attribute::MustProgress,
++};
++
++void stripAttributesUnsupportedByIosMetal(Function &F) {
++  for (Attribute::AttrKind Kind : kAttributesUnsupportedByIosMetal) {
++    F.removeFnAttr(Kind);
++    F.removeRetAttr(Kind);
++    for (unsigned Arg = 0; Arg < F.arg_size(); ++Arg)
++      F.removeParamAttr(Arg, Kind);
++  }
++  for (BasicBlock &BB : F)
++    for (Instruction &I : BB)
++      if (auto *Call = dyn_cast<CallBase>(&I))
++        for (Attribute::AttrKind Kind : kAttributesUnsupportedByIosMetal) {
++          Call->removeFnAttr(Kind);
++          Call->removeRetAttr(Kind);
++          for (unsigned Arg = 0; Arg < Call->arg_size(); ++Arg)
++            Call->removeParamAttr(Arg, Kind);
++        }
++}
++
++Constant *negativeZero(Type *Ty) {
++  if (auto *VectorTy = dyn_cast<VectorType>(Ty))
++    return ConstantVector::getSplat(VectorTy->getElementCount(),
++                                    ConstantFP::get(VectorTy->getElementType(), -0.0));
++  return ConstantFP::get(Ty, -0.0);
++}
++
++/* The same reader also rejects the `fneg` and `freeze` instructions with
++ * "Invalid value" (Apple's own AIR modules never contain them). `fneg x` is
++ * `-0.0 - x`, and a freeze may take its operand's value. */
++void lowerInstructionsUnsupportedByIosMetal(Function &F) {
++  SmallVector<UnaryOperator *, 8> negs;
++  SmallVector<FreezeInst *, 8> freezes;
++  for (BasicBlock &BB : F)
++    for (Instruction &I : BB) {
++      if (auto *Unary = dyn_cast<UnaryOperator>(&I)) {
++        if (Unary->getOpcode() == Instruction::FNeg)
++          negs.push_back(Unary);
++      } else if (auto *Freeze = dyn_cast<FreezeInst>(&I)) {
++        freezes.push_back(Freeze);
++      }
++    }
++  for (auto *Neg : negs) {
++    IRBuilder<> Builder(Neg);
++    Value *Sub = Builder.CreateFSub(negativeZero(Neg->getType()), Neg->getOperand(0));
++    Sub->takeName(Neg);
++    Neg->replaceAllUsesWith(Sub);
++    Neg->eraseFromParent();
++  }
++  for (auto *Freeze : freezes) {
++    Freeze->replaceAllUsesWith(Freeze->getOperand(0));
++    Freeze->eraseFromParent();
++  }
++}
++
++void sanitizeModuleForIosMetal(Function &F) {
++  stripAttributesUnsupportedByIosMetal(F);
++  lowerInstructionsUnsupportedByIosMetal(F);
++}
++
++} // namespace
++
+ void MetallibWriter::Write(const llvm::Module &module, raw_ostream &OS) {
+   /* One line per DXMT module so the device log shows which airconv and which
+    * metallib metadata the loaded d3d9/d3d11 DLL is actually using. */
+@@ -36,7 +119,12 @@
+   uint32_t fn_count = 0;
+ 
+   raw_svector_ostream bitcode_stream(bitcode);
+-  WriteBitcodeToFile(module, bitcode_stream, false, nullptr, true);
++  /* The module is const and the caller keeps using it for the function
++   * metadata below, so sanitize a clone that only feeds the bitcode writer. */
++  std::unique_ptr<Module> bitcode_module = CloneModule(module);
++  for (Function &F : *bitcode_module)
++    sanitizeModuleForIosMetal(F);
++  WriteBitcodeToFile(*bitcode_module, bitcode_stream, false, nullptr, true);
+ 
+   auto hash =
+     compute_sha256_hash((const uint8_t *)bitcode.data(), bitcode.size());
