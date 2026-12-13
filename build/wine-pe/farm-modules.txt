@@ -21,3 +21,5 @@ msmpeg2vdec msauddecmft
 comctl32_v6
 # bg3-wkscli-srvcli-pe: netapi32 forwards NetGetJoinInformation to wkscli (BG3: dll-missing wkscli.dll)
 wkscli srvcli
+# 204: Media Foundation source handlers (RE Requiem, Silksong, RE7 videos); new files only
+mfmp4srcsnk mfasfsrcsnk mfsrcsnk
