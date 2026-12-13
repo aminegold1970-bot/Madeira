@@ -78,6 +78,9 @@ OVERLAY = {
     # (page-fresh-entry) app/Madeira/Library.swift.
     "env.MADEIRA_PAGE_FRESH_ENTRY": {"category": "App & front end", "title": "Game page starts from the stored settings", "kind": "bool", "default": "1",
                 "note": "Default on. A game page that SwiftUI builds a second time starts from the stored entry, so closing it cannot save an older copy over newer settings (Launch arguments lost on 0.2.201). 0: the list's copy first, as before."},
+    # (unity-options-tidy) app/Madeira/UnityPlayerPrefs.swift.
+    "env.MADEIRA_UNITY_OPTIONS_TIDY": {"category": "App & front end", "title": "Tidy Unity game options page", "kind": "bool", "default": "1",
+                "note": "Default on. Unity game options: one row style (name left, value right), plain names, Unity's own bookkeeping values folded under Advanced, room above the tab bar. 0: the page as in build 201."},
     # (low-memory-pill, Boris / brogamery2-byte) app/Madeira/FPSOverlay.swift.
     "env.MADEIRA_LOW_MEM_PILL": {"category": "App & front end", "title": "In-game overlay: LOW MEM pill before iOS closes Madeira", "kind": "bool", "default": "1",
                 "note": "Default on (idea and code: Boris, brogamery2-byte). The overlay shows an orange LOW MEM pill from 384 MB of headroom below the 4096 MB limit (red MEM! at 128 MB or less) and for 10 s after an iOS memory warning; the collapsed dot turns orange. 0: no pill."},
