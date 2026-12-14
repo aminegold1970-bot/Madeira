@@ -1881,6 +1881,9 @@ TEST_DEFAULTS = {
     "env.MADEIRA_SC2_ARENA_TOP_MB": ("8192", "risky: shrinks the emulator's arena in the Social Club layout 2", "exe:BeamNG.drive.x64.exe steam:284160"),   # batch 3: step 116 sc2-arena-top
     "env.MADEIRA_WNDPROC_TRACE": ("1", "safe", _BO3),   # batch 3: step 108 bo3-wndproc-trace
     "env.MADEIRA_DRAW_COST_TRACE": ("1", "safe", "steam:3607440"),   # batch 3: step 120 aau-draw-cost-trace (A.A.U. Black Site)
+    "env.MADEIRA_PASS_MERGE_ARGBUF": ("1", "risky: merges two render passes by re-binding argument buffers", "steam:3607440"),   # 204
+    "env.MADEIRA_PASS_TIME_TRACE": ("1", "safe", "steam:3607440"),   # 204: pass-time trace
+    "env.MADEIRA_GS_EMPTY_STAGEIN": ("1", "risky: changes how a geometry pipeline with an empty vertex input is built", "exe:eldenring.exe steam:1245620"),   # 204
     # per game: behaviour fixes
     "env.MADEIRA_DBGCORE": ("stub", "safe", "steam:2907670"),                     # DR. MATBEN
     "env.MADEIRA_EC_KEEP_JIT_REGS": ("1", "risky: rewrites x13/x14/x23/x24/x28 on every EC context restore; unproven", _FH6),
@@ -1925,6 +1928,12 @@ OVERLAY.setdefault("env.MADEIRA_SENDPORT_CACHE", {"category": "Memory & JIT pool
                    "note": "[sendport-cache] (Upstream Madeira #656 by TimmyTurner51, via BCD; LGPL-2.1) 1: the wineserver keeps a thread's Mach control port send right instead of extracting it for every signal. Speed only, unproven. 0 / unset: off."})
 OVERLAY.setdefault("env.MADEIRA_DRAW_COST_TRACE", {"category": "Graphics (DXMT)", "title": "Trace: what DXMT hands to Metal per frame", "kind": "bool", "default": "0",
                    "note": "[draw-cost] (aau-draw-cost-trace) Log only, off by default. 1: every 64 frames, passes, draws, Metal commands, uploads and the heaviest passes. Test builds turn it on for A.A.U. Black Site only. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_PASS_MERGE_ARGBUF", {"category": "Graphics (DXMT)", "title": "Merge passes that differ only in argument buffers", "kind": "bool", "default": "0",
+                   "note": "[pass-merge] (pass-merge-argbuf) Off by default. 1: two render passes to the same targets are merged by re-binding. Test builds turn it on for A.A.U. Black Site only. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_PASS_TIME_TRACE", {"category": "Graphics (DXMT)", "title": "Trace: GPU time per pass", "kind": "bool", "default": "0",
+                   "note": "(pass-time-trace) Log only, off by default. 1: GPU time of the slowest passes. Test builds turn it on for A.A.U. Black Site only. 0 / unset: off."})
+OVERLAY.setdefault("env.MADEIRA_GS_EMPTY_STAGEIN", {"category": "Graphics (D3D12)", "title": "Geometry pipelines with an empty vertex input", "kind": "bool", "default": "0",
+                   "note": "(gs-empty-stagein) Off by default; Elden Ring's missing menus / HUD. 1 in the game's own config. Unproven on a device. 0 / unset: as before."})
 OVERLAY.setdefault("env.MADEIRA_ACF_LOG", {"category": "Steam & Dock", "title": "Log writes to Steam install records", "kind": "bool", "default": "1",
                    "note": "(acf-write-log) Logging only: who writes appmanifest files, and their size and NUL bytes afterwards. 0 turns it off."})
 OVERLAY.setdefault("env.MADEIRA_WINSXS_X64_COMCTL", {})
