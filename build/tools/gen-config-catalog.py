@@ -47,6 +47,8 @@ INT_READERS = {"madeira_cfg_int", "mad_cfg_int_pe"}
 OVERLAY = {
     # (wine-reloc-imagebase, 183) Read in PE ntdll with RtlQueryEnvironmentVariable_U (the name is in an
     # RtlInitUnicodeString), which the scan does not match.
+    "env.MADEIRA_HIDE_WINE_EXPORTS": {"category": "Wine core (ntdll)", "title": "Test only: hide Wine version lookups on ntdll", "kind": "text", "default": "",
+                                      "note": "[hide-wine] test only (Overwatch 2 diagnosis). 1: the game gets no wine_get_version / wine_get_build_id / wine_get_host_version from ntdll (FEX startup lookups are not hidden); 2: only log the lookups; unset or 0: off."},
     "env.MADEIRA_RELOC_IMAGEBASE": {"category": "Wine core (ntdll)", "title": "", "kind": "bool", "default": "1",
                 "sources": ["wine/dlls/ntdll/loader.c"],
                 "note": "On by default. After the PE loader relocates an image, its OptionalHeader.ImageBase is set to the "
@@ -1863,6 +1865,7 @@ _OW = "exe:Overwatch.exe exe:Overwatch_loader.exe steam:2357570"
 _BO3 = "exe:BlackOps3.exe steam:311210"
 _DETROIT = "exe:DetroitBecomeHuman.exe steam:1222140"
 _RE9 = "exe:re9.exe steam:3764200"
+_OWB = _OW + " exe:Battle.net.exe"   # 205: Overwatch 2 and Battle.net
 _FH6 = "exe:ForzaHorizon6.exe steam:2483190"
 _AOT = "steam:526870 steam:294100 steam:1030300"          # aot-diskcache retest row 126: Satisfactory, RimWorld, Silksong
 TEST_DEFAULTS = {
@@ -1872,6 +1875,12 @@ TEST_DEFAULTS = {
     # wineserver. No row for every game was added; X64_API_BODIES has NO row (Overwatch 2's own config only: it broke 194).
     # every game: log only, or inert by itself
     "env.MADEIRA_LOG_OUTBOX": ("1", "safe"),                  # log-outbox: test builds send their logs; public builds off
+    # 205 per game, internal builds only
+    "env.MADEIRA_HIDE_WINE_EXPORTS": ("1", "risky: the program no longer finds ntdll's wine_get_* lookups; diagnosis", _OWB),
+    "env.FEX_MULTIBLOCK": ("0", "risky: slower; part of the Overwatch 2 test config", _OWB),
+    "env.MADEIRA_DSOUND_LISTENER_LOCK": ("1", "risky: changes dsound mixing locks", "exe:FalloutNV.exe steam:22380"),
+    "env.MADEIRA_DSOUND_ZERO_ALIGN_GUARD": ("1", "risky: changes dsound mixing", "exe:FalloutNV.exe steam:22380"),
+    "env.MADEIRA_DXIL_DUAL_SOURCE": ("1", "risky: changes how DXIL pixel shaders are compiled", "steam:1374490 steam:1962700"),
     # per game: traces
     "env.DXMT_D11_TEX_TRACE": ("1", "safe", "exe:t6sp.exe exe:t6mp.exe exe:t6zm.exe steam:202970 steam:202990 steam:212910"),
     "env.MADEIRA_NEEDLE_SCAN": ("1", "safe", _BO3),
@@ -1960,6 +1969,10 @@ OVERLAY.setdefault("env.MADEIRA_STEAM_OFFLINE", {"category": "Steam & Dock", "ti
                    "note": "(steam-offline, untested) A game's own line. 1: the Dock start asks Valve's client for its offline sign-in although there is a network. Needs one earlier online start."})
 # A third item = the games a switch starts ON for (exe:<file name> and/or steam:<app id>),
 # per game at launch (TestDefaults.applyForGame); without it the switch is ON for every game (log only / inert).
+OVERLAY.setdefault("env.FEX_MULTIBLOCK", {"category": "x86 emulation (FEX)", "title": "FEX multiblock translation", "kind": "bool", "default": "1",
+                   "note": "0 makes FEX translate one block at a time (slower). Test builds set 0 for Overwatch 2 / Battle.net only."})
+OVERLAY.setdefault("env.MADEIRA_DXIL_DUAL_SOURCE", {"category": "Graphics (D3D12)", "title": "Dual-source blending for DXIL pixel shaders", "kind": "bool", "default": "0",
+                   "note": "(d3d12-dxil-dual-source) Off by default; the key dxil-dual-source = 0 or 1 wins over this. Test builds turn it on for RuneScape: Dragonwilds and Subnautica 2."})
 for _k, _t in TEST_DEFAULTS.items():
     OVERLAY.setdefault(_k, {}).update({"testDefault": _t[0], "testRisk": _t[1], **({"testGames": _t[2]} if len(_t) > 2 else {})})
 

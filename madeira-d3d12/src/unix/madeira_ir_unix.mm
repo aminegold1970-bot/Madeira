@@ -1628,7 +1628,7 @@ static void mad_dxc_slot_put(uint64_t key, uint64_t check, void *blob, size_t le
 static int mad_dxil_dual_source_enabled(void)
 {
     static int cached = -1;
-    if (cached < 0) cached = (int)madeira_cfg_int("dxil-dual-source", 0);   /* d3d12-dxil-dual-source: default OFF (Dec 13); 1 = on, 0 = DXIL pixel shaders are not compiled for dual-source blending (old behaviour) */
+    if (cached < 0) cached = (int)madeira_cfg_int("dxil-dual-source", getenv("MADEIRA_DXIL_DUAL_SOURCE") && atoi(getenv("MADEIRA_DXIL_DUAL_SOURCE")) == 1);   /* d3d12-dxil-dual-source: default OFF (Dec 13); 1 = on, 0 = DXIL pixel shaders are not compiled for dual-source blending (old behaviour) */
     return cached;
 }
 
