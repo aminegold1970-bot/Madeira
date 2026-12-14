@@ -3,8 +3,9 @@
 # Copyright 2026 ft7t8drgwf-wq
 # Madeira Converter Exception: see LICENSE-EXCEPTION.md
 #
-# Applies Madeira's own Wine changes (build/wine-patches/*.patch, in order) to the
-# Wine working tree before the Wine build scripts build it. The Wine submodule and
+# Applies Madeira's own Wine changes (build/wine-patches/*.patch, in order, plus
+# patches/wine-opengl-winios.patch) to the Wine working tree before the Wine build
+# scripts build it. The Wine submodule and
 # its repository are not changed: the patches only touch the working tree, and a
 # patch already applied is skipped, so every build script can call this.
 # `apply.sh --revert` takes them out again.
@@ -14,6 +15,14 @@ R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 S="$R/wine"
 shopt -s nullglob
 patches=("$R"/build/wine-patches/*.patch)
+# The wow64 opengl32 thunks are generated code kept in a separate, larger patch
+# (patches/wine-opengl-winios.patch). The unix side compiled into this app reads
+# a 32-bit caller's TEB32 through it: without the conversion the guest address
+# (0x7ffc2000) is dereferenced as a host pointer and opengl32.dll initialization
+# faults (status c0000142). It also keeps the fixed low image base on x86 only.
+if [ -f "$R/patches/wine-opengl-winios.patch" ]; then
+    patches+=("$R/patches/wine-opengl-winios.patch")
+fi
 # Nothing to do without patches (and bash 3.2 under set -u rejects "${patches[@]}" when empty).
 [ ${#patches[@]} -gt 0 ] || exit 0
 if [ "${1:-}" = --revert ]; then

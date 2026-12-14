@@ -2,13 +2,15 @@
 
 Changes to Wine that Madeira needs and that live in this repository, not in
 the Wine submodule's repository. `apply.sh` applies them, in file-name order,
-to the Wine working tree before the Wine build scripts compile it; it skips a
-patch that is already applied, and `apply.sh --revert` takes them out. The
-Wine submodule pin does not change.
+to the Wine working tree before the Wine build scripts compile it. It also
+applies the large generated wow64 `opengl32` patch kept at
+`patches/wine-opengl-winios.patch`. It skips a patch that is already applied,
+and `apply.sh --revert` takes them out. The Wine submodule pin does not change.
 
 | Patch | What it fixes |
 |---|---|
 | `0001-ios17-os-sync-wait-availability.patch` | Guards `os_sync_wait_on_address` with `iOS 17.4` availability so older iOS does not call a NULL weak symbol (pc=0 fault storm) |
+| `../../patches/wine-opengl-winios.patch` | Generates wow64 `opengl32` thunks that convert guest pointers with `ios_wow_host_ptr()` (a 32-bit caller's TEB32 was dereferenced as a host pointer, so `opengl32.dll` initialization faulted with status `c0000142`), and limits the fixed low image base to the x86 builds |
 
 A patch must apply on the current Wine pin. When the pin moves, rebase the
 patches onto it (or drop a patch the new pin already covers).
