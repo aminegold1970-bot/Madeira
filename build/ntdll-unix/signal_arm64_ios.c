@@ -100,6 +100,8 @@ static int pp_fix_on_slow( const char *name )
 
 #include <mach/mach_vm.h>
 #include <mach/thread_act.h>
+#include <sys/time.h>   /* kuser-trace-1 */
+#include <time.h>
 #include <pthread/pthread.h>
 #include <pthread/qos.h>
 #include <fcntl.h>
@@ -16334,6 +16336,86 @@ static int ios_subfloor_service( ucontext_t *ctx, void *fault_addr, const char *
                     n += snprintf( line + n, sizeof(line) - n, " %llx:%llu", (unsigned long long)hist[h].page << 12, hist[h].n );
             dprintf( 2, "[subfloor] ml1055 accessor guest-RIP pages after %llu hits (no FEX frame: %llu):%s\n",
                      ios_subfloor_hits + 1, no_frame, n ? line : " (none above 2000)" );
+        }
+    }
+    /* kuser-trace-1 (RE Requiem freeze probe, Dec 13). Off by default:
+     * env.MADEIRA_KUSER_TRACE = 1 in the game's own config. Pure logging.
+     * Every ~1 s it prints who took these traps in that second: the top
+     * (Windows tid, host pc, host lr, guest RIP) keys with counts, so the
+     * clock reader (which DLL function, called from where, on which thread)
+     * and the guest code a frozen worker runs are named. Addresses are raw;
+     * map them with the "Load module X: base" lines. Counting runs only on
+     * the Mach exception thread (one thread, no lock); the segv path skips. */
+    {
+        static int kt_on = -1;
+        if (kt_on < 0)
+        {
+            const char *e = getenv( "MADEIRA_KUSER_TRACE" );   /* env.MADEIRA_KUSER_TRACE = 1 */
+            kt_on = (e && atoi( e ) > 0) ? 1 : 0;
+            if (kt_on) dprintf( 2, "[kuser-trace] rev=kuser-trace-1 on (off: env.MADEIRA_KUSER_TRACE = 0)\n" );
+        }
+        if (kt_on && via && via[0] == 'm')
+        {
+            enum { KT_N = 128 };
+            static struct { uint32_t tid; uint64_t pc, lr, grip; uint64_t gaddr; unsigned long long n; } kt[KT_N];
+            static unsigned long long kt_total, kt_dropped;
+            static uint64_t kt_start;
+            uint64_t now = clock_gettime_nsec_np( CLOCK_UPTIME_RAW ), x18 = REGn_sig( 18, ctx ), x28 = REGn_sig( 28, ctx );
+            uint64_t pc = (uint64_t)PC_sig( ctx ), lr = REGn_sig( 30, ctx ), grip = 0, tid64 = 0;
+            mach_vm_size_t g2 = 0;
+            unsigned h, i;
+
+            if (!kt_start) kt_start = now;
+            /* Windows tid: TEB (x18 in ARM64EC and FEX code) ClientId.UniqueThread at +0x48. */
+            if (x18 >= 0x100000000ULL && x18 < 0xfffffff000000000ULL)
+                mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(x18 + 0x48), 8,
+                                        (mach_vm_address_t)&tid64, &g2 );
+            /* guest RIP from the FEX frame, as ml1055 reads it (0 = native EC code). */
+            g2 = 0;
+            if (x28 >= 0x100000000ULL && x28 < 0xfffffff000000000ULL)
+                mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(x28 + 0x18), 8,
+                                        (mach_vm_address_t)&grip, &g2 );
+            h = (unsigned)(((pc >> 2) ^ (lr >> 3) ^ (grip >> 4) ^ tid64 * 0x9e37u) % KT_N);
+            for (i = 0; i < KT_N; i++, h = (h + 1) % KT_N)
+            {
+                if (kt[h].n && kt[h].tid == (uint32_t)tid64 && kt[h].pc == pc && kt[h].lr == lr && kt[h].grip == grip)
+                { kt[h].n++; break; }
+                if (!kt[h].n)
+                {
+                    kt[h].tid = (uint32_t)tid64; kt[h].pc = pc; kt[h].lr = lr; kt[h].grip = grip;
+                    kt[h].gaddr = addr; kt[h].n = 1; break;
+                }
+            }
+            if (i == KT_N) kt_dropped++;
+            kt_total++;
+            if (now - kt_start >= 1000000000ULL)
+            {
+                static unsigned window;
+                struct timeval tv; struct tm tmv; time_t tt;
+                char line[1800]; int n = 0, k;
+                gettimeofday( &tv, NULL ); tt = tv.tv_sec; localtime_r( &tt, &tmv );
+                for (k = 0; k < 8; k++)
+                {
+                    unsigned best = KT_N;
+                    for (i = 0; i < KT_N; i++)
+                        if (kt[i].n && (best == KT_N || kt[i].n > kt[best].n)) best = i;
+                    if (best == KT_N) break;
+                    n += snprintf( line + n, sizeof(line) - n,
+                                   " | tid %04x n=%llu pc=%#llx lr=%#llx rip=%#llx kuser+%#llx",
+                                   kt[best].tid, kt[best].n, (unsigned long long)kt[best].pc,
+                                   (unsigned long long)kt[best].lr, (unsigned long long)kt[best].grip,
+                                   (unsigned long long)(kt[best].gaddr - 0x7ffe0000ULL) );
+                    kt[best].n = 0;   /* taken; the table is cleared below anyway */
+                    if (n >= (int)sizeof(line) - 160) break;
+                }
+                dprintf( 2, "[kuser-trace] %02d:%02d:%02d.%03d w%u %llu traps in %.2f s (dropped %llu)%s\n",
+                         tmv.tm_hour, tmv.tm_min, tmv.tm_sec, (int)(tv.tv_usec / 1000), window++,
+                         kt_total, (double)(now - kt_start) / 1e9,
+                         kt_dropped, n ? line : "" );
+                memset( kt, 0, sizeof(kt) );
+                kt_total = kt_dropped = 0;
+                kt_start = now;
+            }
         }
     }
     if ((++ios_subfloor_hits & 0xFFF) == 1)
