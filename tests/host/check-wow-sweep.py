@@ -81,6 +81,8 @@ code = r"""
 #include <cassert>
 #include <functional>
 namespace LogMan::Msg { template <typename... T> void EFmt(const char*, T...) { std::fputs("log\n", stderr); } }
+// stub for the TermHandle member (build 205, fex-term-suspend)
+namespace FEX::Windows { struct ScopedHandle {}; }
 namespace FEXCore::Core {
   struct InternalThreadState { void* FrontendPtr; };
   struct CpuStateFrame { uint64_t rip; };
