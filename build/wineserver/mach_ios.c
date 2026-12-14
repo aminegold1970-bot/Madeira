@@ -391,7 +391,7 @@ static int ios_sendport_cache_on(void)
     {
         const char *e = getenv( "MADEIRA_SENDPORT_CACHE" );
         state = (e && e[0] == '1' && !e[1]) ? 1 : 0;
-        fprintf( stderr, "[sendport-cache] rev=bcd-sendport-cache-1 %s\n",
+        fprintf( stderr, "[sendport-cache] rev=compat-sendport-cache-1 %s\n",
                  state ? "on (MADEIRA_SENDPORT_CACHE=1)" : "off" );
     }
     return state;

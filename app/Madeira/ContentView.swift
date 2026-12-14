@@ -3152,7 +3152,7 @@ struct ContentView: View {
             }
             on.append("gpu-card=\(card.id)")
         }
-        if !on.isEmpty { LogStore.shared.log("[bcd] game switches: \(on.joined(separator: " "))") }
+        if !on.isEmpty { LogStore.shared.log("[compat] game switches: \(on.joined(separator: " "))") }
     }
 
     /// madeira-bcd: the Desktop entry's own file (Game details writes every entry's
@@ -3163,7 +3163,7 @@ struct ContentView: View {
         let file = GameProfile(windowsPath: entry.windowsPath)
         guard file.hasSettings, let url = file.url else { return }
         setenv("MADEIRA_CFG_GAME", url.path, 1)
-        logStore.log("[bcd] Desktop: its own settings file \(url.lastPathComponent)")
+        logStore.log("[compat] Desktop: its own settings file \(url.lastPathComponent)")
     }
 
     /// Full sequence: allocate JIT pool, start wineserver, start Wine.

@@ -44,7 +44,7 @@ import os
 import struct
 import sys
 
-MARKER = "combase-implicit-mta-v1 madeira-bcd"
+MARKER = "combase-implicit-mta-v1 madeira-cmp"
 FILE = "dlls/combase/apartment.c"
 
 NOTICE_ANCHOR = "#include <stdarg.h>\n#include <assert.h>\n"

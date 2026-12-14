@@ -48,7 +48,7 @@ index c5df0d676..0a5e77cae 100644
 @@ -2141,6 +2150,12 @@ NTSTATUS ProcessInit() {
      const char* SmcFastOpt = getenv("MADEIRA_FEX_SMC_FASTPATH");
      IosSmcFastPath = !(SmcFastOpt && strcmp(SmcFastOpt, "0") == 0);
-     LogMan::Msg::IFmt("FEX: smc-store-fastpath-v1 madeira-bcd enabled={}", IosSmcFastPath);
+     LogMan::Msg::IFmt("FEX: smc-store-fastpath-v1 madeira-cmp enabled={}", IosSmcFastPath);
 +    // MADEIRA fex-smc-crosspage (nxrlki FEX 0003 port), both parts default off.
 +    const char* CrossOpt = getenv("MADEIRA_FEX_SMC_CROSSPAGE");
 +    madeira_fex_smc_crosspage = CrossOpt && strcmp(CrossOpt, "1") == 0;

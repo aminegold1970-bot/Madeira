@@ -80,7 +80,12 @@ enum TestDefaults {
                       options: [ConfigOption] = ConfigCatalog.generated,
                       cfgLine: (String) -> String? = { MadeiraConfig.get($0) },
                       set: (String, String) -> Void = { setenv($0, $1, 0) }) {
-        guard isTest else { say("[test-defaults] public build (MadeiraTestBuild is not 1): normal defaults"); return }
+        guard isTest else {
+            applyPublicOff(cfgLine: cfgLine, set: set)
+            say("[test-defaults] public build (MadeiraTestBuild is not 1): normal defaults; untested fixes off: "
+                + publicOff.joined(separator: " "))
+            return
+        }
         guard enabled() else { say("[test-defaults] test build, but env.MADEIRA_TEST_DEFAULTS = 0: normal defaults"); return }
         var on: [String] = []
         for (name, value) in wanted(options) {
@@ -91,6 +96,15 @@ enum TestDefaults {
         }
         say("[test-defaults] test build: \(on.count) queued fix\(on.count == 1 ? "" : "es") ON unless a config line says otherwise: "
             + on.joined(separator: " "))
+    }
+
+    /// (208) Fixes with no recorded device test start OFF in public builds. `env.NAME = 1` in madeira.cfg or in a
+    /// game's own config turns one on. Internal test builds are unchanged.
+    static let publicOff = ["MADEIRA_AARCH64_D3DCOMPILER", "MADEIRA_GETCTX_NULL", "MADEIRA_CS2_VOLATILE_STRIP",
+                            "MADEIRA_PAGE_FRESH_ENTRY"]
+    static func applyPublicOff(cfgLine: (String) -> String? = { MadeiraConfig.get($0) },
+                               set: (String, String) -> Void = { setenv($0, $1, 0) }) {
+        for name in publicOff where cfgLine("env." + name) == nil { set(name, "0") }
     }
 
     // MARK: per-game traces (job L change)
@@ -119,6 +133,8 @@ enum TestDefaults {
         gameLock.lock(); defer { gameLock.unlock() }
         for name in setForGame { unset(name) }
         setForGame.removeAll()
+        // A config line's env value from the last launch may have been taken back off: put the public off value back.
+        if !isTest { applyPublicOff(cfgLine: cfgLine, set: { if current($0) == nil { set($0, $1) } }) }
         guard isTest, enabled() else { return }
         var on: [String] = []
         for o in options where !o.testGames.isEmpty {

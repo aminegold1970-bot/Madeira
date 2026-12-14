@@ -3310,7 +3310,7 @@ static size_t ios_pool_alloc_range_ex( size_t alloc_size, size_t pool_limit,
             now = time( NULL );
         }
         if (waited)
-            dprintf(2, "[pool-big] madeira-bcd waited %d00 ms for the slot's reuse grace\n", waited);
+            dprintf(2, "[pool-big] madeira-cmp waited %d00 ms for the slot's reuse grace\n", waited);
     }
     if (pool_limit && ios_pool_big_size && !ios_pool_big_taken && alloc_size >= IOS_POOL_BIG_MIN &&
         alloc_size <= ios_pool_big_size && now - ios_pool_big_freed_at >= IOS_POOL_REUSE_GRACE_SEC &&
@@ -3319,11 +3319,11 @@ static size_t ios_pool_alloc_range_ex( size_t alloc_size, size_t pool_limit,
         off = ios_pool_big_off;
         ios_pool_big_taken = 1;
         ios_pool_last_alloc_reused = 0;
-        dprintf(2, "[pool-big] madeira-bcd 0x%lx bytes placed in the big-image slot at off 0x%lx (bump=0x%lx)\n",
+        dprintf(2, "[pool-big] madeira-cmp 0x%lx bytes placed in the big-image slot at off 0x%lx (bump=0x%lx)\n",
                 (unsigned long)alloc_size, (unsigned long)off, (unsigned long)jit_pool_offset);
     }
     else if (pool_limit && ios_pool_big_size && alloc_size >= IOS_POOL_BIG_MIN)
-        dprintf(2, "[pool-big] madeira-bcd 0x%lx bytes: slot %s -- normal placement\n", (unsigned long)alloc_size,
+        dprintf(2, "[pool-big] madeira-cmp 0x%lx bytes: slot %s -- normal placement\n", (unsigned long)alloc_size,
                 ios_pool_big_taken ? "taken" : alloc_size > ios_pool_big_size ? "too small"
                 : now - ios_pool_big_freed_at < IOS_POOL_REUSE_GRACE_SEC ? "in its reuse grace" : "out of reach");
     if (pool_limit && off == (size_t)-1)
@@ -4361,7 +4361,7 @@ static void ios_tail_carves_owner_died( void *peb )
     pthread_mutex_unlock( &ios_tail_carve_lock );
     if (n)
         dprintf( 2, "[jit-pool] RECLAIM peb=%p: %u FEX code buffer(s) 0x%lx bytes retired to the carve free-list, "
-                    "reusable after %ds once no thread runs in them (madeira-bcd)\n",
+                    "reusable after %ds once no thread runs in them (madeira-cmp)\n",
                  peb, n, (unsigned long)bytes, IOS_POOL_REUSE_GRACE_SEC );
 }
 
@@ -14947,7 +14947,7 @@ void ios_jit_reclaim_process( void *peb )
             ios_pool_big_freed_at = time( NULL );
             total += size;
             ranges++;
-            dprintf(2, "[pool-big] madeira-bcd slot freed by peb=%p (off 0x%lx size 0x%lx), reusable after %ds\n",
+            dprintf(2, "[pool-big] madeira-cmp slot freed by peb=%p (off 0x%lx size 0x%lx), reusable after %ds\n",
                     peb, (unsigned long)off, (unsigned long)size, IOS_POOL_REUSE_GRACE_SEC);
             ios_pool_ledger[i] = ios_pool_ledger[--ios_pool_ledger_count];
             continue;
@@ -19008,7 +19008,7 @@ static void ios_sc_render_handler_patch( char *base, SIZE_T total_size, const IM
         !ios_sc_path_is_helper( nt_name->Buffer, nt_name->Length / sizeof(WCHAR) )) return;
     if ((why = ios_sch_mismatch( base, total_size, nt, sec, &build, &vtbase )))
     {
-        dprintf( 2, "[sc-rph] madeira-bcd: SocialClubHelper.exe at %p (TimeDateStamp 0x%08x, SizeOfImage 0x%x) "
+        dprintf( 2, "[sc-rph] madeira-cmp: SocialClubHelper.exe at %p (TimeDateStamp 0x%08x, SizeOfImage 0x%x) "
                     "not patched: %s -- its pages get no renderer bridge under --single-process (the launcher "
                     "times out loading them)\n", base, (unsigned int)nt->FileHeader.TimeDateStamp,
                  (unsigned int)nt->OptionalHeader.SizeOfImage, why );
@@ -19045,7 +19045,7 @@ static void ios_sc_render_handler_patch( char *base, SIZE_T total_size, const IM
     }
     ((ULONG64 *)(base + build->vt_browser))[IOS_SCH_SLOT_RENDERER] = vtbase + build->thunk;
     ((ULONG64 *)(base + build->vt_rph))[0] = vtbase + build->loop_init;
-    dprintf( 2, "[sc-rph] madeira-bcd: SocialClubHelper.exe at %p (TimeDateStamp 0x%08x, vtable base 0x%llx): the "
+    dprintf( 2, "[sc-rph] madeira-cmp: SocialClubHelper.exe at %p (TimeDateStamp 0x%08x, vtable base 0x%llx): the "
                 "browser app now hands out its renderer app's CefRenderProcessHandler (thunk guest 0x%llx) -- the "
                 "page bridge runs under --single-process; renderer MessageLoop adapter installed (CEF task, callback "
                 "view base 0x%llx, 10 ms delay, 32-work budget); renderer startup drains its own TLS loop; %s%s "
@@ -21387,7 +21387,7 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                     /* 1 puts the existing image slot below the native hole; 0/default keeps it above. */
                     const char *lower = getenv( "MADEIRA_POOL_BIG_SLOT_BELOW" );
                     if (big && *big && strtoul( big, NULL, 10 ) && ios_jit_hole2_end > ios_jit_hole2_off)
-                        dprintf( 2, "[pool-big] madeira-bcd MADEIRA_POOL_BIG_SLOT_MB=%s ignored: the pool has a second "
+                        dprintf( 2, "[pool-big] madeira-cmp MADEIRA_POOL_BIG_SLOT_MB=%s ignored: the pool has a second "
                                  "hole (pool-mid), the slot is laid out against one\n", big );
                     else if (big && *big && strtoul( big, NULL, 10 ))
                     {
@@ -21412,7 +21412,7 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                             ios_pool_big_size = want;
                             ios_jit_hole_off_eff = skip_off;
                             ios_jit_hole_end_eff = skip_end;
-                            dprintf( 2, "[pool-big] madeira-bcd slot [0x%lx,0x%lx) (%lu MB) %s the hole for one "
+                            dprintf( 2, "[pool-big] madeira-cmp slot [0x%lx,0x%lx) (%lu MB) %s the hole for one "
                                      "image of %u MB or more; ordinary runs below=%lu MB above=%lu MB\n",
                                      (unsigned long)slot, (unsigned long)(slot + want),
                                      (unsigned long)(want >> 20), below ? "below" : "above", IOS_POOL_BIG_MIN >> 20,
@@ -21420,7 +21420,7 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                                      (unsigned long)((jit_pool_size - ios_jit_hole_end_eff) >> 20) );
                         }
                         else
-                            dprintf( 2, "[pool-big] madeira-bcd MADEIRA_POOL_BIG_SLOT_MB=%s ignored: %s\n", big,
+                            dprintf( 2, "[pool-big] madeira-cmp MADEIRA_POOL_BIG_SLOT_MB=%s ignored: %s\n", big,
                                      ios_jit_hole_end <= ios_jit_hole_off ? "needs pool-split = 1 (no hole)"
                                      : want < IOS_POOL_BIG_MIN ? "smaller than 64 MB"
                                      : "larger than the run above the hole" );
@@ -21470,21 +21470,21 @@ static inline int mprotect_exec( void *base, size_t size, int unix_prot )
                             ios_jit_low_rw_global = lrw;
                             __sync_synchronize();
                             ios_jit_low_size_global = (size_t)lsz;
-                            dprintf( 2, "[pool-low] madeira-bcd region C RX [0x%llx,0x%llx) RW [%p,%p) (%llu MB) at the "
+                            dprintf( 2, "[pool-low] madeira-cmp region C RX [0x%llx,0x%llx) RW [%p,%p) (%llu MB) at the "
                                      "pool's RX->RW distance: FEX code buffers are carved here first, the pool "
                                      "tail takes over when it is full; WoW64 processes keep the tail\n",
                                      (unsigned long long)lrx, (unsigned long long)(lrx + lsz), (void *)lrw,
                                      (void *)(lrw + (uintptr_t)lsz), (unsigned long long)(lsz >> 20) );
                         }
                         else
-                            dprintf( 2, "[pool-low] madeira-bcd WINE_IOS_JIT_TAIL_REGION=%s ignored: region C is not "
+                            dprintf( 2, "[pool-low] madeira-cmp WINE_IOS_JIT_TAIL_REGION=%s ignored: region C is not "
                                      "mapped as expected (RX max=0x%x at 0x%llx, RW prot=0x%x at 0x%llx) or its RW "
                                      "alias is not at the pool's distance -- code buffers stay in the pool tail\n",
                                      low, ix.max_protection, (unsigned long long)qx, iw.protection,
                                      (unsigned long long)qw );
                     }
                     else if (low && *low)
-                        dprintf( 2, "[pool-low] madeira-bcd WINE_IOS_JIT_TAIL_REGION=%s ignored: not a page-aligned "
+                        dprintf( 2, "[pool-low] madeira-cmp WINE_IOS_JIT_TAIL_REGION=%s ignored: not a page-aligned "
                                  "region of 16 MB or more below the pool [%p,+0x%lx) -- code buffers stay in the "
                                  "pool tail\n", low, jit_rx_base, (unsigned long)jit_pool_size );
                 }
@@ -32492,7 +32492,7 @@ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, UL
         {
             static int kept;
             if (kept < 12 && ++kept <= 12)
-                dprintf( 2, "[stack-floor] madeira-bcd #%d thread stack reserve 0x%lx -> 0x%lx "
+                dprintf( 2, "[stack-floor] madeira-cmp #%d thread stack reserve 0x%lx -> 0x%lx "
                             "(the program is in MADEIRA_SMALL_STACK_EXES)\n",
                          kept, (unsigned long)size, (unsigned long)max( size, min_size ) );
             size = max( size, min_size );
@@ -38627,7 +38627,7 @@ retry_code_carve_reuse:
                 retired_busy = 1;
                 if (++busy_n <= 32)
                     dprintf(2, "[jit-pool] tail REUSE skipped rx=%p size=0x%lx: a thread runs in this dead process's "
-                            "buffer, or a thread's state could not be read (madeira-bcd)\n", busy_rx, (unsigned long)busy_size);
+                            "buffer, or a thread's state could not be read (madeira-cmp)\n", busy_rx, (unsigned long)busy_size);
                 goto retry_code_carve_reuse;
             }
             if (best != ~0u)
@@ -38663,7 +38663,7 @@ retry_code_carve_reuse:
             if (alloc_size > tail_cap && !low_fits)
             {
                 dprintf(2, "[jit-pool] tail CAP: refusing 0x%lx (cap 0x%lx, tail_resv=0x%lx): the dead process's "
-                        "buffer it counted on is still in use (madeira-bcd)\n", (unsigned long)alloc_size,
+                        "buffer it counted on is still in use (madeira-cmp)\n", (unsigned long)alloc_size,
                         (unsigned long)tail_cap, (unsigned long)ios_jit_tail_reserved);
                 return STATUS_NO_MEMORY;
             }
@@ -39782,7 +39782,7 @@ NTSTATUS WINAPI NtFreeVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T *si
                 static unsigned foreign_n;
                 if (++foreign_n <= 16)
                     dprintf(2, "[jit-pool] tail FREE REFUSED rx=%p size=0x%lx: released by peb=%p, owned by "
-                               "peb=%p (madeira-bcd)\n", base, (unsigned long)ios_tail_carves[i].size,
+                               "peb=%p (madeira-cmp)\n", base, (unsigned long)ios_tail_carves[i].size,
                             caller_peb, ios_tail_carves[i].peb);
                 carve_size = 0;
                 break;

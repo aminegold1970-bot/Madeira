@@ -106,7 +106,7 @@ enum BCDLaunch {
         }
         let program = path.split(separator: "\\").last.map(String.init) ?? path
         let cardLog = card.map { $0.id + " " + $0.vendorHex + ":" + $0.deviceHex } ?? "-"
-        LogStore.shared.log("[bcd] library launch \(program): avx=\(LibraryPrefs.avx(path) ? 1 : 0) "
+        LogStore.shared.log("[compat] library launch \(program): avx=\(LibraryPrefs.avx(path) ? 1 : 0) "
                             + "wine-vcrt=\(LibraryPrefs.wineVCRT(path) ? 1 : 0) nvidia=\(nvidia ? 1 : 0) "
                             + "older-nvidia=\(olderNvidia ? 1 : 0) gpu-card=\(cardLog) "
                             + "japanese=\(LibraryPrefs.japanese(path) ? 1 : 0) "

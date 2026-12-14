@@ -100,7 +100,7 @@ enum AutoTuneCore {
         "lines": [{"key": "pool-split", "value": "1", "plain": "A bigger JIT memory pool for this game."},
                   {"key": "env.MADEIRA_X64_IMAGE_NOCOPY", "value": "1", "plain": "Does not copy pure 64-bit DLLs into the JIT pool."}],
         "reason": "The game ran out of JIT memory, so Madeira gave it a bigger pool.",
-        "evidence": ["Slay the Spire 2 and Satisfactory (jit-pool-auto, LibraryBCD.swift): [jit-pool] EXHAUSTED before the logo, fixed by these two lines",
+        "evidence": ["Slay the Spire 2 and Satisfactory (jit-pool-auto): [jit-pool] EXHAUSTED before the logo, fixed by these two lines",
                      "Cyberpunk 2077 (0.2.181 iPad, madeira-last-game-log_cyberpunk-14-12.txt): the same two lines were in the config and redprelauncher.exe crashed in PocoFoundation.dll; without NOCOPY it reached the title"]
       }
     ]

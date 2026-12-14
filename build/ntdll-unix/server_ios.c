@@ -3123,12 +3123,12 @@ static void ios_fps_gov_step( uint64_t now, double dt_ms, double mj, uint64_t pr
         {
             ios_fps_cap = fixed;
             ios_fps_gov_armed = 1;
-            wine_log_write( "[fps-gov] madeira-bcd fixed frame cap: %d fps (MADEIRA_FPS_CAP)", fixed );
+            wine_log_write( "[fps-gov] madeira-cmp fixed frame cap: %d fps (MADEIRA_FPS_CAP)", fixed );
         }
         else if (target_mw)
         {
             ios_fps_gov_armed = 1;
-            wine_log_write( "[fps-gov] madeira-bcd on: process CPU power held at %d mW while a game presents, by a frame "
+            wine_log_write( "[fps-gov] madeira-cmp on: process CPU power held at %d mW while a game presents, by a frame "
                             "cap of %d..%d fps (band %d mJ; MADEIRA_FPS_GOV_MW, _MIN, _MAX, _BAND_MJ)",
                             target_mw, ios_fps_steps[lo], ios_fps_steps[hi], band_mj );
         }
@@ -3420,7 +3420,7 @@ static void ios_power_probe_tick( const char *wall, uint64_t now_ns, double dt_m
     {
         ios_pp_init();
         ios_pp.last_ns = now_ns;
-        wine_log_write( "[power] madeira-bcd probe on (MADEIRA_POWER_PROBE): coalition %#llx (%s), IOReport %s, battery %s",
+        wine_log_write( "[power] madeira-cmp probe on (MADEIRA_POWER_PROBE): coalition %#llx (%s), IOReport %s, battery %s",
                         (unsigned long long)ios_pp.cid, ios_pp.cru_fn ? "reader found" : "no reader",
                         ios_pp.ior_sub ? "subscribed" : "not subscribed", ios_pp.battery ? "entry found" : "no entry" );
     }
@@ -8078,7 +8078,7 @@ void server_init_process_done(void)
                 wine_log_write("[probes] MADEIRA_PROBES=%s: thread sampler, guest RIP profile and W-thread profiler off%s",
                                probes_env, probes ? "; [xp] counters stay" : "; [xp] counters off too");
             if (ios_lean_diag)
-                wine_log_write("[lean-diag] madeira-bcd MADEIRA_LEAN_DIAG=%s: [thread-sample] bursts, guest RIP profile ([rip-profile], "
+                wine_log_write("[lean-diag] madeira-cmp MADEIRA_LEAN_DIAG=%s: [thread-sample] bursts, guest RIP profile ([rip-profile], "
                                "[cpu-split]) and [wprof] off; [sync-census] every 20 s and [xp]/[xp-t]/[xp-api] every 250 ms / 1 s as "
                                "before; the warmer's memory walks every ~10 min", lean_env);
             ios_frame_stats_arm();   /* [frame]: off unless MADEIRA_FRAME_STATS is set */

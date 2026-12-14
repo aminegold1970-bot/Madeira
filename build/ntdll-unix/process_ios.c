@@ -2389,7 +2389,7 @@ NTSTATUS WINAPI NtCreateUserProcess( HANDLE *process_handle_ptr, HANDLE *thread_
                     }
                     if (j == bl)
                     {
-                        dprintf(2, "[proc-gate] madeira-bcd REFUSING spawn of %s (MADEIRA_SPAWN_BLOCK %.*s)\n",
+                        dprintf(2, "[proc-gate] madeira-cmp REFUSING spawn of %s (MADEIRA_SPAWN_BLOCK %.*s)\n",
                                 debugstr_us( &params->ImagePathName ), bl, list );
                         return STATUS_ACCESS_DENIED;
                     }

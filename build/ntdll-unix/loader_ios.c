@@ -1630,7 +1630,7 @@ static int ios_rtcs_admit( const char *str, unsigned int len )
         {
             char note[256];
             int n = snprintf( note, sizeof(note),
-                              "[rtcs-cap] madeira-bcd v1: %llu '[rtcs] pre' lines left out since the last note "
+                              "[rtcs-cap] madeira-cmp v1: %llu '[rtcs] pre' lines left out since the last note "
                               "(%llu seen, %llu left out; %d per second per thread kept; "
                               "MADEIRA_RTCS_LOG=all prints every line)\n",
                               unnoted, __atomic_load_n( &ios_rtcs_seen, __ATOMIC_RELAXED ),

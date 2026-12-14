@@ -915,7 +915,7 @@ index cdbdf3183a2fdc508957851ea200b9d1db734960..0534d5b9bc3f2d2c25a5d96d82b9424d
 @@ -2053,6 +2114,10 @@ NTSTATUS ProcessInit() {
      const char* SmcFastOpt = getenv("MADEIRA_FEX_SMC_FASTPATH");
      IosSmcFastPath = !(SmcFastOpt && strcmp(SmcFastOpt, "0") == 0);
-     LogMan::Msg::IFmt("FEX: smc-store-fastpath-v1 madeira-bcd enabled={}", IosSmcFastPath);
+     LogMan::Msg::IFmt("FEX: smc-store-fastpath-v1 madeira-cmp enabled={}", IosSmcFastPath);
 +    /* madeira [smc-simd-decline] ml-erE389: MADEIRA_FEX_SMC_SIMD_DECLINE=0 sends SIMD stores to HandleUnalignedAccess again. */
 +    const char* SmcSimdOpt = getenv("MADEIRA_FEX_SMC_SIMD_DECLINE");
 +    IosSmcSimdDecline = !(SmcSimdOpt && strcmp(SmcSimdOpt, "0") == 0);

@@ -1926,7 +1926,6 @@ extension GameRecommendations {
         env.MADEIRA_EC_HOOK_TRACE = 0
         pool-split = 1
         env.MADEIRA_POINTER_RAW_LOOK = 1
-        env.MADEIRA_CS2_VOLATILE_STRIP = 1
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2

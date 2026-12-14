@@ -3542,7 +3542,7 @@ static int mad_readback_swap_on(void) {
     static int on = -1;
     if (on < 0) {
         on = mad_cfg_int_pe("readback-swap", 1) ? 1 : 0;   /* fix attempt: 0 = READBACK buffers on Metal-owned storage, not the file tier (UPLOAD buffers stay there) */
-        if (!on) d3d12_log("[madeira-d3d12] madeira-bcd readback-swap = 0: READBACK buffers on Metal-owned storage, UPLOAD buffers as upload-swap says\n");
+        if (!on) d3d12_log("[madeira-d3d12] madeira-cmp readback-swap = 0: READBACK buffers on Metal-owned storage, UPLOAD buffers as upload-swap says\n");
     }
     return on;
 }
@@ -4566,7 +4566,7 @@ static int mad_dxil_dump_wanted(const char *name) {
         if (g_dxil_dump_state < 0) {
             g_dxil_dump[0] = 0;
             mad_cfg_str_pe("dxil-dump", g_dxil_dump, sizeof g_dxil_dump);   /* diagnostic: log the bytecode of pipelines with these entry names */
-            if (g_dxil_dump[0]) d3d12_log("[dxil-dump] madeira-bcd: pipelines with entry %s get every stage's bytecode logged (madeira.cfg dxil-dump)\n", g_dxil_dump);
+            if (g_dxil_dump[0]) d3d12_log("[dxil-dump] madeira-cmp: pipelines with entry %s get every stage's bytecode logged (madeira.cfg dxil-dump)\n", g_dxil_dump);
             g_dxil_dump_state = g_dxil_dump[0] ? 1 : 0;
         }
         ReleaseSRWLockExclusive(&g_dxil_dump_lock);
@@ -5117,7 +5117,7 @@ static int mad_scbv_on(void) {
         long long v = mad_cfg_int_pe("static-cbv", 0);   /* fix: a draw's single-descriptor CBV table ranges are read when it is recorded (vkd3d-proton's hoisting); 1 = not VOLATILE ones, 2 = all, 3 = count only */
         g_scbv_on = v >= 1 && v <= 3 ? (int)v : 0;
         if (g_scbv_on)
-            d3d12_log("[static-cbv] madeira-bcd static-cbv = %d: single-descriptor CBV table ranges are latched when a draw or dispatch is recorded; %s\n",
+            d3d12_log("[static-cbv] madeira-cmp static-cbv = %d: single-descriptor CBV table ranges are latched when a draw or dispatch is recorded; %s\n",
                       g_scbv_on, g_scbv_on == 1 ? "the GPU reads a copy of the table with the ranges not marked VOLATILE as recorded"
                                  : g_scbv_on == 2 ? "the GPU reads a copy of the table with all of them as recorded"
                                                   : "only counted (rendering unchanged)");
@@ -5355,13 +5355,13 @@ static void mad_sync_diag_load(void) {
     g_pso_first = pf ? 1 : 0;
     g_present_min_ms = pm <= 0 ? 0u : pm > 2000 ? 2000u : (UINT)pm;
     if (g_fence_strict || g_upload_guard || g_desc_guard || g_cbv_snap || g_qtrace)
-        d3d12_log("[sync-diag] madeira-bcd DIAGNOSTIC: fence-strict=%d upload-guard=%d (%u bytes a range) desc-guard=%d cbv-snapshot=%u bytes queue-trace=%d\n",
+        d3d12_log("[sync-diag] madeira-cmp DIAGNOSTIC: fence-strict=%d upload-guard=%d (%u bytes a range) desc-guard=%d cbv-snapshot=%u bytes queue-trace=%d\n",
                   g_fence_strict, g_upload_guard, g_ug_bytes, g_desc_guard, g_cbv_snap, g_qtrace);
     if (g_ic_frames)
-        d3d12_log("[ind-count] madeira-bcd DIAGNOSTIC: %d frames from present #%llu; every encoder with indirect commands gets a blit pass after it\n",
+        d3d12_log("[ind-count] madeira-cmp DIAGNOSTIC: %d frames from present #%llu; every encoder with indirect commands gets a blit pass after it\n",
                   g_ic_frames, (unsigned long long)g_ic_from);
     if (g_gpu_sync || g_pso_first || g_present_min_ms)
-        d3d12_log("[sync-diag] madeira-bcd DIAGNOSTIC: gpu-sync=%d pso-first-use=%d present-min-ms=%u\n", g_gpu_sync, g_pso_first, g_present_min_ms);
+        d3d12_log("[sync-diag] madeira-cmp DIAGNOSTIC: gpu-sync=%d pso-first-use=%d present-min-ms=%u\n", g_gpu_sync, g_pso_first, g_present_min_ms);
     MemoryBarrier();
     g_sd_state = (g_fence_strict || g_upload_guard || g_desc_guard || g_cbv_snap || g_qtrace || g_ic_frames ||
                   g_gpu_sync || g_pso_first || g_present_min_ms) ? 1 : 0;
@@ -7352,7 +7352,7 @@ static void mad_skin_load(void) {
         g_skin_dump = mad_cfg_int_pe("skin-dump", 0) ? 1 : 0;           /* the first window's first two frames: what the compute skinning read and wrote, whole, as base64 */
         if (g_skin_dump) g_sk_bytes = 24u << 20;
         if (g_skin_trace) g_dxil_dump_big = 1;
-        d3d12_log("[skin-check] madeira-bcd DIAGNOSTIC: windows of %d frames, one every %d presents once a draw reads a "
+        d3d12_log("[skin-check] madeira-cmp DIAGNOSTIC: windows of %d frames, one every %d presents once a draw reads a "
                   "GPU-written vertex buffer; those draws, the dispatches that fed them, %s and the shaders' bytecode are "
                   "logged (madeira.cfg skin-check / skin-check-every / skin-check-capture; 0 = off)\n", n, g_skin_every,
                   g_skin_cap_on ? "32 KB of each such stream" : "no stream copies (skin-check-capture = 0)");
@@ -8733,7 +8733,7 @@ static void mad_skip_ps_load(void) {
         if (g_skip_ps_cycle < 0) g_skip_ps_cycle = 0;
         g_skip_ps_t0 = GetTickCount64();
         if (n)
-            d3d12_log("[skip-ps] madeira-bcd DIAGNOSTIC: %d shader name(s) (first '%s'), %s; their draws are dropped "
+            d3d12_log("[skip-ps] madeira-cmp DIAGNOSTIC: %d shader name(s) (first '%s'), %s; their draws are dropped "
                       "(madeira.cfg skip-ps / skip-ps-cycle; remove both for normal rendering)\n", n, g_skip_ps_tok[0],
                       g_skip_ps_cycle ? "rotating one at a time with a phase of nothing skipped" : "all of them, all the time");
         g_skip_ps_state = n ? 1 : 0;
@@ -9579,12 +9579,12 @@ static void mad_vt_load(void) {
     if (g_vt_on >= 0) return;
     g_rbf_on = mad_cfg_int_pe("readback-far", 0) ? 1 : 0;   /* experiment: the CPU-culling depth readback (R32_FLOAT mip >= 1 of a 4+-mip texture, at most 64x64) is filled with 4096 instead of copied: the game culls nothing */
     if (g_rbf_on)
-        d3d12_log("[vis-trace] madeira-bcd readback-far = 1 (EXPERIMENT): depth-pyramid readbacks are filled with 4096, so the game's "
+        d3d12_log("[vis-trace] madeira-cmp readback-far = 1 (EXPERIMENT): depth-pyramid readbacks are filled with 4096, so the game's "
                   "occlusion culling culls nothing\n");
     MemoryBarrier();
     g_vt_on = mad_cfg_int_pe("vis-trace", 0) ? 1 : 0;   /* diagnostic: per present, draws / dispatches / indices, and the depth-pyramid readback the game culls with as the GPU wrote it */
     if (g_vt_on)
-        d3d12_log("[vis-trace] madeira-bcd DIAGNOSTIC vis-trace = 1: one line per present (draws, dispatches, pyramid readbacks)\n");
+        d3d12_log("[vis-trace] madeira-cmp DIAGNOSTIC vis-trace = 1: one line per present (draws, dispatches, pyramid readbacks)\n");
 }
 static void mad_vt_draw(const struct mad_exec *e, const struct mad_cmd *c) {
     UINT64 n;
@@ -12506,12 +12506,12 @@ static HRESULT STDMETHODCALLTYPE device_CheckFeatureSupport_logged(ID3D12Device 
         if (InterlockedIncrement(&fmt_lines) <= 400) {
             if (feature == D3D12_FEATURE_FORMAT_SUPPORT && size >= sizeof(D3D12_FEATURE_DATA_FORMAT_SUPPORT)) {
                 const D3D12_FEATURE_DATA_FORMAT_SUPPORT *f = data;
-                d3d12_log("[d3d12-caps] madeira-bcd FORMAT_SUPPORT format %u -> 0x%08lx support1 0x%08x support2 0x%08x\n",
+                d3d12_log("[d3d12-caps] madeira-cmp FORMAT_SUPPORT format %u -> 0x%08lx support1 0x%08x support2 0x%08x\n",
                           (unsigned)f->Format, (unsigned long)hr, (unsigned)f->Support1, (unsigned)f->Support2);
             } else if (feature == D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS &&
                        size >= sizeof(D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS)) {
                 const D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS *m = data;
-                d3d12_log("[d3d12-caps] madeira-bcd MSAA format %u x%u -> 0x%08lx levels %u\n",
+                d3d12_log("[d3d12-caps] madeira-cmp MSAA format %u x%u -> 0x%08lx levels %u\n",
                           (unsigned)m->Format, (unsigned)m->SampleCount, (unsigned long)hr, (unsigned)m->NumQualityLevels);
             }
         }
@@ -12526,7 +12526,7 @@ static HRESULT STDMETHODCALLTYPE device_CheckFeatureSupport_logged(ID3D12Device 
             hex[2 * i + 1] = digits[((const unsigned char *)data)[i] & 15];
         }
         hex[2 * n] = 0;
-        d3d12_log("[d3d12-caps] madeira-bcd CheckFeatureSupport(feature %u, %u bytes) -> 0x%08lx %s\n",
+        d3d12_log("[d3d12-caps] madeira-cmp CheckFeatureSupport(feature %u, %u bytes) -> 0x%08lx %s\n",
                   (unsigned)feature, size, (unsigned long)hr, hex);
     }
     return hr;
@@ -13143,7 +13143,7 @@ static int mad_typed_uav_atomic(void) {
     static int on = -1;
     if (on < 0) {
         on = mad_cfg_int_pe("typed-uav-atomic", 0) ? 1 : 0;   /* fix attempt: R32 UAV texture-buffer views (RWBuffer<uint>, UAV counters) get ShaderAtomic usage */
-        if (on) d3d12_log("[madeira-d3d12] madeira-bcd typed-uav-atomic = 1: R32 UAV texture-buffer views (RWBuffer<uint>, UAV counters) get ShaderAtomic usage\n");
+        if (on) d3d12_log("[madeira-d3d12] madeira-cmp typed-uav-atomic = 1: R32 UAV texture-buffer views (RWBuffer<uint>, UAV counters) get ShaderAtomic usage\n");
     }
     return on;
 }
@@ -13218,10 +13218,10 @@ static int mad_tv_mode(void) {
         long long v = mad_cfg_int_pe("typed-view-align", 0);   /* fix: texture-buffer views start at their first element (4, probed) or at a 16- or 256-byte boundary, instead of 64 */
         int a = v == 4 || v == 16 || v == 256 ? (int)v : 64;
         if (a == 4)
-            d3d12_log("[typed-view] madeira-bcd typed-view-align = 4: typed-buffer views start exactly at their first element where "
+            d3d12_log("[typed-view] madeira-cmp typed-view-align = 4: typed-buffer views start exactly at their first element where "
                       "a probe shows Metal reads such textures right, else at a 16-byte boundary\n");
         else if (a != 64)
-            d3d12_log("[typed-view] madeira-bcd typed-view-align = %d: typed-buffer views start at a %d-byte boundary, never below "
+            d3d12_log("[typed-view] madeira-cmp typed-view-align = %d: typed-buffer views start at a %d-byte boundary, never below "
                       "Metal's minimum for the format, instead of 64\n", a, a);
         g_tv_align = a;
     }
@@ -13353,7 +13353,7 @@ static int mad_vc_on(void) {
     if (g_view_census < 0) {
         g_view_census = mad_cfg_int_pe("view-census", 0) ? 1 : 0;   /* diagnostic: name typed-buffer views that fall back or are cut short, and views past their resource */
         if (g_view_census)
-            d3d12_log("[view-census] madeira-bcd DIAGNOSTIC: typed-buffer views that fall back to plain descriptors or are cut short, "
+            d3d12_log("[view-census] madeira-cmp DIAGNOSTIC: typed-buffer views that fall back to plain descriptors or are cut short, "
                       "and views past the end of their resource, are counted and named (madeira.cfg view-census)\n");
     }
     return g_view_census > 0;
@@ -13436,7 +13436,7 @@ static int mad_tvs_on(void) {
     if (g_tvs_on < 0) {
         g_tvs_on = mad_cfg_int_pe("typed-view-shadow", 0) ? 1 : 0;   /* fix: a typed SRV of UPLOAD memory that starts off a 16-byte boundary reads a 16-byte-aligned copy of its bytes, refreshed at every ExecuteCommandLists */
         if (g_tvs_on)
-            d3d12_log("[typed-view] madeira-bcd typed-view-shadow = 1: typed SRVs of UPLOAD memory that start off a 16-byte boundary read an aligned "
+            d3d12_log("[typed-view] madeira-cmp typed-view-shadow = 1: typed SRVs of UPLOAD memory that start off a 16-byte boundary read an aligned "
                       "copy of their bytes, refreshed at every ExecuteCommandLists\n");
     }
     return g_tvs_on;
@@ -13897,7 +13897,7 @@ static int mad_raw_typed_on(void) {
     if (g_raw_typed < 0) {
         g_raw_typed = mad_cfg_int_pe("d3d12-raw-typed-views", 0) ? 1 : 0;
         if (g_raw_typed)
-            d3d12_log("[raw-typed] madeira-bcd: raw and structured buffer views also carry a texture-buffer view "
+            d3d12_log("[raw-typed] madeira-cmp: raw and structured buffer views also carry a texture-buffer view "
                       "(madeira.cfg d3d12-raw-typed-views)\n");
     }
     return g_raw_typed > 0;
@@ -17192,7 +17192,7 @@ static void mad_sampler_red_load(void) {
     g_smp_census = mad_cfg_int_pe("sampler-census", 0) ? 1 : 0;   /* diagnostic: log every distinct sampler filter value once with its Metal mapping */
     g_smp_red = v >= 1 && v <= 3 ? (int)v : 0;
     if (g_smp_red || g_smp_census)
-        d3d12_log("[sampler] madeira-bcd sampler-reduction=%d sampler-census=%d\n", g_smp_red, g_smp_census);
+        d3d12_log("[sampler] madeira-cmp sampler-reduction=%d sampler-census=%d\n", g_smp_red, g_smp_census);
 }
 static void mad_sampler_log(const struct WMTSamplerInfo *si, UINT filter, UINT cmp, const char *who) {
     static const char *const red[4] = { "standard", "comparison", "MINIMUM", "MAXIMUM" };

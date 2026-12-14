@@ -5075,7 +5075,7 @@ static void *ios_mach_exception_thread( void *arg )
                                 __darwin_arm_thread_state64_set_pc_fptr(state, (void *)(uintptr_t)(fault_pc - 4));
                             if (n <= 16 || (n % 256) == 0)
                                 dprintf(STDERR_FILENO,
-                                        "[mach_exc] UNALIGNED-REPATCHED madeira-bcd #%d pc=0x%llx insn=0x%08x addr=0x%llx "
+                                        "[mach_exc] UNALIGNED-REPATCHED madeira-cmp #%d pc=0x%llx insn=0x%08x addr=0x%llx "
                                         "-- rewritten by a concurrent fault, re-run%s\n",
                                         n, (unsigned long long)fault_pc, insn, (unsigned long long)fault_addr,
                                         resume < 0 ? " from the barrier" : "");
@@ -5414,7 +5414,7 @@ static void *ios_mach_exception_thread( void *arg )
                                 int n = __sync_add_and_fetch(&lse_count, 1);
                                 if (n <= 8 || (n % 256) == 0)
                                     dprintf(STDERR_FILENO,
-                                            "[mach_exc] UNALIGNED-LSE madeira-bcd #%d %s pc=0x%llx addr=0x%llx "
+                                            "[mach_exc] UNALIGNED-LSE madeira-cmp #%d %s pc=0x%llx addr=0x%llx "
                                             "size=%u old=0x%llx new=0x%llx\n",
                                             n, o3 ? "SWP" : (const char *[]){"LDADD","LDCLR","LDEOR","LDSET",
                                                                               "LDSMAX","LDSMIN","LDUMAX","LDUMIN"}[opc],
@@ -9249,7 +9249,7 @@ static int ios_emu_ret_fastpath_on(void)
         const char *e = getenv( "MADEIRA_EMU_RET_FASTPATH" );
         v = (e && e[0] == '1' && !e[1]) ? 1 : 0;
         if (__sync_bool_compare_and_swap( &state, -1, v ))
-            dprintf( 2, "[emu-ret-fastpath] rev=bcd-emu-ret-fastpath-1 %s\n",
+            dprintf( 2, "[emu-ret-fastpath] rev=compat-emu-ret-fastpath-1 %s\n",
                      v ? "on (MADEIRA_EMU_RET_FASTPATH=1)" : "off" );
     }
     return v;

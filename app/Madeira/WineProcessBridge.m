@@ -2123,7 +2123,7 @@ static void madeira_link_optin_dlls(NSFileManager *fm, NSString *prefix, NSStrin
     for (NSString *f in ecFiles) [ecLower addObject:f.lowercaseString];
 
     if (wty && wty[0] == '1')
-        dprintf(STDERR_FILENO, "[optin-dlls] MADEIRA_WINTYPES=1: wintypes.dll %s (BCD's switch; nothing to do)\n",
+        dprintf(STDERR_FILENO, "[optin-dlls] MADEIRA_WINTYPES=1: wintypes.dll %s (nothing to do)\n",
                 [ecLower containsObject:@"wintypes.dll"] ? "is already in every session's farm" : "is NOT in this build");
 
     NSMutableSet<NSString *> *wanted = [NSMutableSet set];
@@ -2206,7 +2206,7 @@ static void madeira_link_optin_dlls(NSFileManager *fm, NSString *prefix, NSStrin
             dprintf(STDERR_FILENO, "[optin-dlls] dbgcore: this build has Madeira's own dbgcore-optin.dll; turn it on with "
                     "its own switch (fix dbgcore-optin), not this list\n");
         else if ([patched containsObject:name])
-            dprintf(STDERR_FILENO, "[optin-dlls] %s: BCD runs a patched copy (%s-optin.dll) that this build does not "
+            dprintf(STDERR_FILENO, "[optin-dlls] %s: needs a patched copy (%s-optin.dll) that this build does not "
                     "have; the stock %s stays\n", name.UTF8String, name.UTF8String,
                     [ecLower containsObject:dll] ? dll.UTF8String : "none");
         else if ([ecLower containsObject:dll])

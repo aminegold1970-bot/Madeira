@@ -58,7 +58,7 @@ static int ios_audio_clock_guard_init(void)
         int expect = -1;
         v = (e && e[0] == '1' && !e[1]) ? 1 : 0;
         if (atomic_compare_exchange_strong(&g_clock_guard, &expect, v))
-            fprintf(stderr, "[ios_audio] clock-guard rev=bcd-audio-clock-guard-1 %s\n",
+            fprintf(stderr, "[ios_audio] clock-guard rev=compat-audio-clock-guard-1 %s\n",
                     v ? "on (MADEIRA_AUDIO_CLOCK_GUARD=1)" : "off");
     }
     return v;

@@ -20,7 +20,7 @@ start, sound devices are listed only when there are some); this one ended the wh
 
 The patch makes the DirectShow section behave like the others: when the device enumerator cannot be
 created, or the filter enumeration fails, the section stays empty (what it found so far is kept),
-Initialize goes on to the next section, and one ERR line says so ("[dxdiagn] madeira-bcd: ..."), because
+Initialize goes on to the next section, and one ERR line says so ("[dxdiagn] madeira-cmp: ..."), because
 the app runs with WINEDEBUG=err+all. Nothing else in the file changes; the file is built only into
 dxdiagn.dll, and BCD ships that only as an opt-in DLL.
 
@@ -36,7 +36,7 @@ import os
 import struct
 import sys
 
-MARKER = "dxdiagn-directshow-v1 madeira-bcd"
+MARKER = "dxdiagn-directshow-v1 madeira-cmp"
 FILE = "dlls/dxdiagn/provider.c"
 
 NOTICE_ANCHOR = '#include "dxdiag_private.h"\n'
@@ -58,7 +58,7 @@ EDITS = (
                           &IID_ICreateDevEnum, (void **)&pCreateDevEnum);
     if (FAILED(hr))
     {
-        ERR("[dxdiagn] madeira-bcd: no DirectShow device enumerator (%#lx); the DirectShow filters section stays empty (%s)\\n",
+        ERR("[dxdiagn] madeira-cmp: no DirectShow device enumerator (%#lx); the DirectShow filters section stays empty (%s)\\n",
             hr, madeira_dxdiagn_marker);
         return S_OK;
     }
@@ -74,7 +74,7 @@ EDITS = (
     ICreateDevEnum_Release(pCreateDevEnum);
     if (FAILED(hr))
     {
-        ERR("[dxdiagn] madeira-bcd: DirectShow filter enumeration failed (%#lx); the section keeps what it found\\n", hr);
+        ERR("[dxdiagn] madeira-cmp: DirectShow filter enumeration failed (%#lx); the section keeps what it found\\n", hr);
         return S_OK;
     }
     return hr;

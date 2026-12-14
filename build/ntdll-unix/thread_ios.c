@@ -1356,7 +1356,7 @@ void ios_eco_native_self( const char *who )
     }
     if (!on) return;
     r = pthread_set_qos_class_self_np( QOS_CLASS_UTILITY, 0 );
-    dprintf( 2, "[eco-native] madeira-bcd %s thread at utility QoS%s (MADEIRA_ECO_NATIVE)\n", who, r ? ": refused" : "" );
+    dprintf( 2, "[eco-native] madeira-cmp %s thread at utility QoS%s (MADEIRA_ECO_NATIVE)\n", who, r ? ": refused" : "" );
 }
 
 /* eco-prio: env.MADEIRA_ECO_PRIO = 1 or 2 (opt-in). With eco on
@@ -3033,7 +3033,7 @@ NTSTATUS WINAPI NtSuspendThread( HANDLE handle, ULONG *count )
             static LONG self_suspends;
             LONG n = InterlockedIncrement( &self_suspends );
             if (n <= 4 || !(n & (n - 1)))
-                dprintf( 2, "[self-suspend] madeira-bcd: tid=%04x suspended itself (#%d); waiting for the resume\n",
+                dprintf( 2, "[self-suspend] madeira-cmp: tid=%04x suspended itself (#%d); waiting for the resume\n",
                          (int)GetCurrentThreadId(), (int)n );
             server_select( NULL, 0, SELECT_INTERRUPTIBLE, 0, NULL, NULL );
         }

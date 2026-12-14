@@ -3114,7 +3114,7 @@ struct LibraryDetail: View {
         guard !moved.isEmpty else { return }
         entry.avx = nil; entry.reportNVIDIA = nil; entry.config = nil
         model.save(entry)
-        LogStore.shared.log("[bcd] \(entry.title): moved \(moved.joined(separator: ",")) into the game's own settings")
+        LogStore.shared.log("[compat] \(entry.title): moved \(moved.joined(separator: ",")) into the game's own settings")
     }
     /// madeira-bcd: a game seen for the first time gets Madeira's recommended settings,
     /// which this page then shows (GameRecommendationsApply.swift).
