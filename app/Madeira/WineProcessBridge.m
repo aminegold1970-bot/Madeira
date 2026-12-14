@@ -1910,19 +1910,21 @@ static NSString *madeira_wcp_stack(NSString *key, NSArray<NSString *> *needed, N
  * time). Wine finds a builtin two ways: a link in C:\windows\system32 (or sysx64), or WINEDLLPATH/<pe_dir>/<name>.
  * The farm passes skip the folder, so with the switch off neither way reaches the extras and a game sees exactly
  * the 184 set (a name that was "not found" on 184 is "not found" again).
- *   on (default): WINEDLLPATH gets the extras folder as a second entry, and its files are linked into
+ *   env.MADEIRA_EXTRA_MODULES = 1: WINEDLLPATH gets the extras folder as a second entry, and its files are linked into
  *                 system32 (ARM64EC session; an ARM64 session only where no file of that name exists, as the
  *                 cross-link pass did on 187) and sysx64. A real file (an installer's) is never replaced.
- *   env.MADEIRA_EXTRA_MODULES = 0 (a game's own config or madeira.cfg): no WINEDLLPATH entry, and links to the
+ *   default (or = 0): no WINEDLLPATH entry, and links to the
  *                 extras left by an earlier session are removed. */
 #define MADEIRA_EXTRA_MODULES_SUBDIR @"arm64ec-windows/extra-modules"
 static BOOL madeira_extra_modules_on(void)
 {
+    /* 205: OPT-IN. Hidden unless env.MADEIRA_EXTRA_MODULES = 1 (a game's own config or madeira.cfg), so the default
+     * is the module set the delivered 204 had. */
     char v[16];
     const char *e = getenv("MADEIRA_EXTRA_MODULES");
     if (e && *e) return !madeira_cfg_off_word(e);
     if (madeira_cfg_get("env.MADEIRA_EXTRA_MODULES", v, sizeof v) && v[0]) return !madeira_cfg_off_word(v);
-    return YES;
+    return NO;
 }
 
 /* The folder WINEDLLPATH names (Wine adds /arm64ec-windows itself), or nil when the build has no extras. */
@@ -1974,10 +1976,10 @@ static void madeira_link_extra_modules(NSFileManager *fm, NSString *prefix, NSSt
     }
     if (on)
         dprintf(STDERR_FILENO, "[extra-modules] rev=1 on: %lu extra DLLs/programs, linked system32 %d, sysx64 %d, "
-                "%d names already taken (left alone); env.MADEIRA_EXTRA_MODULES = 0 gives the 184 set\n",
+                "%d names already taken (left alone); env.MADEIRA_EXTRA_MODULES = 0 (the default) hides them\n",
                 (unsigned long)names.count, linked[0], linked[1], kept);
     else
-        dprintf(STDERR_FILENO, "[extra-modules] rev=1 off (MADEIRA_EXTRA_MODULES=0): %lu extra DLLs/programs hidden, "
+        dprintf(STDERR_FILENO, "[extra-modules] rev=1 off (default; MADEIRA_EXTRA_MODULES=1 shows them): %lu extra DLLs/programs hidden, "
                 "%d old links removed; Wine sees the 184 set\n", (unsigned long)names.count, removed);
 }
 

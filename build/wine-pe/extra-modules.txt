@@ -78,13 +78,10 @@ mapistub.dll
 mciavi32.dll
 mciqtz32.dll
 mf3216.dll
-mfasfsrcsnk.dll
 mferror.dll
 mfh264enc.dll
 mfmediaengine.dll
-mfmp4srcsnk.dll
 mfplay.dll
-mfsrcsnk.dll
 mfwmaaec.dll
 mgmtapi.dll
 mmcndmgr.dll
@@ -190,7 +187,6 @@ winbrand.dll
 windows.media.speech.dll
 windows.ui.xaml.dll
 windowscodecsext.dll
-winedmo.dll
 winemapi.dll
 winnls32.dll
 winprint.dll
