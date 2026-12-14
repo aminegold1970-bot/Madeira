@@ -908,6 +908,8 @@ OVERLAY = {
                 "note": "On (default): the About page shows the version and build number. 0: section hidden."},
     "env.MADEIRA_UPDATE_CHECK": {"category": "App & front end", "title": "Settings > About: check for a newer public build", "kind": "bool", "default": "1",
                 "note": "On (default): opening About fetches the public apps.json once and says if a newer build exists. 0: no network."},
+    "env.MADEIRA_EXTRA_MODULES": {"category": "Wine core (ntdll)", "title": "Extra Wine DLLs and programs (since 187)", "kind": "bool", "default": "1",
+                "note": "[extra-modules] on (default): the extra 64-bit Wine DLLs (about 207, e.g. quartz, mshtml, kerberos, gamingtcui) and programs (msiexec, regsvr32, rundll32 ...) that 184 did not have are visible to games. 0: hidden, so a game sees exactly the 184 set; links left by an earlier session are removed. Works in a game's own config or madeira.cfg."},
     "env.MADEIRA_ARIAL_FONT": {"category": "Wine core (ntdll)", "title": "Add an Arial-named fallback font", "kind": "bool", "default": "0",
                 "note": "Off (default). 1: copy the bundled Liberation Sans, renamed to the family Arial, into C:\\\\windows\\\\Fonts at launch unless a real Arial is there (RimWorld blank menu text). 0 does not remove copies already made."},
     "env.MADEIRA_CORE_FONTS": {"category": "Wine core (ntdll)", "title": "Add fonts with the common Windows font names", "kind": "choice", "default": "0",

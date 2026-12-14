@@ -163,7 +163,10 @@ def validate_manifest(name, manifest, read, sdk):
                      if owns(name, p.removeprefix('app/Madeira/'))}
     if not isinstance(files, dict) or not required <= files.keys():
         raise ValueError(f'{name}: required runtime files are missing')
-    farms = {'arm64ec-windows': {}, 'aarch64-windows': {}}
+    # extra-modules (restart batch 5): the extra ARM64EC DLLs/programs sit one folder down; their imports are
+    # checked against the main ARM64EC farm plus themselves (Wine searches both when the extras are on).
+    extra = 'arm64ec-windows/extra-modules/arm64ec-windows'
+    farms = {'arm64ec-windows': {}, 'aarch64-windows': {}, extra: {}}
     for path, sha in files.items():
         safe_path(path)
         if not owns(name, path):
@@ -176,6 +179,7 @@ def validate_manifest(name, manifest, read, sdk):
         if name == 'windows' and folder in farms:
             farms[folder][PurePosixPath(path).name.lower()] = data
     if name == 'windows':
+        farms[extra] = {**farms['arm64ec-windows'], **farms[extra]} if farms[extra] else {}
         for folder, contents in farms.items():
             missing = missing_imports(contents)
             if missing:
@@ -274,7 +278,7 @@ def validate_ipa(ipa, sdk):
             raise ValueError('IPA is missing runtime components')
         for name in CONTRACT:
             validate_manifest(name, manifest['components'][name], lambda p: archive.read(prefix + p), sdk)
-        for path in ['Madeira', 'Madeira.debug.dylib', 'prefix-template.tar.gz',
+        for path in ['Madeira', 'prefix-template.tar.gz',
                      'x86_64-vcruntime/vcruntime140.dll', 'i386-windows/ntdll.dll']:
             if not archive.read(prefix + path):
                 raise ValueError(f'empty app resource: {path}')

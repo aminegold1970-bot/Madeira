@@ -1904,6 +1904,83 @@ static NSString *madeira_wcp_stack(NSString *key, NSArray<NSString *> *needed, N
     return dir;
 }
 
+/* extra-modules (restart batch 5): the extra ARM64EC Wine DLLs and programs that builds 187-198 put straight into
+ * arm64ec-windows (PC steps 50 and 51: about 207 DLLs and 79 programs) live in their own folder,
+ * arm64ec-windows/extra-modules/arm64ec-windows/ (build/wine-pe/split-extra-modules.sh moves them there at build
+ * time). Wine finds a builtin two ways: a link in C:\windows\system32 (or sysx64), or WINEDLLPATH/<pe_dir>/<name>.
+ * The farm passes skip the folder, so with the switch off neither way reaches the extras and a game sees exactly
+ * the 184 set (a name that was "not found" on 184 is "not found" again).
+ *   on (default): WINEDLLPATH gets the extras folder as a second entry, and its files are linked into
+ *                 system32 (ARM64EC session; an ARM64 session only where no file of that name exists, as the
+ *                 cross-link pass did on 187) and sysx64. A real file (an installer's) is never replaced.
+ *   env.MADEIRA_EXTRA_MODULES = 0 (a game's own config or madeira.cfg): no WINEDLLPATH entry, and links to the
+ *                 extras left by an earlier session are removed. */
+#define MADEIRA_EXTRA_MODULES_SUBDIR @"arm64ec-windows/extra-modules"
+static BOOL madeira_extra_modules_on(void)
+{
+    char v[16];
+    const char *e = getenv("MADEIRA_EXTRA_MODULES");
+    if (e && *e) return !madeira_cfg_off_word(e);
+    if (madeira_cfg_get("env.MADEIRA_EXTRA_MODULES", v, sizeof v) && v[0]) return !madeira_cfg_off_word(v);
+    return YES;
+}
+
+/* The folder WINEDLLPATH names (Wine adds /arm64ec-windows itself), or nil when the build has no extras. */
+static NSString *madeira_extra_modules_root(NSString *bundle)
+{
+    NSString *root = [bundle stringByAppendingPathComponent:MADEIRA_EXTRA_MODULES_SUBDIR];
+    BOOL dir = NO;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@"arm64ec-windows"]
+                                              isDirectory:&dir] || !dir) return nil;
+    return root;
+}
+
+/* Our link: a symbolic link whose target is inside an extras folder (any install's bundle path). */
+static BOOL madeira_is_extra_module_link(NSFileManager *fm, NSString *path)
+{
+    NSString *dest = [fm destinationOfSymbolicLinkAtPath:path error:nil];
+    return dest && [dest rangeOfString:@"/extra-modules/arm64ec-windows/"].location != NSNotFound;
+}
+
+static void madeira_link_extra_modules(NSFileManager *fm, NSString *prefix, NSString *bundle, BOOL use_arm64ec, BOOL on)
+{
+    NSString *root = madeira_extra_modules_root(bundle);
+    if (!root) {
+        dprintf(STDERR_FILENO, "[extra-modules] this build has no extra DLLs or programs (the 184 set only)\n");
+        return;
+    }
+    NSString *src = [root stringByAppendingPathComponent:@"arm64ec-windows"];
+    NSArray<NSString *> *names = [fm contentsOfDirectoryAtPath:src error:nil];
+    NSString *win = [prefix stringByAppendingPathComponent:@"drive_c/windows"];
+    int linked[2] = { 0, 0 }, removed = 0, kept = 0;
+    NSString *dirs[2] = { @"system32", @"sysx64" };
+    for (int d = 0; d < 2; d++) {
+        NSString *dir = [win stringByAppendingPathComponent:dirs[d]];
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        for (NSString *name in names) {
+            NSString *dst = [dir stringByAppendingPathComponent:name];
+            if (madeira_is_extra_module_link(fm, dst)) {   /* ours from an earlier session: always rebuilt */
+                [fm removeItemAtPath:dst error:nil];
+                if (!on) removed++;
+            }
+            if (!on) continue;
+            /* fileExistsAtPath follows links: something real (a 184 farm link, an installer's file) wins. A
+             * dangling link of someone else's is cleared, as the farm passes do. */
+            if ([fm fileExistsAtPath:dst]) { kept++; continue; }
+            [fm removeItemAtPath:dst error:nil];
+            if ([fm createSymbolicLinkAtPath:dst withDestinationPath:[src stringByAppendingPathComponent:name] error:nil])
+                linked[d]++;
+        }
+    }
+    if (on)
+        dprintf(STDERR_FILENO, "[extra-modules] rev=1 on: %lu extra DLLs/programs, linked system32 %d, sysx64 %d, "
+                "%d names already taken (left alone); env.MADEIRA_EXTRA_MODULES = 0 gives the 184 set\n",
+                (unsigned long)names.count, linked[0], linked[1], kept);
+    else
+        dprintf(STDERR_FILENO, "[extra-modules] rev=1 off (MADEIRA_EXTRA_MODULES=0): %lu extra DLLs/programs hidden, "
+                "%d old links removed; Wine sees the 184 set\n", (unsigned long)names.count, removed);
+}
+
 static void madeira_setup_vulkan(NSFileManager *fm, NSString *prefix, NSString *bundle, BOOL use_arm64ec)
 {
     NSString *win = [prefix stringByAppendingPathComponent:@"drive_c/windows"];
@@ -3368,6 +3445,7 @@ static void *wine_process_thread(void *arg) {
             const BOOL skip_aa64_d3dc = !use_arm64ec &&
                 (is_i386_target || madeira_cfg_off_word(getenv("MADEIRA_AARCH64_D3DCOMPILER")));
             for (NSString *dll in dlls) {
+                if ([dll isEqualToString:@"extra-modules"]) continue;   /* extra-modules: own pass below */
                 if (skip_aa64_d3dc && [dll caseInsensitiveCompare:@"d3dcompiler_47.dll"] == NSOrderedSame) {
                     // only our own symlink: a real file there (an installer's or a redist's) stays
                     NSString *oldLink = [sys32Dir stringByAppendingPathComponent:dll];
@@ -3398,6 +3476,7 @@ static void *wine_process_thread(void *arg) {
                 NSArray *others = [fm contentsOfDirectoryAtPath:otherSource error:nil];
                 int crossLinked = 0;
                 for (NSString *f in others) {
+                    if ([f isEqualToString:@"extra-modules"]) continue;   /* extra-modules: own pass below */
                     NSString *dst = [sys32Dir stringByAppendingPathComponent:f];
                     // fileExistsAtPath FOLLOWS symlinks: YES means the session
                     // (main) pass already linked this name to a resolvable
@@ -3439,6 +3518,7 @@ static void *wine_process_thread(void *arg) {
                     NSArray *files = [fm contentsOfDirectoryAtPath:archSource error:nil];
                     int farmLinked = 0;
                     for (NSString *f in files) {
+                        if ([f isEqualToString:@"extra-modules"]) continue;   /* extra-modules: own pass below */
                         NSString *dst = [farmDir stringByAppendingPathComponent:f];
                         [fm removeItemAtPath:dst error:nil];  // self-heal stale links on reinstall
                         NSString *src = [archSource stringByAppendingPathComponent:f];
@@ -3452,6 +3532,19 @@ static void *wine_process_thread(void *arg) {
 
             /* bcd-optin-dlls: after the farms, so a listed name's link wins over the farm's for this session. */
             madeira_link_optin_dlls(fm, prefix, sys32Dir, bundlePath, use_arm64ec);
+
+            /* extra-modules: after the farm passes, so a 184-set name always keeps its farm link. The game's own
+             * config lines are already in the environment here, and __wine_main (which reads WINEDLLPATH once)
+             * has not run yet. */
+            {
+                const BOOL extra_on = madeira_extra_modules_on();
+                NSString *extraRoot = madeira_extra_modules_root(bundlePath);
+                if (extra_on && extraRoot)
+                    setenv("WINEDLLPATH", [NSString stringWithFormat:@"%@:%@", bundlePath, extraRoot].UTF8String, 1);
+                else
+                    setenv("WINEDLLPATH", bundlePath.UTF8String, 1);
+                madeira_link_extra_modules(fm, prefix, bundlePath, use_arm64ec, extra_on);
+            }
 
             /* WoW64: the i386 farm, syswow64\wbem and the x86 side-by-side
              * store for every session once the bundle has it (docs/WOW64.md).
