@@ -4028,7 +4028,9 @@ struct ContentView: View {
             let options = await SteamOwnedLibrary.shared.launchOptions(appID: game.id)
             if startScanBG { LogStore.shared.log("[start-scan] app=\(game.id) launch configuration: \(options.map { "\($0.count) entries" } ?? "none") in \(stepMS()) ms") }
             let installFolder = MadeiraDock.drive.appendingPathComponent(game.library + "/common/" + game.installDir)
-            let steamEntry = options.flatMap { SteamDirectStart.choose($0, installFolder: installFolder) }
+            let branch = SteamInstallFiles.betaKey(appID: game.id, steamApps: MadeiraDock.drive.appendingPathComponent(game.library))
+            let steamEntry = options.flatMap { SteamDirectStart.choose($0, installFolder: installFolder, branch: branch) }
+            if let branch { LogStore.shared.log("[madeira-dock] branch \(branch) launch entry \(steamEntry?.launchIndex.map { String($0) } ?? "none")") }
             var chosen = steamEntry?.launchIndex
             // (dock-eac-entry-2) Halo MCC: ask Valve's client for the game's own no-EAC launch entry (DockStartProgram.eacOfflineEntry).
             // Off: env.MADEIRA_DOCK_EAC_ENTRY = 0.
