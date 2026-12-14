@@ -719,6 +719,24 @@ static void exception_request_flags_from_server( DWORD *context_flags, const str
 }
 
 
+/* [ios-setctx-keep-v16-v31] Wine bug 60826 (since wine-11.22): a
+ * SetThreadContext without CONTEXT_FLOATING_POINT on a suspended thread
+ * zeroes V16-V31 when it resumes, because this else-branch clears them when
+ * the server context carries no high vector registers. Native Windows and
+ * wine-11.21 leave them untouched; the bug's proposed fix drops the branch.
+ * MADEIRA_IOS_SETCTX_KEEP_V16_V31=1 skips it. Read once; default off = stock. */
+static int ios_setctx_keep_v16_v31(void)
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_IOS_SETCTX_KEEP_V16_V31" );
+        on = (e && e[0] == '1' && !e[1]);
+        if (on) dprintf( 2, "[ios-setctx-keep-v16-v31] on\n" );
+    }
+    return on;
+}
+
 /***********************************************************************
  *           context_from_server
  *
@@ -1088,7 +1106,7 @@ static NTSTATUS context_from_server( void *dst, const struct context_data *from,
                 to->V[i + 16].High = from->vector.arm64_regs.q16[i].high;
             }
         }
-        else if (to_flags & CONTEXT_ARM64_FLOATING_POINT)
+        else if ((to_flags & CONTEXT_ARM64_FLOATING_POINT) && !ios_setctx_keep_v16_v31())
         {
             memset( &to->V[16], 0, 16 * sizeof(*to->V) );
         }
