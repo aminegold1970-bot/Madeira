@@ -32,3 +32,5 @@ patches onto it (or drop a patch the new pin already covers).
 | `0038-windows-wow-syscall-zext.patch` | 32-bit programs: syscall results are cut to 32 bits when written back to the guest (port of upstream FEX 07a51e7f6, MIT). OFF unless `MADEIRA_WOW_SYSCALL_ZEXT=1`. xtajit.dll only. |
 | `0039-windows-fex-skip-reserve.patch` | Address space that is only reserved is no longer tracked for code invalidation (port of upstream FEX ba800514b, MIT). OFF unless `MADEIRA_FEX_SKIP_RESERVE=1`. Both FEX modules. |
 | `0040-fexcore-aot-diskcache-rev3.patch` | Disk cache rev 3 on top of 0037. Off by default as 0037; off line `FEX_DISKCACHE = 0` |
+
+0041 fex-free-before (build 205; off by default; source and credit: pending-prs/fex-free-before/README.md)
