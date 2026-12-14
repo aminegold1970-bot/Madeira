@@ -11881,6 +11881,26 @@ static BOOL handle_syscall_fault( ucontext_t *context, EXCEPTION_RECORD *rec )
           (DWORD64)REGn_sig(28, context), (DWORD64)FP_sig(context),
           (DWORD64)LR_sig(context), (DWORD64)SP_sig(context) );
 
+#ifdef WINE_IOS
+    /* [syscall-fault-ret] (log only, Brawlhalla 0xDEADC0DE lead, Dec 13): say what a system call that faulted on a
+     * caller's pointer hands back. Windows returns STATUS_ACCESS_VIOLATION (for example NtQueryInformationProcess(
+     * ProcessDebugObjectHandle) with ret_len = 1, which some games test on purpose). Capped at 32 lines. */
+    {
+        static volatile int said;
+        if (said < 32 && __sync_add_and_fetch( &said, 1 ) <= 32)
+        {
+            Dl_info di = { 0 };
+            uintptr_t fpc = (uintptr_t)PC_sig(context);
+            const char *sym = (dladdr( (void *)fpc, &di ) && di.dli_sname) ? di.dli_sname : "?";
+            dprintf( 2, "[syscall-fault-ret] #%d code=%08x addr=%p pc=%p (%s+0x%lx) tid=%04x -> %s\n", said,
+                     (unsigned int)rec->ExceptionCode,
+                     (void *)(uintptr_t)(rec->NumberParameters > 1 ? rec->ExceptionInformation[1] : 0),
+                     (void *)fpc, sym, (unsigned long)(di.dli_saddr ? fpc - (uintptr_t)di.dli_saddr : 0),
+                     (unsigned int)GetCurrentThreadId(),
+                     get_thread_data()->jmp_buf ? "__EXCEPT block of the call" : "status returned to the caller" );
+        }
+    }
+#endif
     if (get_thread_data()->jmp_buf)
     {
         TRACE( "returning to handler\n" );
