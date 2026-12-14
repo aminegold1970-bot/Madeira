@@ -40,3 +40,5 @@ patches onto it (or drop a patch the new pin already covers).
 0043 fex-smc-crosspage (build 205; off by default; source and credit: pending-prs/fex-smc-crosspage/README.md)
 
 0044 fex-term-suspend (build 205; off by default; source and credit: pending-prs/fex-term-suspend/README.md)
+
+0045 fex-wow64-int81 (build 205; off by default; source and credit: pending-prs/fex-wow64-int81/README.md)
