@@ -1216,6 +1216,118 @@ static void madeira_overlay_dxnatives(NSFileManager *fm, NSString *prefix, BOOL 
             linked, x86 ? "x86" : "x64", folder.UTF8String, linked ? "" : " - none installed: Settings > Runtimes > DirectX extras");
 }
 
+/* (d3dcompiler-47) BEGIN-PURE-C: the file check, kept plain C so tests/host/check-d3dcompiler-47.py
+ * can compile it. A usable d3dcompiler_47.dll is a PE file of the wanted machine (0x8664 x64,
+ * 0x014c x86), at least 1 MB (Microsoft's are 3-5 MB; Wine's placeholder is tiny), and NOT a Wine
+ * builtin or placeholder (the "Wine builtin DLL" / "Wine placeholder DLL" tag at 0x40, as Proton's
+ * default_pfx.py checks). Returns 1 when usable, 0 otherwise. */
+static int madeira_d3dc47_usable(const char *path, unsigned short want_machine)
+{
+    unsigned char dos[0x60], pe[6];
+    long size;
+    unsigned int lfanew;
+    FILE *f;
+    if (!path || !*path || !(f = fopen(path, "rb"))) return 0;
+    if (fseek(f, 0, SEEK_END) != 0 || (size = ftell(f)) < (1L << 20) || fseek(f, 0, SEEK_SET) != 0 ||
+        fread(dos, 1, sizeof(dos), f) != sizeof(dos) || dos[0] != 'M' || dos[1] != 'Z' ||
+        !memcmp(dos + 0x40, "Wine builtin DLL", 16) || !memcmp(dos + 0x40, "Wine placeholder DLL", 20)) {
+        fclose(f);
+        return 0;
+    }
+    lfanew = (unsigned)dos[0x3c] | ((unsigned)dos[0x3d] << 8) | ((unsigned)dos[0x3e] << 16) | ((unsigned)dos[0x3f] << 24);
+    if (lfanew > (16u << 20) || fseek(f, (long)lfanew, SEEK_SET) != 0 || fread(pe, 1, sizeof(pe), f) != sizeof(pe) ||
+        pe[0] != 'P' || pe[1] != 'E' || pe[2] || pe[3] || (unsigned short)(pe[4] | (pe[5] << 8)) != want_machine) {
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    return 1;
+}
+/* (d3dcompiler-47) END-PURE-C */
+
+/* (d3dcompiler-47) Microsoft's D3DCompiler_47 for ONE game, OFF by default. Wine's own d3dcompiler_47
+ * is a vkd3d-shader rebuild; protonfixes installs Microsoft's for about 35 games (winetricks
+ * d3dcompiler_47). Nothing is downloaded: Microsoft ships this file only inside the Windows SDK and
+ * apps that redistribute it, so this uses a copy that is ALREADY on the device:
+ *   1. env.MADEIRA_D3DCOMPILER_47_FROM = C:\path\to\folder (game config or madeira.cfg): that folder
+ *      inside this prefix, e.g. another game's folder that ships the file;
+ *   2. Documents/d3dcompiler47/x64 and Documents/d3dcompiler47/x86 (a copy the player put there);
+ *   3. the Steam client in this prefix: Program Files (x86)/Steam and each folder of its bin/cef.
+ * The first file that passes madeira_d3dc47_usable() for the session's machine is linked over
+ * Wine's own in system32 (x64) / syswow64 (x86), and d3dcompiler_47=n,b is added to
+ * WINEDLLOVERRIDES (an entry the game's config already has wins). Only with
+ * env.MADEIRA_D3DCOMPILER_47 = 1 in the game's own config. Without it, a link of ours from an
+ * earlier session (recorded in drive_c/windows/.madeira-d3dc47-<arch>) is removed, so Wine's own
+ * loads again. Off: env.MADEIRA_D3DCOMPILER_47 = 0 (or no line). */
+static void madeira_overlay_d3dcompiler47(NSFileManager *fm, NSString *prefix, BOOL x86)
+{
+    const char *e = getenv("MADEIRA_D3DCOMPILER_47");   /* 1 (in a game's own config): this game loads Microsoft's D3DCompiler_47 found on the device (game folder named by MADEIRA_D3DCOMPILER_47_FROM, Documents/d3dcompiler47/x64|x86, or the Steam client's own copy) instead of Wine's own. Unset or anything else: Wine's own */
+    const BOOL on = e && e[0] == '1' && e[1] == '\0';
+    const char *arch = x86 ? "x86" : "x64";
+    NSString *driveC = [prefix stringByAppendingPathComponent:@"drive_c"];
+    NSString *farmDir = [driveC stringByAppendingPathComponent:x86 ? @"windows/syswow64" : @"windows/system32"];
+    NSString *dst = [farmDir stringByAppendingPathComponent:@"d3dcompiler_47.dll"];
+    NSString *note = [driveC stringByAppendingPathComponent:[NSString stringWithFormat:@"windows/.madeira-d3dc47-%s", arch]];
+    NSString *mine = [NSString stringWithContentsOfFile:note encoding:NSUTF8StringEncoding error:nil];
+
+    if (!on) {
+        if (mine.length) {
+            NSString *old = [fm destinationOfSymbolicLinkAtPath:dst error:nil];
+            if (old && [old isEqualToString:mine]) [fm removeItemAtPath:dst error:nil];
+            [fm removeItemAtPath:note error:nil];
+            dprintf(STDERR_FILENO, "[d3dc47] off: removed our %s link, Wine's own d3dcompiler_47 again\n", arch);
+        }
+        return;
+    }
+
+    NSMutableArray<NSString *> *dirs = [NSMutableArray array];
+    const char *from = getenv("MADEIRA_D3DCOMPILER_47_FROM");   /* C:\folder inside this prefix that has a Microsoft d3dcompiler_47.dll of the game's architecture (game config or madeira.cfg). Used first by MADEIRA_D3DCOMPILER_47 = 1 */
+    if (from && from[0]) {
+        NSString *w = [NSString stringWithUTF8String:from];
+        if (w.length > 2 && [w characterAtIndex:1] == ':') w = [w substringFromIndex:2];
+        w = [w stringByReplacingOccurrencesOfString:@"\\" withString:@"/"];
+        [dirs addObject:[driveC stringByAppendingPathComponent:w]];
+    }
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    [dirs addObject:[docs stringByAppendingPathComponent:[NSString stringWithFormat:@"d3dcompiler47/%s", arch]]];
+    NSString *steam = [driveC stringByAppendingPathComponent:@"Program Files (x86)/Steam"];
+    [dirs addObject:steam];
+    NSString *cef = [steam stringByAppendingPathComponent:@"bin/cef"];
+    for (NSString *sub in [[fm contentsOfDirectoryAtPath:cef error:nil] sortedArrayUsingSelector:@selector(compare:)])
+        [dirs addObject:[cef stringByAppendingPathComponent:sub]];
+
+    const unsigned short want = x86 ? MADEIRA_IMAGE_FILE_MACHINE_I386 : MADEIRA_IMAGE_FILE_MACHINE_AMD64;
+    NSString *src = nil;
+    for (NSString *d in dirs) {
+        for (NSString *f in [fm contentsOfDirectoryAtPath:d error:nil]) {
+            if ([f.lowercaseString isEqualToString:@"d3dcompiler_47.dll"]) {
+                NSString *p = [d stringByAppendingPathComponent:f];
+                if (madeira_d3dc47_usable(p.fileSystemRepresentation, want)) { src = p; break; }
+            }
+        }
+        if (src) break;
+    }
+    if (!src) {
+        dprintf(STDERR_FILENO, "[d3dc47] MADEIRA_D3DCOMPILER_47=1: no Microsoft %s d3dcompiler_47.dll found (looked in %lu folders); Wine's own is used\n",
+                arch, (unsigned long)dirs.count);
+        return;
+    }
+    [fm removeItemAtPath:dst error:nil];
+    if (![fm createSymbolicLinkAtPath:dst withDestinationPath:src error:nil]) {
+        dprintf(STDERR_FILENO, "[d3dc47] MADEIRA_D3DCOMPILER_47=1: link failed (%s); Wine's own is used\n", arch);
+        return;
+    }
+    [src writeToFile:note atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    const char *have = getenv("WINEDLLOVERRIDES");
+    NSMutableString *overrides = [NSMutableString stringWithString:have ? [NSString stringWithUTF8String:have] : @""];
+    if (![overrides.lowercaseString containsString:@"d3dcompiler_47"]) {
+        [overrides appendFormat:@"%s%@", overrides.length ? ";" : "", @"d3dcompiler_47=n,b"];
+        setenv("WINEDLLOVERRIDES", overrides.UTF8String, 1);
+    }
+    dprintf(STDERR_FILENO, "[d3dc47] MADEIRA_D3DCOMPILER_47=1: linked Microsoft d3dcompiler_47 (%s) from %s\n",
+            arch, src.UTF8String);
+}
+
 /* [bepinex-auto] A game folder modded with BepInEx (Unity Doorstop): the Doorstop proxy
  * (winhttp.dll; version.dll, winmm.dll or dinput8.dll in other builds) sits beside the
  * program with a BepInEx folder or doorstop_config.ini. Wine takes its own builtin of
@@ -3357,6 +3469,7 @@ static void *wine_process_thread(void *arg) {
                 madeira_overlay_vcruntime32(fm, prefix);   /* VCRedist.swift's Microsoft x86 runtime */
                 madeira_overlay_xaudio2(fm, prefix, YES);   /* VCRedist.swift's XAudio2 2.7 */
                 madeira_overlay_dxnatives(fm, prefix, YES);   /* (dx-natives) only with env.MADEIRA_DX_NATIVES = 1 */
+                madeira_overlay_d3dcompiler47(fm, prefix, YES);   /* (d3dcompiler-47) only with env.MADEIRA_D3DCOMPILER_47 = 1 */
             }
             madeira_seed_winsxs_arm64_comctl(fm, prefix, bundlePath, use_arm64ec);   /* hoi4-comctl-v6-x64 */
             madeira_overlay_openal(fm, prefix, bundlePath, has_i386_set, use_arm64ec);   /* OpenAL Soft, only where the prefix has none */
@@ -3369,6 +3482,7 @@ static void *wine_process_thread(void *arg) {
             madeira_setup_vulkan(fm, prefix, bundlePath, use_arm64ec);
             if (use_arm64ec) madeira_overlay_xaudio2(fm, prefix, NO);
             if (use_arm64ec) madeira_overlay_dxnatives(fm, prefix, NO);   /* (dx-natives) */
+            if (use_arm64ec) madeira_overlay_d3dcompiler47(fm, prefix, NO);   /* (d3dcompiler-47) */
 
             /* ml719: REPAIR THE SHELL FOLDERS. They ship as symlinks to the BUILD
              * MACHINE's home directory.
