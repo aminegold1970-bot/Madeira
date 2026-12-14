@@ -727,9 +727,24 @@ static int madeira_arial_font_on(void)
     return 0;
 }
 
+static int madeira_core_fonts_level(void);
+
 static void madeira_arial_font_prefix(NSString *prefix)
 {
-    if (!madeira_arial_font_on()) return;
+    /* env.MADEIRA_CORE_FONTS = 1 or 2 includes the Arial font (core-fonts). When only that
+     * switch asked for it, a flag file says so, and core-fonts takes these two copies away
+     * again when it is turned off (the Arial switch alone never removes them). */
+    BOOL arialOn = madeira_arial_font_on();
+    if (!arialOn && !madeira_core_fonts_level()) return;
+    {
+        NSString *flag = [prefix stringByAppendingPathComponent:@"drive_c/windows/Fonts/.madeira-arial-by-core-fonts"];
+        if (arialOn) [[NSFileManager defaultManager] removeItemAtPath:flag error:nil];
+        else {
+            [[NSFileManager defaultManager] createDirectoryAtPath:[flag stringByDeletingLastPathComponent]
+                                      withIntermediateDirectories:YES attributes:nil error:nil];
+            [@"1" writeToFile:flag atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+    }
     extern void ws_log(const char *fmt, ...);
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *fontsDir = [prefix stringByAppendingPathComponent:@"drive_c/windows/Fonts"];
@@ -774,6 +789,150 @@ static void madeira_arial_font_prefix(NSString *prefix)
                ok ? "copied to" : "could NOT be copied to", ok ? "" : ": ",
                ok ? "" : (err.localizedDescription.UTF8String ?: ""));
     }
+}
+
+/* Core Windows font names (env.MADEIRA_CORE_FONTS, default OFF; 1 or 2 = on).
+ *
+ * Same idea as the Arial font above, for the other names Windows programs ask
+ * for by exact family name. The bundle's fonts-core/ folder holds free fonts
+ * (SIL OFL 1.1, see fonts-core/LICENSE-*.txt) whose family names were changed
+ * with make-core-fonts.py:
+ *   1: Times New Roman, Courier New (4 styles each) and Arial Italic / Bold
+ *      Italic, from Liberation 2.1.5 (same metrics; Latin, Greek, Cyrillic).
+ *      Also turns the Arial font above on.
+ *   2: level 1 plus Latin-only fonts: Segoe UI (Selawik, 5 weights) and
+ *      Georgia (Gelasio, 4 styles). Kept apart because they have no Cyrillic.
+ * The use of these names is for compatibility with programs that require the
+ * exact string. These fonts are not the Microsoft / Monotype fonts.
+ * Ownership rule as for Arial: one marker per file (.madeira-core-<name>)
+ * holds the size of the copy we wrote; a file of that name that is not ours
+ * (a real font a game or the user installed) is never touched.
+ * Unlike Arial, OFF (or a lower level) REMOVES the copies that are still ours,
+ * so the off line really undoes it and a per-game line stays per game.
+ * Log tag [core-fonts]. */
+static int madeira_core_fonts_level(void)
+{
+    const char *e = getenv("MADEIRA_CORE_FONTS");
+    char v[16];
+    if (!(e && *e)) {
+        if (!madeira_cfg_get("env.MADEIRA_CORE_FONTS", v, sizeof v) || !v[0]) return 0;
+        e = v;
+    }
+    return e[0] == '2' ? 2 : e[0] == '1' ? 1 : 0;
+}
+
+/* level-2 files: the Latin-only Segoe UI and Georgia sets */
+static BOOL madeira_core_font_is_level2(NSString *name)
+{
+    return [name hasPrefix:@"seg"] || [name hasPrefix:@"georgia"];
+}
+
+static void madeira_core_fonts_prefix(NSString *prefix)
+{
+    extern void ws_log(const char *fmt, ...);
+    static NSString *const markPrefix = @".madeira-core-";
+    int level = madeira_core_fonts_level();
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *fontsDir = [prefix stringByAppendingPathComponent:@"drive_c/windows/Fonts"];
+    NSArray<NSString *> *present = [fm contentsOfDirectoryAtPath:fontsDir error:nil] ?: @[];
+    unsigned copied = 0, removed = 0, kept = 0, foreign = 0, failed = 0;
+
+    /* 1. remove our copies that the current level no longer wants (OFF removes all of them) */
+    for (NSString *m in present) {
+        if (![m hasPrefix:markPrefix]) continue;
+        NSString *name = [m substringFromIndex:markPrefix.length];
+        if (level >= (madeira_core_font_is_level2(name) ? 2 : 1)) continue;
+        NSString *marker = [fontsDir stringByAppendingPathComponent:m];
+        NSString *markSize = [NSString stringWithContentsOfFile:marker encoding:NSUTF8StringEncoding error:nil];
+        for (NSString *f in present) {
+            if ([f caseInsensitiveCompare:name] != NSOrderedSame) continue;
+            NSString *dst = [fontsDir stringByAppendingPathComponent:f];
+            unsigned long long have = [[fm attributesOfItemAtPath:dst error:nil] fileSize];
+            if (markSize.length && have == (unsigned long long)markSize.longLongValue
+                && [fm removeItemAtPath:dst error:nil]) removed++;
+            break;
+        }
+        [fm removeItemAtPath:marker error:nil];
+    }
+    if (!level) {
+        /* the Arial regular / bold that core-fonts (not env.MADEIRA_ARIAL_FONT) asked for */
+        NSString *flag = [fontsDir stringByAppendingPathComponent:@".madeira-arial-by-core-fonts"];
+        if ([fm fileExistsAtPath:flag] && !madeira_arial_font_on()) {
+            for (NSString *name in @[@"arial.ttf", @"arialbd.ttf"]) {
+                NSString *marker = [fontsDir stringByAppendingPathComponent:[@".madeira-" stringByAppendingString:name]];
+                NSString *markSize = [NSString stringWithContentsOfFile:marker encoding:NSUTF8StringEncoding error:nil];
+                for (NSString *f in present) {
+                    if ([f caseInsensitiveCompare:name] != NSOrderedSame) continue;
+                    NSString *dst = [fontsDir stringByAppendingPathComponent:f];
+                    unsigned long long have = [[fm attributesOfItemAtPath:dst error:nil] fileSize];
+                    if (markSize.length && have == (unsigned long long)markSize.longLongValue
+                        && [fm removeItemAtPath:dst error:nil]) {
+                        [fm removeItemAtPath:marker error:nil];
+                        removed++;
+                    }
+                    break;
+                }
+            }
+            [fm removeItemAtPath:flag error:nil];
+        }
+        if (removed) ws_log("[core-fonts] off: removed %u of our fonts from C:\\windows\\Fonts", removed);
+        return;
+    }
+
+    /* 2. copy what the level wants */
+    NSString *srcDir = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"fonts-core"];
+    NSArray<NSString *> *bundled = [[fm contentsOfDirectoryAtPath:srcDir error:nil]
+                                    sortedArrayUsingSelector:@selector(compare:)] ?: @[];
+    /* Arial Italic / Bold Italic only next to a regular Arial (arial-font's copy, or a real one):
+     * an "Arial" family made of italic faces alone would draw every Arial text slanted. */
+    BOOL haveArial = NO;
+    for (NSString *f in present)
+        if ([f caseInsensitiveCompare:@"arial.ttf"] == NSOrderedSame) { haveArial = YES; break; }
+    if (!haveArial && bundled.count)
+        ws_log("[core-fonts] no arial.ttf in C:\\windows\\Fonts (fonts-arial/ missing from the bundle?): Arial italics skipped");
+    for (NSString *name in bundled) {
+        if (![name.pathExtension.lowercaseString isEqualToString:@"ttf"]) continue;
+        if (madeira_core_font_is_level2(name) && level < 2) continue;
+        if (!haveArial && [name.lowercaseString hasPrefix:@"arial"]) continue;
+        NSString *src = [srcDir stringByAppendingPathComponent:name];
+        unsigned long long srcSize = [[fm attributesOfItemAtPath:src error:nil] fileSize];
+        if (!srcSize) continue;
+        NSString *found = nil;
+        for (NSString *f in present)
+            if ([f caseInsensitiveCompare:name] == NSOrderedSame) { found = f; break; }
+        NSString *marker = [fontsDir stringByAppendingPathComponent:[markPrefix stringByAppendingString:name]];
+        NSString *markSize = [NSString stringWithContentsOfFile:marker encoding:NSUTF8StringEncoding error:nil];
+        NSString *dst = [fontsDir stringByAppendingPathComponent:found ?: name];
+        if (found) {
+            unsigned long long have = [[fm attributesOfItemAtPath:dst error:nil] fileSize];
+            BOOL ours = markSize.length && have == (unsigned long long)markSize.longLongValue;
+            if (!ours) { foreign++; continue; }          /* a real font of that name: left alone */
+            if (have == srcSize) { kept++; continue; }   /* our current copy */
+        }
+        [fm createDirectoryAtPath:fontsDir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *tmp = [dst stringByAppendingString:@".madeira-tmp"];
+        [fm removeItemAtPath:tmp error:nil];
+        NSError *err = nil;
+        BOOL ok = [fm copyItemAtPath:src toPath:tmp error:&err];
+        if (ok) {
+            [fm removeItemAtPath:dst error:nil];
+            ok = [fm moveItemAtPath:tmp toPath:dst error:&err];
+        }
+        if (ok) {
+            [[NSString stringWithFormat:@"%llu", srcSize] writeToFile:marker atomically:YES
+                                                             encoding:NSUTF8StringEncoding error:nil];
+            copied++;
+        } else {
+            failed++;
+            ws_log("[core-fonts] %s could NOT be copied to C:\\windows\\Fonts: %s", name.UTF8String,
+                   err.localizedDescription.UTF8String ?: "");
+        }
+    }
+    if (!bundled.count)
+        ws_log("[core-fonts] level %d but fonts-core/ is missing from the bundle: nothing done", level);
+    else
+        ws_log("[core-fonts] level %d: copied %u, already there %u, not ours (left alone) %u, removed %u, failed %u",
+               level, copied, kept, foreign, removed, failed);
 }
 
 /***********************************************************************
@@ -833,6 +992,7 @@ void madeira_seed_prefix_if_needed(const char *prefix_path) {
         madeira_ensure_locallow( prefix );
         madeira_japanese_prefix( prefix );
         madeira_arial_font_prefix( prefix );
+        madeira_core_fonts_prefix( prefix );
     }
 }
 
