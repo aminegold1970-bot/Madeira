@@ -1897,6 +1897,11 @@ TEST_DEFAULTS = {
     "env.MADEIRA_DRAW_COST_TRACE": ("1", "safe", "steam:3607440"),   # batch 3: step 120 aau-draw-cost-trace (A.A.U. Black Site)
     "env.MADEIRA_PASS_MERGE_ARGBUF": ("1", "risky: merges two render passes by re-binding argument buffers", "steam:3607440"),   # 204
     "env.MADEIRA_PASS_TIME_TRACE": ("1", "safe", "steam:3607440"),   # 204: pass-time trace
+    "env.MADEIRA_KUSER_TRACE": ("1", "safe", _RE9),   # 206: RE Requiem freeze trace
+    "env.MADEIRA_DXGI_VMI_TRACE": ("1", "safe", _RE9),   # 206: RE Requiem video memory trace
+    "env.MADEIRA_COMPUTE_PASS_TRACE": ("1", "safe", "steam:3607440"),   # 206
+    "env.MADEIRA_PASS_MERGE_COMPUTE": ("1", "risky: merges compute passes behind a memory barrier", "steam:3607440"),   # 206
+    "env.MADEIRA_DXMT_RG32_APPLE9": ("1", "risky: changes which textures may be atomic", "exe:pukey_goddess_shot_trick-win64-shipping.exe steam:4150720"),   # 206
     "env.MADEIRA_GS_EMPTY_STAGEIN": ("1", "risky: changes how a geometry pipeline with an empty vertex input is built", "exe:eldenring.exe steam:1245620"),   # 204
     # per game: behaviour fixes
     "env.MADEIRA_DBGCORE": ("stub", "safe", "steam:2907670"),                     # DR. MATBEN
@@ -1973,6 +1978,16 @@ OVERLAY.setdefault("env.FEX_MULTIBLOCK", {"category": "x86 emulation (FEX)", "ti
                    "note": "0 makes FEX translate one block at a time (slower). Test builds set 0 for Overwatch 2 / Battle.net only."})
 OVERLAY.setdefault("env.MADEIRA_DXIL_DUAL_SOURCE", {"category": "Graphics (D3D12)", "title": "Dual-source blending for DXIL pixel shaders", "kind": "bool", "default": "0",
                    "note": "(d3d12-dxil-dual-source) Off by default; the key dxil-dual-source = 0 or 1 wins over this. Test builds turn it on for RuneScape: Dragonwilds and Subnautica 2."})
+OVERLAY.setdefault("env.MADEIRA_KUSER_TRACE", {"category": "Debugging / logs", "title": "Trace: who reads the Windows clock page", "kind": "bool", "default": "0",
+    "note": "kuser-trace-1: one line a second naming the thread and code that take the clock-page traps. Log only.", "sources": ["build/ntdll-unix/signal_arm64_ios.c"]})
+OVERLAY.setdefault("env.MADEIRA_DXGI_VMI_TRACE", {"category": "Debugging / logs", "title": "Trace: video memory figures the game is told", "kind": "bool", "default": "0",
+    "note": "dxgi-vmi-trace-1: what QueryVideoMemoryInfo returns. Log only.", "sources": ["dxmt/src/dxgi/dxgi_adapter.cpp"]})
+OVERLAY.setdefault("env.MADEIRA_COMPUTE_PASS_TRACE", {"category": "Graphics (DXMT)", "title": "Trace: DXMT compute passes", "kind": "bool", "default": "0",
+    "note": "compute-pass-trace-1: counts compute encoders and their pipelines. Log only.", "sources": ["dxmt/src/dxmt/dxmt_context.cpp"]})
+OVERLAY.setdefault("env.MADEIRA_PASS_MERGE_COMPUTE", {"category": "Graphics (DXMT)", "title": "Merge back-to-back compute passes", "kind": "bool", "default": "0",
+    "note": "pass-merge-compute-1: one Metal encoder for compute passes that follow each other. Off by default.", "sources": ["dxmt/src/dxmt/dxmt_context.cpp"]})
+OVERLAY.setdefault("env.MADEIRA_DXMT_RG32_APPLE9", {"category": "Graphics (DXMT)", "title": "RG32 texture atomics only on Apple9 and newer", "kind": "bool", "default": "0",
+    "note": "dxmt-rg32-atomic-apple9: for A15/A16 iPhones. Off by default.", "sources": ["dxmt/src/dxmt/dxmt_format.cpp"]})
 for _k, _t in TEST_DEFAULTS.items():
     OVERLAY.setdefault(_k, {}).update({"testDefault": _t[0], "testRisk": _t[1], **({"testGames": _t[2]} if len(_t) > 2 else {})})
 
