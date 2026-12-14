@@ -23,3 +23,5 @@ comctl32_v6
 wkscli srvcli
 # 204: Media Foundation source handlers (RE Requiem, Silksong, RE7 videos); new files only
 mfmp4srcsnk mfasfsrcsnk mfsrcsnk
+# 205: winedmo, which the three above import (204 log: "winedmo.dll ... not found"). Its unix side (FFmpeg) is not shipped.
+winedmo
