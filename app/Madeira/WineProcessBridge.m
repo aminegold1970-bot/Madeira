@@ -2050,17 +2050,20 @@ static void *wine_process_thread(void *arg) {
                 }
                 /* Temporary PSO diagnostics: keep every airconv metallib so a
                  * failing AGXMetalA13 pipeline can be disassembled on the host.
-                 * The directory is cleared per launch; unset env.DXMT_AIRCONV_DUMP
-                 * in the game config (or remove this block) to disable. */
+                 * Each launch gets its own folder so one game's run doesn't erase
+                 * another's capture; unset env.DXMT_AIRCONV_DUMP in the game config
+                 * (or remove this block) to disable. */
                 if (!getenv("DXMT_AIRCONV_DUMP")) {
-                    NSString *dumpDir = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
+                    NSString *base = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
                         stringByAppendingPathComponent:@"dxmt-dump"];
                     NSFileManager *fm = [NSFileManager defaultManager];
+                    NSString *run = [NSString stringWithFormat:@"%lld-%d",
+                        (long long)[[NSDate date] timeIntervalSince1970], (int)getpid()];
+                    NSString *dumpDir = base ? [base stringByAppendingPathComponent:run] : nil;
                     if (dumpDir) {
-                        [fm removeItemAtPath:dumpDir error:nil];
                         [fm createDirectoryAtPath:dumpDir withIntermediateDirectories:YES attributes:nil error:nil];
                         setenv("DXMT_AIRCONV_DUMP", dumpDir.UTF8String, 1);
-                        fprintf(stderr, "[madeira-env] DXMT_AIRCONV_DUMP=%s (PSO diagnostics)\n", dumpDir.UTF8String);
+                        fprintf(stderr, "[madeira-env] DXMT_AIRCONV_DUMP=%s (PSO diagnostics, per-run)\n", dumpDir.UTF8String);
                     }
                 }
             }
