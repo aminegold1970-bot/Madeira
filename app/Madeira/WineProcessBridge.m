@@ -2048,6 +2048,21 @@ static void *wine_process_thread(void *arg) {
                     setenv("DXMT_IOS_CACHE_DIR", "1", 0);
                     fprintf(stderr, "[madeira-env] DXMT_IOS_CACHE_DIR=1 (default: shader caches under Library/Caches)\n");
                 }
+                /* Temporary PSO diagnostics: keep every airconv metallib so a
+                 * failing AGXMetalA13 pipeline can be disassembled on the host.
+                 * The directory is cleared per launch; unset env.DXMT_AIRCONV_DUMP
+                 * in the game config (or remove this block) to disable. */
+                if (!getenv("DXMT_AIRCONV_DUMP")) {
+                    NSString *dumpDir = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
+                        stringByAppendingPathComponent:@"dxmt-dump"];
+                    NSFileManager *fm = [NSFileManager defaultManager];
+                    if (dumpDir) {
+                        [fm removeItemAtPath:dumpDir error:nil];
+                        [fm createDirectoryAtPath:dumpDir withIntermediateDirectories:YES attributes:nil error:nil];
+                        setenv("DXMT_AIRCONV_DUMP", dumpDir.UTF8String, 1);
+                        fprintf(stderr, "[madeira-env] DXMT_AIRCONV_DUMP=%s (PSO diagnostics)\n", dumpDir.UTF8String);
+                    }
+                }
             }
         }
 

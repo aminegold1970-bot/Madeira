@@ -1,0 +1,148 @@
+diff --git a/src/airconv/metallib_writer.cpp b/src/airconv/metallib_writer.cpp
+index 26a1055..11cd5f0 100644
+--- a/src/airconv/metallib_writer.cpp
++++ b/src/airconv/metallib_writer.cpp
+@@ -7,8 +7,11 @@
+ #include "llvm/IR/Module.h"
+ #include "llvm/Transforms/Utils/Cloning.h"
+ 
++#include <atomic>
+ #include <cstdio>
++#include <cstdlib>
+ #include <memory>
++#include <string>
+ 
+ using namespace llvm;
+ 
+@@ -499,14 +502,61 @@ void MetallibWriter::Write(const llvm::Module &module, raw_ostream &OS) {
+   header.OSVersionMinor = 4;
+ 
+   // write to stream
+-  OS << value(header);
+-  OS << value(fn_count);
+-  OS << value((uint32_t)header.FunctionListSize);
+-  OS << function_def;
+-  OS.write("ENDT", 4); // extend header
+-  OS << public_metadata;
+-  OS << private_metadata;
+-  OS << bitcode;
++  SmallVector<char, 0> file;
++  {
++    raw_svector_ostream file_stream(file);
++    file_stream << value(header);
++    file_stream << value(fn_count);
++    file_stream << value((uint32_t)header.FunctionListSize);
++    file_stream << function_def;
++    file_stream.write("ENDT", 4); // extend header
++    file_stream << public_metadata;
++    file_stream << private_metadata;
++    file_stream << bitcode;
++  }
++
++  /* Madeira: DXMT_AIRCONV_DUMP keeps the exact metallib handed to
++   * newLibraryWithData. This is the only copy of a failing SM50/DXSO/FFP
++   * module when the Metal compiler reports its opaque internal error, and
++   * disassembling it with llvm-dis shows what AGX actually receives. The
++   * app enables it for diagnostic builds; the log names each file. */
++  if (const char *dump_dir = std::getenv("DXMT_AIRCONV_DUMP");
++      dump_dir && dump_dir[0]) {
++    static std::atomic<uint64_t> dump_counter{0};
++    uint64_t n = dump_counter.fetch_add(1, std::memory_order_relaxed);
++    if (n < 4096) {
++      std::string tag = "module";
++      for (const char *md_name : {"air.vertex", "air.fragment", "air.kernel"}) {
++        auto *md = module.getNamedMetadata(md_name);
++        if (!md || md->getNumOperands() == 0)
++          continue;
++        auto *tuple = md->getOperand(0);
++        if (!tuple || tuple->getNumOperands() == 0)
++          continue;
++        auto *cam = dyn_cast<ConstantAsMetadata>(tuple->getOperand(0).get());
++        if (!cam)
++          continue;
++        auto *fn = dyn_cast<Function>(cam->getValue());
++        if (!fn)
++          continue;
++        tag = std::string(md_name).substr(4) + "_" + fn->getName().str();
++        break;
++      }
++      std::string path =
++        std::string(dump_dir) + "/" + tag + "_" + std::to_string(n) + ".metallib";
++      if (FILE *fp = std::fopen(path.c_str(), "wb")) {
++        std::fwrite(file.data(), 1, file.size(), fp);
++        std::fclose(fp);
++        fprintf(stderr, "[airconv] dump %s (%lu bytes)\n", path.c_str(),
++                (unsigned long)file.size());
++      }
++    } else if (n == 4096) {
++      fprintf(stderr, "[airconv] DXMT_AIRCONV_DUMP limit reached; "
++                      "further metallibs are not saved\n");
++    }
++  }
++
++  OS << file;
+ }
+ 
+ } // namespace dxmt::metallib
+\ No newline at end of file
+diff --git a/src/d3d11/d3d11_pipeline.cpp b/src/d3d11/d3d11_pipeline.cpp
+index 0341e51..0a481f3 100644
+--- a/src/d3d11/d3d11_pipeline.cpp
++++ b/src/d3d11/d3d11_pipeline.cpp
+@@ -101,6 +101,29 @@ public:
+ 
+     if (state_ == nullptr) {
+       ERR("Failed to create PSO: ", err.description().getUTF8String());
++      /* Madeira: the device only says "Compiler encountered an internal
++       * error", so record everything that feeds the pipeline descriptor to
++       * tell a shader problem from a state/format problem. */
++      ERR("  vs=", vs.Name ? vs.Name : "(none)",
++          " ps=", PixelShader ? (ps.Name ? ps.Name : "(none)") : "(fixed-function)");
++      ERR("  rtv_count=", num_rtvs, " ps_valid_rtvs=", ps_valid_render_targets,
++          " sample_count=", SampleCount,
++          " topology=", (unsigned)topology_class,
++          " rasterization=", (int)RasterizationEnabled,
++          " alpha_to_coverage=", (int)info.alpha_to_coverage_enabled,
++          " logic_op=", (int)info.logic_operation_enabled,
++          " depth_fmt=", (unsigned)depth_stencil_format,
++          " depth=", (unsigned)info.depth_pixel_format,
++          " stencil=", (unsigned)info.stencil_pixel_format);
++      for (unsigned i = 0; i < num_rtvs; i++) {
++        ERR("  rtv[", i, "] d3d11_fmt=", (unsigned)rtv_formats[i],
++            " metal_fmt=", (unsigned)info.colors[i].pixel_format,
++            " blend=", (int)info.colors[i].blending_enabled,
++            " mask=", (unsigned)info.colors[i].write_mask,
++            " op=", (unsigned)info.colors[i].rgb_blend_operation,
++            " src=", (unsigned)info.colors[i].src_rgb_blend_factor,
++            " dst=", (unsigned)info.colors[i].dst_rgb_blend_factor);
++      }
+       return this;
+     }
+ 
+diff --git a/src/d3d11/d3d11_shader.cpp b/src/d3d11/d3d11_shader.cpp
+index 309d41f..fa90f89 100644
+--- a/src/d3d11/d3d11_shader.cpp
++++ b/src/d3d11/d3d11_shader.cpp
+@@ -23,7 +23,7 @@ public:
+   bool GetShader(MTL_COMPILED_SHADER *pShaderData) final {
+     bool ret = false;
+     if ((ret = ready_.load(std::memory_order_acquire))) {
+-      *pShaderData = {function_};
++      *pShaderData = {function_, func_name.c_str()};
+     }
+     return ret;
+   }
+diff --git a/src/d3d11/d3d11_shader.hpp b/src/d3d11/d3d11_shader.hpp
+index 18a7f67..f9fddc8 100644
+--- a/src/d3d11/d3d11_shader.hpp
++++ b/src/d3d11/d3d11_shader.hpp
+@@ -14,6 +14,9 @@ struct MTL_COMPILED_SHADER {
+   NOTE: it's not retained by design
+   */
+   WMT::Function Function;
++  /* Madeira: entry point name for PSO failure diagnostics. Points at the
++   * compile task's storage, which stays alive as long as the PSO. */
++  const char *Name;
+ };
+ 
+ namespace dxmt {
