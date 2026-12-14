@@ -260,3 +260,10 @@ fences on video-support devices, and fence events. The change is `src/d3d11` and
 `dxmt` folder; each call site names the Mullion commit it came from. Off switch: `env.MADEIRA_DXMT_MULLION_FIXES = 0`
 (and one switch per fix). Thank you, dttdrv.
 
+
+
+Rows to add to app/Madeira/legal/THIRD-PARTY-NOTICES.md (same table as the Noto Sans JP row):
+
+| **Liberation Fonts 2.1.5** (Serif, Mono, Sans Italic / Bold Italic) | SIL OFL 1.1 | Font files in `app/Madeira/fonts-core/` (times*.ttf, cour*.ttf, ariali.ttf, arialbi.ttf): Liberation 2.1.5 with only the name table changed by `make-core-fonts.py`. Copyright (c) 2010 Google Corporation, (c) 2012 Red Hat, Inc. | Copied into the prefix's `C:\windows\Fonts` only when `env.MADEIRA_CORE_FONTS` is 1 or 2. The names Times New Roman, Courier New and Arial are used for compatibility with programs that require those exact strings; these fonts are not the Monotype fonts. Licence text in `fonts-core/LICENSE-Liberation-OFL-1.1.txt`. |
+| **Gelasio 1.008** | SIL OFL 1.1 | `fonts-core/georgia*.ttf`: Gelasio from [`SorkinType/Gelasio`](https://github.com/SorkinType/Gelasio), name table changed. Copyright 2022 The Gelasio Project Authors. | Only when `env.MADEIRA_CORE_FONTS = 2`. The name Georgia is used for compatibility only; this font is not Georgia. Licence text in `fonts-core/LICENSE-Gelasio-OFL-1.1.txt`. |
+| **Selawik 1.01** | SIL OFL 1.1 | `fonts-core/seg*.ttf`: Selawik from [`microsoft/Selawik`](https://github.com/microsoft/Selawik), name table changed. Copyright 2015 Microsoft Corporation. | Only when `env.MADEIRA_CORE_FONTS = 2`. The name Segoe UI is used for compatibility only; this font is not Segoe UI. Licence text in `fonts-core/LICENSE-Selawik-OFL-1.1.txt`. |
