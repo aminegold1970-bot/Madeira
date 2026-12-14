@@ -121,7 +121,23 @@ static void ir_load_once(void) {
     @autoreleasepool {
         NSString *base = [[NSBundle mainBundle] bundlePath];
         NSString *p = [base stringByAppendingPathComponent:@"d3d12/libmetalirconverter.dylib"];
-        g_ir.handle = dlopen([p UTF8String], RTLD_NOW | RTLD_LOCAL);
+        /* msc-4.0.3: env.MADEIRA_MSC_403 = 1 (game's own config) loads Apple's
+         * Metal Shader Converter 4.0.3 (GPTK 4 beta 3 package) shipped beside
+         * the default 4.0.1. Default 0: the 4.0.1 library, as before. Missing
+         * 4.0.3 file falls through to 4.0.1. The DXIL cache key already hashes
+         * the loaded image's LC_UUID (ml1990), so the two never share entries. */
+        {
+            const char *msc = getenv("MADEIRA_MSC_403");
+            if (msc && msc[0] == '1') {
+                NSString *p403 = [base stringByAppendingPathComponent:@"d3d12/libmetalirconverter-4.0.3.dylib"];
+                g_ir.handle = dlopen([p403 UTF8String], RTLD_NOW | RTLD_LOCAL);
+                fprintf(stderr, "[madeira-ir] msc-4.0.3: MADEIRA_MSC_403=1, %s\n",
+                        g_ir.handle ? "loaded libmetalirconverter-4.0.3.dylib" : "4.0.3 not loadable, using default");
+                if (g_ir.handle) p = p403;
+            }
+        }
+        if (!g_ir.handle)
+            g_ir.handle = dlopen([p UTF8String], RTLD_NOW | RTLD_LOCAL);
         if (!g_ir.handle) {
             /* Also try a plain name: a development build may have it on the
              * loader path rather than in the bundle. Named either way. */
