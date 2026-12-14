@@ -29060,6 +29060,62 @@ static int ios_image_file_is( const UNICODE_STRING *nt_name, const char *want )
     return 1;
 }
 
+#include "pukey_binned3.h"
+
+/* pukey-binned3-layout (port of Horoshik/Madeira-Pukey 81ee053, see the header).
+ * PUKEY GODDESS SHOT TRICK's Binned3 allocator reserves 48 x 1 GiB at start-up
+ * and the 48 GiB MEM_RESERVE fails on iOS (willfaust/Madeira issue 667). With
+ * pukey-binned3-mb = 32 (or 16) in the game's own config, change the slot size
+ * in the PRIVATE mapped image only, before protection, pool copy and x64
+ * translation. The file on disk is never touched. Default 0 = off. */
+static void ios_pukey_binned3( char *base, const IMAGE_NT_HEADERS *nt, const IMAGE_SECTION_HEADER *sec,
+                               SIZE_T total_size, const UNICODE_STRING *nt_name )
+{
+    unsigned char *text, *first;
+    uintptr_t low, high;
+    size_t len, where = 0;
+    unsigned int found;
+    long long mb;
+    int i;
+
+    if (!ios_image_file_is( nt_name, "pukey_goddess_shot_trick-win64-shipping.exe" )) return;
+    mb = madeira_cfg_int( "pukey-binned3-mb", 0 );   /* pukey-binned3-layout: 0 off (default), 32 or 16 MiB per slot */
+    if (!mb) return;
+    if ((mb != 16 && mb != 32) || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC || !nt->FileHeader.NumberOfSections ||
+        memcmp( sec[0].Name, ".text\0\0\0", 8 ) || !(sec[0].Characteristics & IMAGE_SCN_MEM_EXECUTE) ||
+        (SIZE_T)sec[0].VirtualAddress + sec[0].Misc.VirtualSize > total_size)
+    {
+        dprintf( 2, "[pukey-va] unsupported image or setting (mb=%lld), original layout kept\n", mb );
+        return;
+    }
+    for (i = 0; i < ios_jit_mapping_count; i++)
+        if (ios_jit_mappings[i].pe_base == base && !ios_jit_mappings[i].unmapped)
+        {
+            dprintf( 2, "[pukey-va] image already copied, original layout kept\n" );
+            return;
+        }
+    text = (unsigned char *)base + sec[0].VirtualAddress;
+    len = sec[0].Misc.VirtualSize < sec[0].SizeOfRawData ? sec[0].Misc.VirtualSize : sec[0].SizeOfRawData;
+    found = pukey_find_layout( text, len, &where );
+    if (found != 1)
+    {
+        dprintf( 2, "[pukey-va] allocator pattern found %u times (need 1), original layout kept\n", found );
+        return;
+    }
+    first = text + where;
+    low = (uintptr_t)first & ~(uintptr_t)host_page_mask;
+    high = ((uintptr_t)first + PUKEY_SPAN + host_page_mask) & ~(uintptr_t)host_page_mask;
+    if (mprotect( (void *)low, high - low, PROT_READ | PROT_WRITE ))
+    {
+        dprintf( 2, "[pukey-va] mprotect failed (errno %d), original layout kept\n", errno );
+        return;
+    }
+    pukey_set_layout( first, (unsigned int)mb );
+    dprintf( 2, "[pukey-va] Binned3 at rva 0x%lx: %u x %lld MiB = %lld MiB (was 49152 MiB)\n",
+             (unsigned long)(sec[0].VirtualAddress + where), PUKEY_CLASS_COUNT, mb, mb * PUKEY_CLASS_COUNT );
+}
+
 static void ios_fft_arena_patch( char *base, const IMAGE_NT_HEADERS *nt, const IMAGE_SECTION_HEADER *sec,
                                  SIZE_T total_size, const UNICODE_STRING *nt_name )
 {
@@ -29642,6 +29698,7 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
                      ios_x64_image_nocopy_enabled() ? "MADEIRA_X64_IMAGE_NOCOPY" :
                      "x64-image-auto: the image is larger than the free pool");
     }
+    ios_pukey_binned3( ptr, nt, sec, total_size, nt_name );   /* pukey-binned3-layout */
     ios_fft_arena_patch( ptr, nt, sec, total_size, nt_name );   /* ml1299 */
 #endif
 

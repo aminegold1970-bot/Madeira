@@ -388,3 +388,8 @@ build to `app/Madeira/legal/LICENSE-MoltenVK.txt`. The integration and Wine Unix
 adapters retain their LGPL-2.1-or-later source notices. No third-party runtime
 binary is added to this repository. Build and validation limits are documented
 in `build/vulkan-ios/README.md`.
+
+## Outside code added in build 206
+
+- `build/ntdll-unix/pukey_binned3.h` and its use in `virtual_ios.c`: ported from Horoshik/Madeira-Pukey commit 81ee053 (GPL-3.0 fork of Madeira; the files keep their LGPL-2.1-or-later notice). Credit: Horoshik. Original finding: Coratol-Rirris (willfaust/Madeira issue 667).
+- RG32 atomic rule in DXMT (`build/dxmt-patches/0016`): our own code; the idea is from VertXcorporation's patch of December 2026.
