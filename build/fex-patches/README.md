@@ -36,3 +36,5 @@ patches onto it (or drop a patch the new pin already covers).
 0041 fex-free-before (build 205; off by default; source and credit: pending-prs/fex-free-before/README.md)
 
 0042 fex-codebuf-lockfix (build 205; off by default; source and credit: pending-prs/fex-codebuf-lockfix/README.md)
+
+0043 fex-smc-crosspage (build 205; off by default; source and credit: pending-prs/fex-smc-crosspage/README.md)
