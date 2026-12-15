@@ -2111,7 +2111,13 @@ def swift_str(s):
 
 # (208) Fixes with no recorded device test: off in public builds (TestDefaults.publicOff), on in internal test builds.
 PUBLIC_OFF = ("env.MADEIRA_AARCH64_D3DCOMPILER", "env.MADEIRA_GETCTX_NULL", "env.MADEIRA_CS2_VOLATILE_STRIP",
-              "env.MADEIRA_PAGE_FRESH_ENTRY")
+              "env.MADEIRA_PAGE_FRESH_ENTRY",
+              "env.MADEIRA_POINTER_PREMOVE",
+              "env.MADEIRA_QUEUE_KEEP_UPS",
+              "env.MADEIRA_ALLOW_ARM64_ENTRIES",
+              "env.MADEIRA_EXTERNAL_STAT_VALIDATE",
+              "env.MADEIRA_DOCK_GAME_ALIVE_GRACE",
+              "env.MADEIRA_DOCK_INSTALL_DIR_SAMEFILE")
 
 
 def shown(text):

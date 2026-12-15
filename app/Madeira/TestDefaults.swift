@@ -98,10 +98,17 @@ enum TestDefaults {
             + on.joined(separator: " "))
     }
 
-    /// (208) Fixes with no recorded device test start OFF in public builds. `env.NAME = 1` in madeira.cfg or in a
+    /// (208, 209) Fixes with no recorded device test, and switches added after build 184, start OFF in public builds. `env.NAME = 1` in madeira.cfg or in a
     /// game's own config turns one on. Internal test builds are unchanged.
     static let publicOff = ["MADEIRA_AARCH64_D3DCOMPILER", "MADEIRA_GETCTX_NULL", "MADEIRA_CS2_VOLATILE_STRIP",
-                            "MADEIRA_PAGE_FRESH_ENTRY"]
+                            "MADEIRA_PAGE_FRESH_ENTRY",
+                            // (209) added after build 184
+                            "MADEIRA_POINTER_PREMOVE",
+                            "MADEIRA_QUEUE_KEEP_UPS",
+                            "MADEIRA_ALLOW_ARM64_ENTRIES",
+                            "MADEIRA_EXTERNAL_STAT_VALIDATE",
+                            "MADEIRA_DOCK_GAME_ALIVE_GRACE",
+                            "MADEIRA_DOCK_INSTALL_DIR_SAMEFILE"]
     static func applyPublicOff(cfgLine: (String) -> String? = { MadeiraConfig.get($0) },
                                set: (String, String) -> Void = { setenv($0, $1, 0) }) {
         for name in publicOff where cfgLine("env." + name) == nil { set(name, "0") }

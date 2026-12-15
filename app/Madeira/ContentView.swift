@@ -485,7 +485,7 @@ final class MetalBackedView: UIView {
     /// (game config or madeira.cfg). Lead time is the same env.MADEIRA_TAP_PREMOVE_MS.
     private static func pointerPremoveOn() -> Bool {
         MadeiraConfig.gameValue("env.MADEIRA_POINTER_PREMOVE").map { $0 != "0" }
-            ?? (MadeiraConfig.get("env.MADEIRA_POINTER_PREMOVE") != "0")
+            ?? MadeiraConfig.flag("MADEIRA_POINTER_PREMOVE")
     }
     private func premoveAt(_ x: Int32, _ y: Int32) -> ((MetalBackedView) -> Void)? {
         guard Self.pointerPremoveOn() else { return nil }
