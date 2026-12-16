@@ -68,8 +68,10 @@ if compiler:
     with tempfile.TemporaryDirectory(prefix='madeira-keys-') as d:
         t = Path(d)
         (t / 'DesktopKeys.swift').write_text(keys)
+        # (build 212) the key bar's switch lives in the app; the fixture stands in for it, switched on
+        (t / 'MadeiraConfig.swift').write_text('enum MadeiraConfig { static func flag(_ n: String, fallback: Bool = true) -> Bool { true } }\n')
         (t / 'main.swift').write_text(main)
-        subprocess.run([compiler, str(t / 'DesktopKeys.swift'), str(t / 'main.swift'), '-o', str(t / 'dk')], check=True)
+        subprocess.run([compiler, str(t / 'DesktopKeys.swift'), str(t / 'MadeiraConfig.swift'), str(t / 'main.swift'), '-o', str(t / 'dk')], check=True)
         check(subprocess.run([str(t / 'dk')]).returncode == 0, 'Swift fixture')
 elif args.require_swift:
     check(False, 'swiftc is required')
