@@ -4,7 +4,6 @@ diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.c
 @@ -1358,6 +1358,98 @@
  #endif
  
- [[noreturn]]
 +/* madeira [stale-noexec] (Overwatch 2, 0.2.84 log 61524411). Ported from Dmage22/FEX-D2 branch d2r/clean,
 + * commits f31d65dcd (stale NoExec retry) and 2d8b53d393 (InSyscallCallback around it), MIT, as squashed in
 + * GameNative/FEX patch 0001. Changes for Madeira: no thread_local (banned in xtajit64: the retry bound is a
@@ -97,6 +96,7 @@ diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.c
 +  return true;
 +}
 +
+ [[noreturn]]
  static void SynchronousExceptionHandler(FEXCore::Context::Context* CTX, FEXCore::Core::CpuStateFrame* Frame) {
    // Coming in to this function, the guest state is synchronized and the host thread is in a safe location.
    auto Thread = Frame->Thread;
