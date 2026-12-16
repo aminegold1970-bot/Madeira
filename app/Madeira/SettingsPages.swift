@@ -369,6 +369,7 @@ struct SettingsCreditsSection: View {
         Section {
             MadeiraCredit(name: "Will Faust", handle: "willfaust", role: "Created Madeira")
             MadeiraCredit(name: "Nick", handle: "125hz", role: "32-bit game support, the game library and Madeira Dock")
+            MadeiraCredit(name: "camhawk", handle: "camhoc", role: "Maintains Madeira: the nightly builds, testing and fixes that got many games running, plus Get Help, Battle.net and mod support")
             MadeiraCredit(name: "Jfishin", handle: "Jfishin", role: "The original native Steam sign-in, library and downloads")
             MadeiraCredit(name: "Jesse", handle: "JesseLovelace", role: "Steam Cloud saves, faster game launches, and fixes that let more games run")
             MadeiraCredit(name: "Dan Perks", handle: "danperks", role: "In-app JIT without StikDebug, and pairing without a computer")
@@ -376,11 +377,19 @@ struct SettingsCreditsSection: View {
             MadeiraCredit(name: "spitefulowl", handle: "spitefulowl", role: "Wine and FEX runtime fixes, DXMT texture and memory fixes, audio, the swap tier, and library launch options")
             MadeiraCredit(name: "meshoklv", handle: "meshoklv", role: "Controller fixes for games that ship their own XInput or need focus, touch taps that stay off the mouse, and a crash-guard fix")
             MadeiraCredit(name: "TheHadesc", handle: "TheHadesc", role: "Madeira Dock starts for games whose Steam launch entries do not start at zero, and a touch gamepad that survives the in-game keyboard")
-            MadeiraCredit(name: "camhawk", handle: "insertfloppy", role: "Get Help, an in-app helper that suggests fixes for a player's game problems, Battle.net and mod support, the nightly test builds, and fixes that got many games running")
         } header: { Text("Credits") } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Madeira is built on Wine, FEX-Emu, DXMT by Feifan He (3Shain) with the Direct3D 9 frontend by David Acevedo (dacevedo12), rpmalloc by Mattias Jansson, StikDebug, StikJIT and idevice. Thank you to everyone who contributes to these projects.")
             }
+        }
+        Section {
+            if let url = URL(string: "https://buymeacoffee.com/camhawk") {
+                Link(destination: url) {
+                    Label("Buy Me a Coffee", systemImage: "cup.and.saucer")
+                }
+            }
+        } footer: {
+            Text("Coffees help pay for Get Help and Claude, the tools behind every build.")
         }
     }
 }

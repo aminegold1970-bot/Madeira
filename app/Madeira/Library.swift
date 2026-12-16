@@ -2262,7 +2262,7 @@ final class LibraryModel: ObservableObject {
         saveCurrentProfile()
     }
     func showMenu() {
-        LibraryKeyboard.hide()
+        LibraryKeyboard.hide(); LibraryKeyBar.hide()
         LibraryController.shared.configure(enabled: enabled, ownsInput: true)
         menu = true
     }
@@ -2281,7 +2281,7 @@ final class LibraryModel: ObservableObject {
         exit(0)
     }
     func requestQuit() {
-        LibraryKeyboard.hide()
+        LibraryKeyboard.hide(); LibraryKeyBar.hide()
         quitRequested = true
         if quitRequestedAt == nil { quitRequestedAt = Date() }
         // Ask the application to close (Alt+F4) through the normal input queue,
@@ -2417,7 +2417,7 @@ final class LibraryModel: ObservableObject {
         displayMode = .fit
         MainActor.assumeIsolated { GameOrientation.gameEnded() }   // (landscape-on-start)
         LogStore.shared.setDisplayActive(true)
-        launching = false; launchLogs = false; LibraryKeyboard.hide()
+        launching = false; launchLogs = false; LibraryKeyboard.hide(); LibraryKeyBar.hide()
         DockStartScreen.shared.finish()
         LibraryController.shared.configure(enabled: enabled, ownsInput: enabled)
         MetalHostView.shared.isHidden = true
@@ -3055,6 +3055,10 @@ struct LibraryDetail: View {
     @AppStorage(StockApple.artKey) private var artSetting = true
     @State private var leaving = false
     @State private var error: String?
+    /// (will-it-run) The card under Play, and Play's "Play anyway?" (RunStatus.swift WillItRun).
+    @State private var willItRun: [WillItRun.Item] = []
+    @State private var playAnyway: String?
+    @State private var playAnywayOK = false
     @State private var copiedLink = false
     /// Advanced › This game's config opened by the controller (pad-pages).
     @State private var padConfigOpen = false
@@ -3142,6 +3146,11 @@ struct LibraryDetail: View {
     }
     private func start() {
         guard !leaving else { return }
+        // (will-it-run) A game that did not open when tested: ask once on this visit to the page.
+        if !playAnywayOK, let question = WillItRun.playAnywayQuestion(entry) {
+            LogStore.shared.log("[will-it-run] play anyway asked: \(entry.title)")
+            playAnyway = question; return
+        }
         // A Steam game starts through Madeira Dock (ContentView.launchLibraryEntry)
         // once its files are complete and Dock can sign in; "The game" once its
         // program is chosen (no client or sign-in involved).
@@ -5855,6 +5864,11 @@ struct LibraryHUD: View {
                     Button { model.menu = false; LibraryKeyboard.show() } label: {
                         SessionTileLabel(title: "Keyboard", symbol: "keyboard")
                     }.buttonStyle(.plain)
+                    if DesktopKeys.barEnabled {
+                        Button { model.menu = false; LibraryKeyBar.toggle() } label: {
+                            SessionTileLabel(title: "Key bar", symbol: "keyboard.badge.ellipsis", on: LibraryKeyBar.visible)
+                        }.buttonStyle(.plain)
+                    }
                     if GamepadInput.keyboardMouseAvailable {
                         Menu {
                             Picker("Controller", selection: Binding(get: { model.controllerMode ?? "" },
@@ -6129,6 +6143,7 @@ struct LibraryHUD: View {
             LibraryPointerSettings(compact: true)
             MouseLockRow()
             Button("Show Keyboard", systemImage: "keyboard") { model.menu = false; LibraryKeyboard.show() }
+            if DesktopKeys.barEnabled { Button("Key Bar", systemImage: "keyboard.badge.ellipsis") { model.menu = false; LibraryKeyBar.toggle() } }
         }
     }
 
@@ -6797,6 +6812,8 @@ final class LibraryKeyInput: UIView, UIKeyInput {
                     if self.held.contains(vk) { self.held.remove(vk); winios_post_key(vk, 0) }
                     else { self.held.insert(vk); winios_post_key(vk, 1) }
                     button?.isSelected = self.held.contains(vk)
+                } else if let chord = DesktopKeys.chord(vk) {
+                    for (code, down) in DesktopKeys.chordEvents(chord, held: self.held) { winios_post_key(code, Int32(down)) }
                 } else { self.press(vk) }
             }, for: .touchUpInside)
             row.addArrangedSubview(button)
@@ -7758,6 +7775,7 @@ extension LibraryDetail {
         // phone). Anything under Play stays clear of the corners.
         let offlineLine = DockOffline.enabled && entry.steamAppID != nil && !entry.startsSteamGameDirectly
         let underPlay = offlineLine || error != nil || entry.steamAppID.map { steam.downloads[$0] != nil } == true
+            || (WillItRun.enabled && !willItRun.isEmpty)
         return VStack(alignment: .leading, spacing: 16) {
             if wide {
                 HStack(alignment: .bottom, spacing: 16) {
@@ -7810,8 +7828,36 @@ extension LibraryDetail {
             if let appID = entry.steamAppID, let download = steam.downloads[appID] {
                 SteamDownloadStatus(download: download).padding(16).newLookCard()
             }
+            // (will-it-run) What can stop or spoil this game, before the wait of a start.
+            if WillItRun.enabled, !willItRun.isEmpty { WillItRunCard(items: willItRun) }
         }
         .padding(.bottom, underPlay ? 18 : 0)
+        .task(id: entry.id) { await refreshWillItRun() }
+        .alert(L("Play anyway?"), isPresented: Binding(get: { playAnyway != nil }, set: { if !$0 { playAnyway = nil } })) {
+            Button(L("Play Anyway")) {
+                LogStore.shared.log("[will-it-run] play anyway: \(entry.title)")
+                playAnywayOK = true; playAnyway = nil; start()
+            }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: { Text(playAnyway ?? "") }
+    }
+
+    /// (will-it-run) Reads the game's folder for anti-cheat and the free space off the main thread,
+    /// then puts the card's lines together.
+    private func refreshWillItRun() async {
+        guard WillItRun.enabled, entry.desktop != true else { willItRun = []; return }
+        VCRedistModel.shared.refresh()
+        let folderPath = iniGameFolder
+        let folder = folderPath.isEmpty ? nil : LibraryModel.drive.appendingPathComponent(folderPath)
+        let documents = LibraryModel.documents
+        let (antiCheat, free) = await Task.detached(priority: .utility) { () -> (String?, Int64?) in
+            (folder.flatMap(WillItRun.antiCheat(in:)), ItchLibrary.freeSpace(at: documents))
+        }.value
+        let items = WillItRun.items(entry, antiCheat: antiCheat, freeBytes: free)
+        if items != willItRun {
+            willItRun = items
+            if !items.isEmpty { LogStore.shared.log("[will-it-run] \(entry.title): " + items.map(\.id).joined(separator: ",")) }
+        }
     }
 
     /// The settings: the quick switches, then each group of pages.

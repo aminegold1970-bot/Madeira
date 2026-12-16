@@ -24773,14 +24773,15 @@ static void ios_wow_window_census( const void *start, const void *end )
         dprintf( 2, "[wow-census]   %p+0x%zx protect=%08x\n", top[i].base, top[i].size, top[i].protect );
 }
 
-static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
-                          unsigned int alloc_type, unsigned int vprot,
-                          ULONG_PTR limit_low, ULONG_PTR limit_high, size_t align_mask )
+static NTSTATUS map_view_ex( struct file_view **view_ret, void *base, size_t size,
+                             unsigned int alloc_type, unsigned int vprot,
+                             ULONG_PTR limit_low, ULONG_PTR limit_high, size_t align_mask,
+                             BOOL defer_mprotect )
 {
     ios_af.stage = 0;   /* ml814: this request's attribution starts clean */
     int top_down = alloc_type & MEM_TOP_DOWN;
     void *ptr;
-    int unix_prot = get_unix_prot( vprot );
+    int unix_prot = defer_mprotect ? PROT_NONE : get_unix_prot( vprot );
     NTSTATUS status;
 
     if (!align_mask) align_mask = granularity_mask;
@@ -24797,7 +24798,22 @@ static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
         TRACE( "found view %p, size %p, protect %#x.\n", view->base, (void *)view->size, view->protect );
 
         view->protect = vprot | VPROT_PLACEHOLDER;
-        set_vprot( view, base, size, vprot );
+        if (defer_mprotect)
+        {
+            /* Keep the anonymous zero placeholder PROT_NONE until
+             * map_file_into_view_ex() atomically maps the section file via
+             * mmap(MAP_FIXED); otherwise concurrent threads accessing a
+             * lifted view during view coalescing silently read zeros (and
+             * lose writes) instead of faulting on the PROT_NONE gap. */
+            BYTE p = vprot;
+            if (enable_write_exceptions && is_vprot_exec_write( p )) p |= VPROT_WRITEWATCH;
+            else if (use_kernel_writewatch && view->protect & VPROT_WRITEWATCH) p &= ~VPROT_WRITEWATCH;
+            set_page_vprot( base, size, p );
+        }
+        else
+        {
+            set_vprot( view, base, size, vprot );
+        }
         if (vprot & VPROT_WRITEWATCH)
         {
             kernel_writewatch_register_range( view, base, size );
@@ -24809,10 +24825,13 @@ static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
 
     if (limit_high && limit_low >= limit_high) return STATUS_INVALID_PARAMETER;
 
-    if (use_kernel_writewatch && vprot & VPROT_WRITEWATCH)
-        unix_prot = get_unix_prot( vprot & ~VPROT_WRITEWATCH );
+    if (!defer_mprotect)
+    {
+        if (use_kernel_writewatch && vprot & VPROT_WRITEWATCH)
+            unix_prot = get_unix_prot( vprot & ~VPROT_WRITEWATCH );
 
-    unix_prot &= ~PROT_EXEC;
+        unix_prot &= ~PROT_EXEC;
+    }
 
     if (base)
     {
@@ -25237,6 +25256,31 @@ done:
     status = create_view( view_ret, ptr, size, vprot );
     if (status != STATUS_SUCCESS) unmap_area( ptr, size );
     return status;
+}
+
+/* upstream-section-defer-prot (willfaust/Madeira larp-compat 7ff0e0e, Will Faust, GPL-3.0-or-later):
+ * a section view's placeholder stays PROT_NONE until map_file_into_view_ex() maps the file over
+ * it with MAP_FIXED, so a thread that touches the view in between faults and waits instead of
+ * reading anonymous zeros (and losing its writes). Opt-in: env.MADEIRA_SECTION_DEFER_PROT = 1
+ * (game's own config). Off (default): the placeholder gets the view's protection at once, as
+ * before. Read once. */
+static BOOL ios_section_defer_prot( void )
+{
+    static int mode = -1;
+    if (mode < 0)
+    {
+        const char *e = getenv( "MADEIRA_SECTION_DEFER_PROT" );
+        mode = (e && e[0] == '1') || madeira_cfg_int( "env.MADEIRA_SECTION_DEFER_PROT", 0 ) == 1;
+        if (mode) dprintf( 2, "[section-defer-prot] on: section views stay no-access until their file is mapped\n" );
+    }
+    return mode == 1;
+}
+
+static NTSTATUS map_view( struct file_view **view_ret, void *base, size_t size,
+                          unsigned int alloc_type, unsigned int vprot,
+                          ULONG_PTR limit_low, ULONG_PTR limit_high, size_t align_mask )
+{
+    return map_view_ex( view_ret, base, size, alloc_type, vprot, limit_low, limit_high, align_mask, FALSE );
 }
 
 
@@ -30364,7 +30408,7 @@ static unsigned int virtual_map_section( HANDLE handle, PVOID *addr_ptr, ULONG_P
         if (lazy) ios_lazy_ph_cover( lazy, (char *)base + size );
     }
 #endif
-    res = map_view( &view, base, size, alloc_type, vprot, limit_low, limit_high, 0 );
+    res = map_view_ex( &view, base, size, alloc_type, vprot, limit_low, limit_high, 0, ios_section_defer_prot() );
     if (res) goto done;
 
     TRACE( "handle=%p size=%lx offset=%s\n", handle, size, wine_dbgstr_longlong(offset.QuadPart) );

@@ -4456,6 +4456,11 @@ struct ContentView: View {
         } else {
             ExternalDrives.shared.mountAll()
         }
+        /* (steam-update-hold) drives are open (or given up) and Valve's client is not running yet.
+           env.MADEIRA_STEAM_UPDATE_HOLD = 1 turns it on; 0 (the default) puts changed records back. */
+        MadeiraDock.syncUpdateHold(drive: MadeiraDock.drive,
+                                   enabled: MadeiraConfig.flag("MADEIRA_STEAM_UPDATE_HOLD", fallback: false),
+                                   log: { self.logStore.log($0) })
         let result = wineserver_start(winePrefixPath)
         if result == 0 {
             logStore.log("Wineserver thread launched successfully", level: .success)

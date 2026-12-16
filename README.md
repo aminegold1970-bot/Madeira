@@ -172,6 +172,7 @@ proposing anything to it.
 
 - **Will Faust** ([@willfaust](https://github.com/willfaust)): created Madeira
 - **Nick** ([@125hz](https://github.com/125hz)): 32-bit game support, the game library and Madeira Dock
+- **camhawk** ([@camhoc](https://github.com/camhoc)): maintains Madeira: the nightly builds, testing and fixes that got many games running, plus Get Help, Battle.net and mod support
 - **Jfishin** ([@Jfishin](https://github.com/Jfishin)): the original native Steam sign-in, library and downloads
 - **Jesse** ([@JesseLovelace](https://github.com/JesseLovelace)): Steam Cloud saves, faster game launches, and fixes that let more games run
 - **Dan Perks** ([@danperks](https://github.com/danperks)): in-app JIT without StikDebug, and pairing without a computer
@@ -179,7 +180,8 @@ proposing anything to it.
 - **spitefulowl** ([@spitefulowl](https://github.com/spitefulowl)): Wine and FEX runtime fixes, DXMT texture and memory fixes, audio, the swap tier, and library launch options
 - **meshoklv** ([@meshoklv](https://github.com/meshoklv)): controller fixes for games that ship their own XInput or need focus, touch taps that stay off the mouse, and a crash-guard fix
 - **TheHadesc** ([@TheHadesc](https://github.com/TheHadesc)): Madeira Dock starts for games whose Steam launch entries do not start at zero, and a touch gamepad that survives the in-game keyboard
-- **camhawk** ([@insertfloppy](https://github.com/insertfloppy)): Get Help, an in-app helper that suggests fixes for a player's game problems, Battle.net and mod support, the nightly test builds, and fixes that got many games running
+
+**Support Madeira:** [Buy Me a Coffee](https://buymeacoffee.com/camhawk). Coffees help pay for Get Help and Claude, the tools behind every build.
 
 Madeira is built on [Wine](https://www.winehq.org/), [FEX-Emu](https://github.com/FEX-Emu/FEX),
 [DXMT](https://github.com/3Shain/DXMT) by Feifan He (3Shain) with the Direct3D 9
