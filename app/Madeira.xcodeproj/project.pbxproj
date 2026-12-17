@@ -35,8 +35,6 @@
 		A1006A02 /* GOGGames.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A02 /* GOGGames.swift */; };
 		A1006A03 /* SwiftGOG/GOGAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A03 /* GOGAPI.swift */; };
 		A1006A04 /* SwiftGOG/GOGDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A04 /* GOGDownloader.swift */; };
-		A1009F01 /* SwiftGameJolt/GameJoltAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F01 /* GameJoltAPI.swift */; };
-		A1009F02 /* GameJoltLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F02 /* GameJoltLibrary.swift */; };
 		A1006A05 /* SwiftGOG/GOGSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A05 /* GOGSetup.swift */; };
 		A1006A0B /* SwiftGOG/GOGInstallScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A0B /* GOGInstallScript.swift */; };
 		A1006A06 /* SwiftGOG/GOGGalaxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A06 /* GOGGalaxy.swift */; };
@@ -376,8 +374,6 @@
 		A2006A07 /* GalaxyWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxyWire.swift"; sourceTree = "<group>"; };
 		A2006A08 /* GalaxyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxyService.swift"; sourceTree = "<group>"; };
 		A2006A09 /* GalaxyListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxyListener.swift"; sourceTree = "<group>"; };
-		A2009F01 /* GameJoltAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGameJolt/GameJoltAPI.swift"; sourceTree = "<group>"; };
-		A2009F02 /* GameJoltLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameJoltLibrary.swift"; sourceTree = "<group>"; };
 		A2006A0A /* GalaxySupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGOG/Galaxy/GalaxySupport.swift"; sourceTree = "<group>"; };
 		A2006B01 /* EALibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EALibrary.swift"; sourceTree = "<group>"; };
 		A2006B02 /* EAGames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EAGames.swift"; sourceTree = "<group>"; };

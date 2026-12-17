@@ -82,12 +82,14 @@ check("mfc-sysx64: links only mfc140.dll and mfc140u.dll, into sysx64",
 check("mfc-sysx64: Documents/vcruntime is searched before the bundle",
       fn.index('@"vcruntime"]') < fn.index('@"x86_64-vcruntime"]'))
 check("mfc-sysx64: MADEIRA_MFC=0 removes an earlier link and links nothing",
-      "BOOL off = e && e[0] == '0';" in fn and 'getenv("MADEIRA_MFC")' in fn
+      "BOOL off = use_arm64ec || (e && e[0] == '0');" in fn and 'getenv("MADEIRA_MFC")' in fn
       and fn.index("removeItemAtPath:dst") < fn.index("if (off) continue;") < fn.index("createSymbolicLinkAtPath:dst"))
 check("mfc-sysx64: only a symbolic link is ever removed",
       re.search(r"destinationOfSymbolicLinkAtPath:dst error:nil\];\s*if \(old\) \[fm removeItemAtPath:dst", fn) is not None)
-call = "if (!use_arm64ec) madeira_overlay_mfc_sysx64(fm, prefix, bundlePath);"
-check("mfc-sysx64: called once, for non-EC sessions, after the sysx64 farm and after the game's env lines",
+call = "madeira_overlay_mfc_sysx64(fm, prefix, bundlePath, use_arm64ec);"
+check("mfc-sysx64-2: an ARM64EC session only removes our link, never links",
+      "use_arm64ec ||" in fn and "ARM64EC session, no MFC link in sysx64" in fn)
+check("mfc-sysx64: called once, for every session, after the sysx64 farm and after the game's env lines",
       m.count(call) == 1 and m.index('{ "sysx64",  "arm64ec-windows" },') < m.index(call)
       and m.index('const char *gameCfg = getenv("MADEIRA_CFG_GAME");') < m.index(call))
 doc = (root / "tools/fetch-vcruntime.md").read_text()
