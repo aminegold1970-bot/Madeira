@@ -209,7 +209,7 @@ jobs:
       - name: Build the 32-bit (i386) Windows DLLs
         if: steps.cache.outputs.cache-hit != 'true' && steps.cache-legacy.outputs.cache-hit != 'true'
         run: |
-          source tools/build/ci-host-env.sh
+          source tools/build/ci-host-env.bash
           git submodule update --init --depth 1 wine
           git submodule update --init --recursive --depth 1 dxmt
           tools/build/setup-llvm-mingw.sh
@@ -409,7 +409,7 @@ jobs:
         if: steps.cache-i386.outputs.cache-hit != 'true' && steps.transfer-i386.outcome != 'success'
         run: |
           brew install bison || true
-          [ ! -f tools/build/ci-host-env.sh ] || source tools/build/ci-host-env.sh
+          [ ! -f tools/build/ci-host-env.bash ] || source tools/build/ci-host-env.bash
           tools/build/setup-llvm-mingw.sh
           xcodebuild -downloadComponent MetalToolchain
           tools/build/build-shader-headers.sh
