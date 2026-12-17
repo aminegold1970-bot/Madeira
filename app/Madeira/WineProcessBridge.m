@@ -1957,8 +1957,9 @@ static BOOL madeira_is_extra_module_link(NSFileManager *fm, NSString *path)
     return dest && [dest rangeOfString:@"/extra-modules/arm64ec-windows/"].location != NSNotFound;
 }
 
-static void madeira_link_extra_modules(NSFileManager *fm, NSString *prefix, NSString *bundle, BOOL use_arm64ec, BOOL on, NSString *only)
+static void madeira_link_extra_modules(NSFileManager *fm, NSString *prefix, NSString *bundle, BOOL use_arm64ec, BOOL on)
 {
+    NSString *only = (!on && madeira_msiexec64_on()) ? @"msiexec.exe" : nil;   /* msiexec64-bundle */
     NSString *root = madeira_extra_modules_root(bundle);
     if (!root) {
         dprintf(STDERR_FILENO, "[extra-modules] this build has no extra DLLs or programs (the 184 set only)\n");
@@ -3563,8 +3564,7 @@ static void *wine_process_thread(void *arg) {
                     setenv("WINEDLLPATH", [NSString stringWithFormat:@"%@:%@", bundlePath, extraRoot].UTF8String, 1);
                 else
                     setenv("WINEDLLPATH", bundlePath.UTF8String, 1);
-                madeira_link_extra_modules(fm, prefix, bundlePath, use_arm64ec, extra_on,
-                                           (!extra_on && madeira_msiexec64_on()) ? @"msiexec.exe" : nil);
+                madeira_link_extra_modules(fm, prefix, bundlePath, use_arm64ec, extra_on);
             }
 
             /* WoW64: the i386 farm, syswow64\wbem and the x86 side-by-side
