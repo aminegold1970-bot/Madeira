@@ -1148,6 +1148,22 @@ enum GameRecommendations {
         env.MADEIRA_D3D11_NO_VIDEO_DEVICE = 1
         """)
 
+    /// Rocket League (Epic "Sugar"): what players reported working on the Wine Linux engine and
+    /// Wine (sen and MrBouza, Discord #general, 2026-12-02..04): start in the Wine desktop with
+    /// Windows services first. Wine's C++ runtime is not forced: sen turned it on only after a
+    /// JIT error. Off: env.MADEIRA_REC_ROCKET_LEAGUE = 0 in madeira.cfg (or Start: Normal in the game's settings).
+    static let rocketLeague = GameRecommendation(
+        id: "rocket-league", title: "Rocket League", version: 1,
+        config: """
+        # Madeira's recommended settings for Rocket League (player-reported, unproven by us).
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        """,
+        launchMode: "desktop", startServices: true)
+
+    /// Off: env.MADEIRA_REC_ROCKET_LEAGUE = 0 in madeira.cfg (read like env.MADEIRA_REC_STEAM_DIRECT, GameRecommendationsApply).
+    static var rocketLeagueEnabled: Bool { SteamSignIn.flag("MADEIRA_REC_ROCKET_LEAGUE", default: true) }
+
     /// (halo-steam-compat-appid) Halo: The Master Chief Collection (Steam App ID 976730). The standard line plus
     /// STEAM_COMPAT_APP_ID, the variable Proton sets and Wine's Valve picks read: with it, msi's Halo HACK (pp-valve-wine-picks
     /// 0001) reports an older Windows version to MCC's redistributable installers. Nothing else in our Wine reads it. Only
@@ -1477,7 +1493,7 @@ enum GameRecommendations {
     static let all = [rdr2Steam, rdr2Other, gta5EnhancedSteam, gta5EnhancedOther, gta5LegacySteam, gta5LegacyOther, gta4Steam,
                       ghostOfTsushima, godOfWar, horizonZeroDawn, horizonForbiddenWest, ratchetClankRiftApart, crysisRemastered,
                       crysis2Remastered, crysis3Remastered, rockstarLauncher, rockstarLauncherSetup, battleNet, battleNetSetup,
-                      steamBigPicture,
+                      steamBigPicture, rocketLeague,
                       darkSoulsRemastered, darkSoulsIII, falloutNewVegas, fallout3, blackOps1, blackOps2, borderlands2, standard, melonLoader]
         + steamTitles.map(\.list)
 
@@ -1570,6 +1586,8 @@ enum GameRecommendations {
             return inSteam ? gta4Steam : nil
         case "rdr2.exe", "playrdr2.exe":
             return inSteam ? rdr2Steam : rdr2Other
+        case "rocketleague.exe", "rocketleague_eac.exe":
+            return rocketLeagueEnabled ? rocketLeague : nil
         case "ghostoftsushima.exe":
             return ghostOfTsushima
         case "gow.exe":

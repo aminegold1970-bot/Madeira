@@ -34,9 +34,9 @@ def check(ok, label):
 
 
 check(project.count('DesktopKeys.swift') >= 4, 'DesktopKeys.swift is in the project')
-check('winios_post_key(postedKey(vk), 0)' in hw and 'winios_post_key(postedKey(vk), 1)' in hw
-      and 'winios_post_key(postedKey(command), 1)' in hw, 'held and combined Command go through the one mapping')
-check('winios_post_key(vk, 1); winios_post_key(vk, 0)' in hw, 'a lone tap of Command still posts the Windows key')
+check('SessionInput.key(postedKey(vk), 0)' in hw and 'SessionInput.key(postedKey(vk), 1)' in hw
+      and 'SessionInput.key(postedKey(command), 1)' in hw, 'held and combined Command go through the one mapping')
+check('SessionInput.key(vk, 1); SessionInput.key(vk, 0)' in hw, 'a lone tap of Command still posts the Windows key')
 check('InputSettings.shared.commandIsControl && LibraryModel.shared.activeEntry?.desktop == true' in hw, 'only on the Desktop entry')
 check('@Published var commandIsControl = false' in content and '"commandIsControl": commandIsControl' in content
       and 'j["commandIsControl"] as? Bool ?? false' in content, 'the setting is saved and off by default')

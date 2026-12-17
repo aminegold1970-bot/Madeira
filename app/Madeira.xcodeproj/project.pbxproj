@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A100F006 /* LinuxSwap.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F006 /* LinuxSwap.swift */; };
+		A100F0F1 /* LinuxRuntimeInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F0F1 /* LinuxRuntimeInstaller.swift */; };
+		A100F005 /* LinuxLaunchProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F005 /* LinuxLaunchProgress.swift */; };
+		A100F004 /* SessionInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F004 /* SessionInput.swift */; };
+		A100F003 /* ObeliskLinuxDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F003 /* ObeliskLinuxDisplay.swift */; };
+		A100F001 /* ObeliskLinux.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200F001 /* ObeliskLinux.swift */; };
 		A1000E07 /* EpicCloudSaves.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E07 /* EpicCloudSaves.swift */; };
 		A1000E06 /* EpicCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000E06 /* EpicCloud.swift */; };
 		A1000520 /* MadeiraDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000520 /* MadeiraDock.swift */; };
@@ -21,6 +27,8 @@
 		A1007B03 /* SwiftItch/ItchArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007B03 /* ItchArchive.swift */; };
 		A1007B30 /* SwiftItch/itch_7z.c in Sources */ = {isa = PBXBuildFile; fileRef = A2007B30 /* itch_7z.c */; };
 		A1007B04 /* ItchLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007B04 /* ItchLibrary.swift */; };
+		A1009F01 /* SwiftGameJolt/GameJoltAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F01 /* GameJoltAPI.swift */; };
+		A1009F02 /* GameJoltLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2009F02 /* GameJoltLibrary.swift */; };
 		A1007B05 /* ItchGames.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2007B05 /* ItchGames.swift */; };
 		A1BA7701 /* BattleNet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2BA7701 /* BattleNet.swift */; };
 		A1006A01 /* GOGLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2006A01 /* GOGLibrary.swift */; };
@@ -333,6 +341,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A200F006 /* LinuxSwap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxSwap.swift; sourceTree = "<group>"; };
+		A200F0F1 /* LinuxRuntimeInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxRuntimeInstaller.swift; sourceTree = "<group>"; };
+		A200F005 /* LinuxLaunchProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinuxLaunchProgress.swift; sourceTree = "<group>"; };
+		A200F004 /* SessionInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionInput.swift; sourceTree = "<group>"; };
+		A200F003 /* ObeliskLinuxDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObeliskLinuxDisplay.swift; sourceTree = "<group>"; };
+		A200F001 /* ObeliskLinux.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObeliskLinux.swift; sourceTree = "<group>"; };
 		A2000E07 /* EpicCloudSaves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftEpic/EpicCloudSaves.swift"; sourceTree = "<group>"; };
 		A2000E06 /* EpicCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EpicCloud.swift"; sourceTree = "<group>"; };
 		A2000520 /* MadeiraDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MadeiraDock.swift"; sourceTree = "<group>"; };
@@ -348,6 +362,8 @@
 		A2007B30 /* itch_7z.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "SwiftItch/itch_7z.c"; sourceTree = "<group>"; };
 		A2007B31 /* itch_7z.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "SwiftItch/itch_7z.h"; sourceTree = "<group>"; };
 		A2007B04 /* ItchLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ItchLibrary.swift"; sourceTree = "<group>"; };
+		A2009F01 /* GameJoltAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftGameJolt/GameJoltAPI.swift"; sourceTree = "<group>"; };
+		A2009F02 /* GameJoltLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameJoltLibrary.swift"; sourceTree = "<group>"; };
 		A2007B05 /* ItchGames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ItchGames.swift"; sourceTree = "<group>"; };
 		A2BA7701 /* BattleNet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BattleNet.swift"; sourceTree = "<group>"; };
 		A2006A01 /* GOGLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GOGLibrary.swift"; sourceTree = "<group>"; };
@@ -771,6 +787,12 @@
 				A2000714 /* CabinetReader.h */,
 				A20007A1 /* SettingsPages.swift */,
 				A2009C8B /* ControllersSettings.swift */,
+				A200F001 /* ObeliskLinux.swift */,
+				A200F006 /* LinuxSwap.swift */,
+				A200F0F1 /* LinuxRuntimeInstaller.swift */,
+				A200F005 /* LinuxLaunchProgress.swift */,
+				A200F004 /* SessionInput.swift */,
+				A200F003 /* ObeliskLinuxDisplay.swift */,
 				A2000602 /* SteamDownloadBackground.swift */,
 				A2F00C0A /* DesktopKeys.swift */,
 				A2008B01 /* BackgroundRun.swift */,
@@ -1058,6 +1080,7 @@
 				A3000001 /* Frameworks */,
 				A3000003 /* Resources */,
 				A30000E2 /* Bundle Wine Mono */,
+				A300F001 /* Bundle optional Obelisk core */,
 				B3000003 /* Embed JIT Helper */,
 				B3000007 /* Embed StikJIT */,
 				A30000D1 /* Sign bundled dylibs */,
@@ -1181,6 +1204,19 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		A300F001 /* Bundle optional Obelisk core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			outputPaths = ();
+			name = "Bundle optional Obelisk core";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nbash \"$SRCROOT/../tools/obelisk/bundle-core.sh\"\n";
+		};
+
 		A30000D1 /* Sign bundled dylibs */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1293,6 +1329,12 @@
 				A1000713 /* CabinetReader.c in Sources */,
 				A10007A1 /* SettingsPages.swift in Sources */,
 				A1009C8B /* ControllersSettings.swift in Sources */,
+				A100F001 /* ObeliskLinux.swift in Sources */,
+				A100F006 /* LinuxSwap.swift in Sources */,
+				A100F0F1 /* LinuxRuntimeInstaller.swift in Sources */,
+				A100F005 /* LinuxLaunchProgress.swift in Sources */,
+				A100F004 /* SessionInput.swift in Sources */,
+				A100F003 /* ObeliskLinuxDisplay.swift in Sources */,
 				A1000602 /* SteamDownloadBackground.swift in Sources */,
 				A1F00C0A /* DesktopKeys.swift in Sources */,
 				A1008B01 /* BackgroundRun.swift in Sources */,

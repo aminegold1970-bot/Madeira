@@ -130,6 +130,25 @@ OVERLAY = {
     # (ea-anticheat-warning, Boris / brogamery2-byte) app/Madeira/EAGames.swift.
     "env.MADEIRA_EA_ANTICHEAT_WARNING": {"category": "App & front end", "title": "EA games: warning sign on games with EA's anti-cheat", "kind": "bool", "default": "1",
                 "note": "Default on (idea and code: Boris, brogamery2-byte). A yellow triangle by Battlefield 2042, Battlefield 6, EA SPORTS FC and skate. in the EA list, and a note in the game sheet (EAGamesRules.antiCheatTable). 0: no sign, no note."},
+    # (wine-linux-ea, @twentyrru / Twenty, madeira-linux 0.2.181-eac) app/Madeira/SwiftEA, EALibrary.swift.
+    "env.MADEIRA_EA_STEAM_LINKED": {"category": "Steam & Dock", "title": "EA library: also list games bought on Steam and linked to the EA account", "kind": "bool", "default": "1",
+                "note": "Default on. The EA library also asks EA for games bought on Steam and linked to the EA account (storefront STEAM, not verified against EA's schema: a refused query falls back to the EA store only). 0: the EA store only, as before."},
+    "env.MADEIRA_EA_VERIFY_EXISTING": {"category": "Steam & Dock", "title": "EA install: keep matching files already in the folder", "kind": "bool", "default": "1",
+                "note": "Default on. A first EA install also checks files already in the folder (for example a copy brought by cable) and keeps the ones whose CRC matches. 0: every file is downloaded, as before."},
+    "env.MADEIRA_EA_STEAM_SOURCE": {"category": "Steam & Dock", "title": "EA launch: name Steam as the entitlement source for Steam-linked games", "kind": "bool", "default": "0",
+                "note": "Default off (tried on NFS Heat, 29 Nov: no change). 1: a game bought on Steam is launched with EAEntitlementSource and EAExternalSource set to STEAM instead of EA."},
+    # (eac-linux-toggle) app/Madeira/Library.swift.
+    "env.MADEIRA_EAC_LINUX_SUGGEST": {"category": "App & front end", "title": "Wine Linux: offer the Engine choice only for games with Easy Anti-Cheat files", "kind": "bool", "default": "1",
+                "note": "Default on, only in a build that bundles Wine Linux. The Engine picker (Wine iOS / Wine Linux, off = Wine iOS) appears on a game's page only when its folder holds Easy Anti-Cheat files (EasyAntiCheat folder, EasyAntiCheat_x64.dll and the like), or the game is already set to Wine Linux, or is Rocket League. 0: the picker is offered for every Epic, EA and hand-added game."},
+    # (rocket-league-recommended) app/Madeira/GameRecommendations.swift.
+    "env.MADEIRA_REC_ROCKET_LEAGUE": {"category": "App & front end", "title": "Rocket League: the players' recommended list (Wine desktop + Windows services first)", "kind": "bool", "default": "1",
+                "note": "Default on. Rocket League (rocketleague.exe / rocketleague_eac.exe) gets the list players reported working (sen, MrBouza, Discord, Dec 2-4): start in the Wine desktop with Windows services first. Player-reported, unproven by Madeira. 0: no recommended list for Rocket League."},
+    # (jit-help) app/Madeira/JITSetup.swift.
+    "env.MADEIRA_JIT_HELP": {"category": "App & front end", "title": "Settings > JIT: Help with JIT", "kind": "bool", "default": "1",
+                "note": "Default on. A Help with JIT row under Settings > JIT opens an offline sheet with the plain setup and troubleshooting steps (guides/16-setup-and-jit-troubleshooting.md). 0: no row."},
+    # (gamejolt-library) app/Madeira/GameJoltLibrary.swift.
+    "env.MADEIRA_GAMEJOLT": {"category": "App & front end", "title": "Game Jolt: add a game by its link", "kind": "bool", "default": "1",
+                "note": "Default on. Settings > Game Jolt > Add a game: paste a Game Jolt link, Madeira downloads the game's Windows build and adds it under Other games (no sign-in, no credentials). 0: no Game Jolt page."},
     # (graphics-presets) app/Madeira/GraphicsPresets.swift.
     "env.MADEIRA_GRAPHICS_PRESETS": {"category": "App & front end", "title": "Game details > Display > Graphics: Game's own / Recommended / Faster", "kind": "bool", "default": "1",
                 "note": "[preset] / [preset-dump] Default on, only for games with a preset (Elden Ring first). The picker starts at Game's own, which changes nothing. A tier sets MetalFX and frame generation and only the listed keys in the game's own settings file (one .madeira-orig backup; Game's own puts it back). At launch the game's settings files are listed in the log. 0: no picker, no file writes, no dump."},
@@ -1888,6 +1907,12 @@ OVERLAY = {
              "note": "Exported as DXMT_CONFIG with the options joined by ';', a library game's own dxmt options after these: "
                      "e.g. d3d11.mipClampBC=1;d3d11.preferredMaxFrameRate=30. DXMT reads at most 259 characters of it, "
                      "and nothing at all from a longer value (ml1255)."},
+    "gl-backend": {"title": "OpenGL backend (desktop OpenGL for wined3d and OpenGL games; WineMetalGL is experimental)", "kind": "choice",
+             "note": "Unset: zink when the bundle has gl/libOSMesa.dylib, else gles. zink: desktop OpenGL 3.3-4.x on Mesa Zink + MoltenVK. "
+                     "wmgl: desktop OpenGL through WineMetalGL (OpenGL on Metal, no Vulkan layer; gl/libwinemetalgl.dylib, iOS 26; "
+                     "experimental, opt-in; WineMetalGL is LGPL-3.0-or-later, backend by BOR1NG / aaf2tbz, PR #8). gles: Apple's OpenGL ES 3.0. "
+                     "The driver falls back to gles by itself if zink or wmgl cannot start. MADEIRA_GL_BACKEND in the environment wins.",
+             "choices": [("", "Default"), ("zink", "Zink (Mesa)"), ("wmgl", "WineMetalGL (experimental)"), ("gles", "OpenGL ES")]},
     "metalfx-upscale": {"title": "MetalFX upscaling factor", "kind": "choice",
              "note": "Scales the presented picture with Apple's MetalFX spatial scaler (Direct3D 11 and 12). Usually set per game in Game details > Display.",
              "choices": [("", "Off"), ("1.5", "1.5x"), ("2", "2x")]},

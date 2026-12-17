@@ -45,6 +45,35 @@ dependency license texts are in `LICENSES/`. See "Why GPL-3.0-or-later" below.
 | **Wine Gecko** 2.47.4 | MPL-2.0 | **Not bundled.** The app downloads Wine's own installers, `wine-gecko-2.47.4-x86.msi` and `wine-gecko-2.47.4-x86_64.msi`, from WineHQ (`app/Madeira/WineGecko.swift`), checks them against the SHA-256s in `wine/dlls/appwiz.cpl/addons.c`, and Wine installs them unmodified into the prefix | Wine's mshtml (Internet Explorer's web view) for 32-bit and 64-bit programs. Source: `wine-gecko-2.47.4-src.tar.xz` at `https://dl.winehq.org/wine/wine-gecko/2.47.4/`. |
 | **Mesa** 26.2.4 — `opengl32.dll`, `libgallium_wgl.dll` (`x86_64-opengl`, when built) | MIT (most files; each file's SPDX identifier governs), with BSL-1.0 (`src/c11/impl/threads_win32.c`), BLAKE3 (Apache-2.0 selected of CC0-1.0 / Apache-2.0), Berkeley SoftFloat 3e (BSD-3-Clause), zlib 1.3.1 (Zlib) and DirectX-Headers v1.619.1 (MIT) | upstream licences + **Madeira's two patches GPL-3.0-or-later** (`build/mesa-d3d12/patches/`) | Windows x64 OpenGL driver on D3D12 (OpenGL → D3D12 → `madeira_d3d12` → Metal). Built from the pinned release tarball by `build/mesa-d3d12/build.sh`; not committed as a binary. Licence texts in `LICENSES/MIT-Mesa.txt`, `BSL-1.0-Mesa.txt`, `Apache-2.0-BLAKE3.txt`, `BSD-3-SoftFloat-3e.txt`, `Zlib-zlib.txt`, `MIT-DirectX-Headers.txt`. |
 
+## Wine Linux engine (optional; only in builds that bundle it)
+
+The Wine Linux engine (`app/Madeira/ObeliskLinux*.swift`, `LinuxRuntimeInstaller.swift`, `LinuxSwap.swift`,
+`LinuxLaunchProgress.swift`, `SessionInput.swift`, `integration/ObeliskCore/`, `tools/obelisk/`, `runtime/`) was written
+by **@twentyrru** (<https://github.com/User-8753102/madeira-linux>, GPL-3.0-or-later). Madeira thanks them. It uses work by
+**Zagrios**, all GPL-3.0:
+
+| Component | License | Where | Notes |
+|---|---|---|---|
+| **Obelisk** (<https://github.com/Zagrios/Obelisk>) | GPL-3.0 | `ObeliskCore.framework` (prebuilt, bundled only when `MADEIRA_OBELISK_CORE_FRAMEWORK` is set at build time) | The iOS engine core is built from Obelisk's iOS sources. |
+| **voile-lkd** (<https://github.com/Zagrios/voile-lkd>) | GPL-3.0 | inside `ObeliskCore.framework` | LKD (Linux Kernel on Darwin): a reimplementation of Linux system calls on Darwin, not Linux kernel code; plus the fexdarwin host and the wsd window server. Its own NOTICE lists HyperLinux (Apache-2.0), FEX-Emu (MIT) and the Linux uapi headers (GPL-2.0 WITH Linux-syscall-note, used as numeric ABI facts only). |
+| **Neptune** (<https://github.com/Zagrios/neptune>) | GPL-3.0 | inside `ObeliskCore.framework` and the guest files | UTM's D3D11/DXGI/D3D12-over-vtest work adapted for Voile's Linux engine (guest Mesa driver, virglrenderer render server). |
+| **Voile** (<https://github.com/Zagrios/Voile>) | GPL-3.0 | **not distributed**: the app downloads Zagrios's own release archive (`runtime/linux-runtime.json`, SHA-256 checked) | The Linux runtime (rootfs and Linux Wine). |
+| **FEX-Emu** | MIT | inside `ObeliskCore.framework` | As in the FEX-Emu row above. |
+| **DXMT native** (`DXMTNative.framework`, prebuilt, bundled only when `MADEIRA_OBELISK_DXMT_FRAMEWORK` is set) | MIT upstream + modifications (as in the DXMT row above) | `Frameworks/DXMTNative.framework` | The Wine Linux engine's D3D11 → Metal renderer (Neptune → DXMT native). |
+| **Mesa / virglrenderer** (Neptune's guest driver and render server) | MIT (each file's SPDX identifier governs) | inside `ObeliskCore.framework` and the guest files | Adapted by Neptune. |
+| **Wine (Linux build)** | LGPL-2.1-or-later | **not distributed**: inside the Voile runtime archive the app downloads | Voile's Linux Wine. |
+
+The engine's own source is in this repository; the prebuilt framework's corresponding source is the
+upstream repositories above at the commits its build used.
+
+The Zagrios repositories state "GNU General Public License v3.0". Where that means GPL-3.0-only, a build that
+bundles the engine is GPL-3.0-only as a whole. The Converter Exception that some Madeira parts carry does NOT
+cover the Wine Linux engine or Zagrios's work: those parts keep their own GPL-3.0 licence. Cameron (camhawk) spoke
+with Zagrios and Twenty (@twentyrru) on a personal voice call (no business involved, Dec 2 2026): they agree to
+Madeira including the engine on the terms that their licence is copied and they are credited. So: their licence
+texts and notices are kept in `integration/ObeliskCore/` (`LICENSE`, `SOURCES.md`, README) and in the rows above, and
+the credits are in Settings > Credits, the release notes and the README. Voice agreement only, not a written grant.
+
 ## Why GPL-3.0-or-later
 
 The intent is that derivatives stay open source. LGPL deliberately permits
