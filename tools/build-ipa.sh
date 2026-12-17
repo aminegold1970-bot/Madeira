@@ -18,7 +18,9 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     # Intel CI image: use its cmake/ninja/pkgconf/flex/p7zip/LLVM and a small
     # Meson venv. Installing the Homebrew Meson formula would build python@3.15
     # from source and then fail its link step.
-    source "$ROOT/tools/build/ci-host-env.sh"
+    if [[ -f "$ROOT/tools/build/ci-host-env.bash" ]]; then
+        source "$ROOT/tools/build/ci-host-env.bash"
+    fi
 else
     log "Installing build dependencies"
     brew install cmake ninja meson pkg-config autoconf automake libtool bison flex sevenzip llvm
