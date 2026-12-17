@@ -43,11 +43,22 @@ extern kern_return_t mach_vm_protect(vm_map_t, mach_vm_address_t, mach_vm_size_t
 // VM_LEDGER_TAG_DEFAULT and VM_LEDGER_FLAG_NO_FOOTPRINT
 // These are private Mach APIs used by MeloNX to make JIT memory
 // not count against the app's Jetsam memory limit.
+//
+// VM_LEDGER_TAG_DEFAULT is 1 (not 0 / VM_LEDGER_TAG_NONE).
+// vm_object_ownership_change() rejects tag 0 for non-purgeable objects
+// with KERN_INVALID_ARGUMENT (4), which is the failure the old 0 define
+// produced on every attempt.
 #ifndef VM_LEDGER_TAG_DEFAULT
-#define VM_LEDGER_TAG_DEFAULT 0
+#define VM_LEDGER_TAG_DEFAULT 1
 #endif
 #ifndef VM_LEDGER_FLAG_NO_FOOTPRINT
 #define VM_LEDGER_FLAG_NO_FOOTPRINT (1 << 0)
+#endif
+#ifndef MAP_MEM_NAMED_CREATE
+#define MAP_MEM_NAMED_CREATE 0x020000
+#endif
+#ifndef MAP_MEM_LEDGER_TAGGED
+#define MAP_MEM_LEDGER_TAGGED 0x002000
 #endif
 
 // Private Mach API declarations
@@ -120,7 +131,11 @@ JITRegion *jit_region_create(size_t size) {
         task,
         &entry_size,
         0,  // offset
-        MAP_MEM_NAMED_CREATE | VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE,
+        // MAP_MEM_LEDGER_TAGGED is required: without it the named entry is not
+        // fully owned and mach_memory_entry_ownership() refuses it. The
+        // ownership call below still requires the
+        // com.apple.private.memory.ownership_transfer entitlement.
+        MAP_MEM_NAMED_CREATE | MAP_MEM_LEDGER_TAGGED | VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE,
         &mem_entry,
         MACH_PORT_NULL  // parent entry
     );
@@ -313,6 +328,114 @@ bool jit_make_region_no_footprint(void *addr, size_t size, const char *label) {
     jit_log("[no-footprint] %s: ALL %zu variants refused — pool stays jetsam-counted rev=ml458",
             label, sizeof(variants) / sizeof(variants[0]));
     return false;
+}
+
+// Create a dual-mapped executable pool directly as a named, ledger-tagged
+// memory entry and transfer it to TASK_NULL with VM_LEDGER_FLAG_NO_FOOTPRINT
+// before either view is mapped. This is the only order the kernel accepts on
+// iOS 16.4/16.5: retrofitting no-footprint onto an existing vm_allocate range
+// fails (mach_make_memory_entry_64 returns a partial copy entry that
+// mach_memory_entry_ownership rejects with KERN_INVALID_ARGUMENT).
+//
+// Both views are mapped from the entry with RWX max protection; the RX view's
+// current protection is R|X and the RW view's is R|W, so W^X holds at the page
+// table while code can be written through one alias and run from the other.
+//
+// Requires the com.apple.private.memory.ownership_transfer entitlement for the
+// no-footprint ownership call. If that call is refused the mapping is still
+// returned (matching the old behaviour of counting against the footprint),
+// with *no_footprint_out set to false.
+bool jit_create_no_footprint_dual_map(size_t size, void **rx_out, void **rw_out, bool *no_footprint_out) {
+    if (!rx_out || !rw_out) return false;
+    *rx_out = NULL;
+    *rw_out = NULL;
+    if (no_footprint_out) *no_footprint_out = false;
+
+    size = align_to_page(size);
+    if (size == 0) return false;
+
+    mach_port_t task = mach_task_self();
+    memory_object_size_t entry_size = (memory_object_size_t)size;
+    mach_port_t entry = MACH_PORT_NULL;
+    kern_return_t kr = mach_make_memory_entry_64(
+        task,
+        &entry_size,
+        0,
+        MAP_MEM_NAMED_CREATE | MAP_MEM_LEDGER_TAGGED |
+            VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE,
+        &entry,
+        MACH_PORT_NULL);
+    if (kr != KERN_SUCCESS || entry == MACH_PORT_NULL) {
+        jit_log("[jit-pool] named-entry create failed: %s (kr=%d)", mach_error_string(kr), kr);
+        return false;
+    }
+    if ((size_t)entry_size < size) {
+        jit_log("[jit-pool] named entry is short: %llu of %zu bytes",
+                (unsigned long long)entry_size, size);
+        mach_port_deallocate(task, entry);
+        return false;
+    }
+
+    bool exempt = false;
+    kr = mach_memory_entry_ownership(
+        entry,
+        TASK_NULL,
+        VM_LEDGER_TAG_DEFAULT,
+        VM_LEDGER_FLAG_NO_FOOTPRINT);
+    if (kr == KERN_SUCCESS) {
+        exempt = true;
+        jit_log("[jit-pool] %zu MB named entry marked no-footprint (tag=%d)", size >> 20, VM_LEDGER_TAG_DEFAULT);
+    } else {
+        jit_log("[jit-pool] no-footprint ownership refused: %s (kr=%d); pool stays jetsam-counted",
+                mach_error_string(kr), kr);
+    }
+
+    vm_address_t rx_addr = 0;
+    kr = vm_map(
+        task,
+        &rx_addr,
+        size,
+        0,
+        VM_FLAGS_ANYWHERE,
+        entry,
+        0,
+        FALSE,
+        VM_PROT_READ | VM_PROT_EXECUTE,
+        VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE,
+        VM_INHERIT_DEFAULT);
+    if (kr != KERN_SUCCESS) {
+        jit_log("[jit-pool] vm_map (RX) failed: %s (kr=%d)", mach_error_string(kr), kr);
+        mach_port_deallocate(task, entry);
+        return false;
+    }
+
+    vm_address_t rw_addr = 0;
+    kr = vm_map(
+        task,
+        &rw_addr,
+        size,
+        0,
+        VM_FLAGS_ANYWHERE,
+        entry,
+        0,
+        FALSE,
+        VM_PROT_READ | VM_PROT_WRITE,
+        VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE,
+        VM_INHERIT_DEFAULT);
+    if (kr != KERN_SUCCESS) {
+        jit_log("[jit-pool] vm_map (RW) failed: %s (kr=%d)", mach_error_string(kr), kr);
+        vm_deallocate(task, rx_addr, size);
+        mach_port_deallocate(task, entry);
+        return false;
+    }
+
+    mach_port_deallocate(task, entry);
+    *rx_out = (void *)rx_addr;
+    *rw_out = (void *)rw_addr;
+    if (no_footprint_out) *no_footprint_out = exempt;
+    jit_log("[jit-pool] dual-map ready: %zu MB RX=%p RW=%p no-footprint=%d",
+            size >> 20, (void *)rx_addr, (void *)rw_addr, exempt ? 1 : 0);
+    return true;
 }
 
 void jit_region_destroy(JITRegion *region) {

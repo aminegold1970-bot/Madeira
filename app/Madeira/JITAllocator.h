@@ -22,6 +22,12 @@ JITRegion *jit_region_create(size_t size);
 // Destroy a JIT region and unmap both views.
 void jit_region_destroy(JITRegion *region);
 
+// Create a dual-mapped executable pool as a named, ledger-tagged memory entry
+// transferred to TASK_NULL with VM_LEDGER_FLAG_NO_FOOTPRINT (jetsam-exempt).
+// Writes the RX and RW view addresses and whether the no-footprint transfer
+// succeeded. Returns false if the entry or either mapping could not be made.
+bool jit_create_no_footprint_dual_map(size_t size, void **rx_out, void **rw_out, bool *no_footprint_out);
+
 /// Mark an already-mapped range jetsam-exempt (VM_LEDGER_FLAG_NO_FOOTPRINT).
 /// For the production pool, whose pages come from the debugger rather than
 /// jit_region_create(). Logs phys_footprint either side; returns false and

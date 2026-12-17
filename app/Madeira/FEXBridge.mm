@@ -126,6 +126,7 @@ static bool jit_pool_init(void) {
     size_t size = JIT_POOL_SIZE;
     mach_port_t task = mach_task_self();
     void *rx_ptr = NULL;
+    void *rw_ptr = NULL;
     bool rx_from_mmap = false;
 
     if (debugger_attached) {
@@ -139,61 +140,72 @@ static bool jit_pool_init(void) {
         fex_log("Debugger allocated RX at %p", rx_ptr);
     } else {
         // TrollStore/CS_DEBUGGED without debugger: BRK protocol is not serviced.
-        // Try MAP_JIT first (0x0800), then plain vm_allocate+vm_protect.
+        // On iOS 16.4/16.5 use a named ledger-tagged entry transferred to
+        // TASK_NULL with NO_FOOTPRINT so the pool is executable and jetsam-exempt.
+        bool no_footprint = false;
+        if (jit_create_no_footprint_dual_map(size, &rx_ptr, &rw_ptr, &no_footprint)) {
+            fex_log("Debuggerless/TrollStore named-entry pool at RX=%p RW=%p no-footprint=%d",
+                    rx_ptr, rw_ptr, no_footprint ? 1 : 0);
+        } else {
+            // Fallback: MAP_JIT first, then vm_allocate+vm_protect.
 #ifndef MAP_JIT
 #define MAP_JIT 0x0800
 #endif
-        rx_ptr = mmap(NULL, size, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
-        rx_from_mmap = (rx_ptr != MAP_FAILED);
-        if (!rx_from_mmap) {
-            fex_log("mmap(MAP_JIT) failed: %s (%d); trying vm_allocate+vm_protect", strerror(errno), errno);
-            vm_address_t addr = 0;
-            kern_return_t akr = vm_allocate(task, &addr, size, VM_FLAGS_ANYWHERE);
-            if (akr == KERN_SUCCESS) {
-                kern_return_t pkr = vm_protect(task, addr, size, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
-                if (pkr == KERN_SUCCESS) {
-                    rx_ptr = reinterpret_cast<void*>(addr);
+            rx_ptr = mmap(NULL, size, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+            rx_from_mmap = (rx_ptr != MAP_FAILED);
+            if (!rx_from_mmap) {
+                fex_log("mmap(MAP_JIT) failed: %s (%d); trying vm_allocate+vm_protect", strerror(errno), errno);
+                vm_address_t addr = 0;
+                kern_return_t akr = vm_allocate(task, &addr, size, VM_FLAGS_ANYWHERE);
+                if (akr == KERN_SUCCESS) {
+                    kern_return_t pkr = vm_protect(task, addr, size, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+                    if (pkr == KERN_SUCCESS) {
+                        rx_ptr = reinterpret_cast<void*>(addr);
+                    } else {
+                        fex_log("FAIL: vm_protect(RX) for debuggerless pool: %s (kr=%d)", mach_error_string(pkr), pkr);
+                        vm_deallocate(task, addr, size);
+                        return false;
+                    }
                 } else {
-                    fex_log("FAIL: vm_protect(RX) for debuggerless pool: %s (kr=%d)", mach_error_string(pkr), pkr);
-                    vm_deallocate(task, addr, size);
+                    fex_log("FAIL: vm_allocate for debuggerless JIT pool: %s (kr=%d)", mach_error_string(akr), akr);
                     return false;
                 }
-            } else {
-                fex_log("FAIL: vm_allocate for debuggerless JIT pool: %s (kr=%d)", mach_error_string(akr), akr);
-                return false;
             }
+            fex_log("Debuggerless/TrollStore RX allocation at %p (mmap=%d)", rx_ptr, rx_from_mmap ? 1 : 0);
         }
-        fex_log("Debuggerless/TrollStore RX allocation at %p (mmap=%d)", rx_ptr, rx_from_mmap ? 1 : 0);
     }
 
-    // Step 2: vm_remap to create RW view of the same pages
-    vm_address_t rw_addr = 0;
-    vm_prot_t cur_prot = 0, max_prot = 0;
-    kern_return_t kr = vm_remap(
-        task, &rw_addr, size, 0,
-        VM_FLAGS_ANYWHERE, task,
-        (vm_address_t)rx_ptr, FALSE,
-        &cur_prot, &max_prot, VM_INHERIT_NONE
-    );
-    if (kr != KERN_SUCCESS) {
-        fex_log("FAIL: vm_remap for RW mirror: %s (kr=%d)", mach_error_string(kr), kr);
-        if (rx_from_mmap) munmap(rx_ptr, size);
-        else vm_deallocate(task, (vm_address_t)rx_ptr, size);
-        return false;
-    }
+    if (!rw_ptr) {
+        // Step 2: vm_remap to create RW view of the same pages
+        vm_address_t rw_addr = 0;
+        vm_prot_t cur_prot = 0, max_prot = 0;
+        kern_return_t kr = vm_remap(
+            task, &rw_addr, size, 0,
+            VM_FLAGS_ANYWHERE, task,
+            (vm_address_t)rx_ptr, FALSE,
+            &cur_prot, &max_prot, VM_INHERIT_NONE
+        );
+        if (kr != KERN_SUCCESS) {
+            fex_log("FAIL: vm_remap for RW mirror: %s (kr=%d)", mach_error_string(kr), kr);
+            if (rx_from_mmap) munmap(rx_ptr, size);
+            else vm_deallocate(task, (vm_address_t)rx_ptr, size);
+            return false;
+        }
 
-    // Step 3: Set the remapped view to RW
-    kr = vm_protect(task, rw_addr, size, FALSE, VM_PROT_READ | VM_PROT_WRITE);
-    if (kr != KERN_SUCCESS) {
-        fex_log("FAIL: vm_protect(RW): %s (kr=%d)", mach_error_string(kr), kr);
-        vm_deallocate(task, rw_addr, size);
-        if (rx_from_mmap) munmap(rx_ptr, size);
-        else vm_deallocate(task, (vm_address_t)rx_ptr, size);
-        return false;
+        // Step 3: Set the remapped view to RW
+        kr = vm_protect(task, rw_addr, size, FALSE, VM_PROT_READ | VM_PROT_WRITE);
+        if (kr != KERN_SUCCESS) {
+            fex_log("FAIL: vm_protect(RW): %s (kr=%d)", mach_error_string(kr), kr);
+            vm_deallocate(task, rw_addr, size);
+            if (rx_from_mmap) munmap(rx_ptr, size);
+            else vm_deallocate(task, (vm_address_t)rx_ptr, size);
+            return false;
+        }
+        rw_ptr = reinterpret_cast<void*>(rw_addr);
     }
 
     g_jit_rx_base = rx_ptr;
-    g_jit_rw_base = reinterpret_cast<void*>(rw_addr);
+    g_jit_rw_base = rw_ptr;
     g_jit_pool_size = size;
 
     int64_t write_offset = reinterpret_cast<intptr_t>(g_jit_rw_base) - reinterpret_cast<intptr_t>(g_jit_rx_base);

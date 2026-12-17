@@ -169,8 +169,29 @@ enum StikJITHelper {
             poolFailure = "TrollStore JIT is not enabled. Open TrollStore and enable JIT for Madeira."
             return nil
         }
-        // MAP_JIT (0x0800) is the iOS W^X/JIT flag. On CS_DEBUGGED/TrollStore processes it
-        // allows executable mappings without a debugger-serviced BRK protocol.
+        // iOS 16.4/16.5: MAP_JIT mmap() fails with EINVAL and a plain
+        // vm_allocate range cannot be made jetsam-exempt after the fact (the
+        // kernel hands back a partial copy entry that ownership refuses). Create
+        // the pool as a named, ledger-tagged memory entry instead, transfer it
+        // to TASK_NULL with VM_LEDGER_FLAG_NO_FOOTPRINT (requires the
+        // com.apple.private.memory.ownership_transfer entitlement), then map the
+        // RX and RW aliases from that one entry. The pages are executable and do
+        // not count against the app's phys_footprint / Jetsam limit.
+        var namedRx: UnsafeMutableRawPointer?
+        var namedRw: UnsafeMutableRawPointer?
+        var namedExempt = false
+        if jit_create_no_footprint_dual_map(poolSize, &namedRx, &namedRw, &namedExempt),
+           let rxPtr = namedRx, let rwPtr = namedRw {
+            LogStore.shared.log(String(format: "[jit-trollstore] JIT pool ready: RX=0x%lx RW=0x%lx size=%dMB no-footprint=%d",
+                                       Int(bitPattern: rxPtr), Int(bitPattern: rwPtr),
+                                       poolSize / 1024 / 1024, namedExempt ? 1 : 0), level: .success)
+            trollStoreJITEnabled = true
+            return (rx: rxPtr, rw: rwPtr, size: poolSize)
+        }
+        LogStore.shared.log("[jit-trollstore] named-entry no-footprint pool failed; trying MAP_JIT/vm_allocate fallback", level: .error)
+
+        // Fallback for setups where the named-entry path is refused. It still
+        // yields executable dual-mapped memory, but counts against the footprint.
         let MAP_JIT_FLAG: Int32 = 0x0800
         let prot: Int32 = PROT_READ | PROT_EXEC
         let flags: Int32 = MAP_PRIVATE | MAP_ANON | MAP_JIT_FLAG
