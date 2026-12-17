@@ -5251,7 +5251,10 @@ struct GraphicsSettings: View {
     static let keys: Set<String> = ["d3d9", "d3d11", "d3d12", "vulkan"]
     static let glBackendKey = "gl-backend"
     /// The keys All settings and the Settings search leave to this section.
-    static var featuredKeys: Set<String> { shown ? keys : [] }
+    static var featuredKeys: Set<String> { shown ? (glPickerShown ? keys.union([glBackendKey]) : keys) : [] }
+    /// wmgl-complete: the OpenGL picker below, from BOR1NG's (aaf2tbz) camhoc/Madeira PR 8.
+    /// env.MADEIRA_GL_PICKER = 0 hides it, and gl-backend is back in All settings.
+    static let glPickerShown = MadeiraConfig.flag("MADEIRA_GL_PICKER")
     /// Bumped when a Settings sheet closes, so the rows re-read madeira.cfg.
     var refresh = 0
 
@@ -5261,6 +5264,14 @@ struct GraphicsSettings: View {
     static let d3d11Choices: [(String, String)] = [("", L("DXMT (default)")), ("dxvk", L("DXVK on Vulkan (experimental)"))]
     static let d3d12Choices: [(String, String)] = [("", L("madeira-d3d12 (default)")), ("vkd3d", "vkd3d-proton on Vulkan")]
     static let vulkanChoices: [(String, String)] = [("", L("Automatic")), ("moltenvk", "MoltenVK"), ("kosmickrisp", "KosmicKrisp")]
+    /// gl-backend: only the backends this build has are offered, and OpenGL ES always.
+    static var glChoices: [(String, String)] {
+        var choices: [(String, String)] = [("", L("Automatic"))]
+        if hasZink { choices.append(("zink", L("Zink on MoltenVK"))) }
+        if hasWineMetalGL { choices.append(("wmgl", L("WineMetalGL on Metal (experimental)"))) }
+        choices.append(("gles", "OpenGL ES"))
+        return choices
+    }
 
     static func bundled(_ path: String) -> Bool {
         FileManager.default.fileExists(atPath: Bundle.main.bundleURL.appendingPathComponent(path).path)
@@ -5288,17 +5299,20 @@ struct GraphicsSettings: View {
         let v = (MadeiraConfig.get(key) ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         return key == "d3d9" && v == "emulated" ? "" : v
     }
-    static var anySet: Bool { keys.contains { MadeiraConfig.get($0) != nil } }
+    static var resetKeys: Set<String> { glPickerShown ? keys.union([glBackendKey]) : keys }
+    static var anySet: Bool { resetKeys.contains { MadeiraConfig.get($0) != nil } }
 
     @State private var d3d9 = Self.current("d3d9")
     @State private var d3d11 = Self.current("d3d11")
     @State private var d3d12 = Self.current("d3d12")
     @State private var vulkan = Self.current("vulkan")
+    @State private var gl = Self.current(Self.glBackendKey)
     @State private var anySet = Self.anySet
 
     private func reload() {
         d3d9 = Self.current("d3d9"); d3d11 = Self.current("d3d11"); d3d12 = Self.current("d3d12")
         vulkan = Self.current("vulkan")
+        gl = Self.current(Self.glBackendKey)
         anySet = Self.anySet
     }
 
@@ -5363,15 +5377,28 @@ struct GraphicsSettings: View {
         }
     }
 
+    private var glNote: String {
+        switch gl {
+        case "": return Self.hasZink ? L("OpenGL games use Zink: desktop OpenGL from Mesa, on Vulkan through MoltenVK.")
+                                     : L("This build has no Zink OpenGL backend, so OpenGL games get OpenGL ES.")
+        case "zink": return L("OpenGL games use Zink: desktop OpenGL from Mesa, on Vulkan through MoltenVK.")
+        case "wmgl": return L("Experimental: OpenGL games use WineMetalGL, desktop OpenGL 4.6 on Metal with no Vulkan layer.")
+        case "gles": return L("OpenGL games get Apple's OpenGL ES 3.0; games that need desktop OpenGL do not start.")
+        default: return L("A value Madeira does not know; OpenGL games get OpenGL ES.")
+        }
+    }
+
     var body: some View {
         Section {
             choicePicker(L("Direct3D 9"), key: "d3d9", value: $d3d9, choices: Self.d3d9Choices)
             note(d3d9Note)
             if d3d9 == "wined3d" {
-                let backend = (MadeiraConfig.get(Self.glBackendKey) ?? "").lowercased()
-                if !Self.hasZink || (!backend.isEmpty && backend != "zink") {
-                    note(Self.hasZink ? "madeira.cfg sets gl-backend = \(backend); wined3d needs gl-backend = zink."
-                                      : L("This build has no Zink OpenGL backend (gl/ folder), so wined3d cannot start."), warning: true)
+                let backend = gl
+                let desktopGL = backend == "wmgl" ? Self.hasWineMetalGL : Self.hasZink && (backend.isEmpty || backend == "zink")
+                if !desktopGL {
+                    note(backend == "wmgl" ? "madeira.cfg sets gl-backend = wmgl, but this build has no gl/libwinemetalgl.dylib, so wined3d cannot start."
+                         : Self.hasZink ? "madeira.cfg sets gl-backend = \(backend); wined3d needs gl-backend = zink or wmgl."
+                                        : L("This build has no Zink OpenGL backend (gl/ folder), so wined3d cannot start."), warning: true)
                 }
             }
 
@@ -5398,20 +5425,32 @@ struct GraphicsSettings: View {
                 note(L("This device has no Metal 4 GPU, so KosmicKrisp cannot start on it."), warning: vulkan == "kosmickrisp")
             }
 
+            if Self.glPickerShown {
+                choicePicker("OpenGL", key: Self.glBackendKey, value: $gl, choices: Self.glChoices)
+                note(glNote)
+                if gl == "wmgl" && !Self.hasWineMetalGL {
+                    note(L("WineMetalGL is not in this build (no gl/libwinemetalgl.dylib), so OpenGL games get OpenGL ES."), warning: true)
+                } else if gl == "zink" && !Self.hasZink {
+                    note(L("Zink is not in this build (no gl/libOSMesa.dylib), so OpenGL games get OpenGL ES."), warning: true)
+                }
+            }
+
             Button("Reset to defaults") {
-                for key in Self.keys.sorted() { MadeiraConfig.set(key, nil) }
-                LogStore.shared.log("[graphics-settings] reset: d3d9, d3d11, d3d12 and vulkan removed")
+                for key in Self.resetKeys.sorted() { MadeiraConfig.set(key, nil) }
+                LogStore.shared.log(Self.glPickerShown ? "[graphics-settings] reset: d3d9, d3d11, d3d12, vulkan and gl-backend removed"
+                                                       : "[graphics-settings] reset: d3d9, d3d11, d3d12 and vulkan removed")
                 reload()
             }
             .disabled(!anySet)
             .padRow("gfx-reset", when: anySet) {
-                for key in Self.keys.sorted() { MadeiraConfig.set(key, nil) }
-                LogStore.shared.log("[graphics-settings] reset: d3d9, d3d11, d3d12 and vulkan removed")
+                for key in Self.resetKeys.sorted() { MadeiraConfig.set(key, nil) }
+                LogStore.shared.log(Self.glPickerShown ? "[graphics-settings] reset: d3d9, d3d11, d3d12, vulkan and gl-backend removed"
+                                                       : "[graphics-settings] reset: d3d9, d3d11, d3d12 and vulkan removed")
                 reload()
             }
 
         } header: { Text("Graphics") } footer: {
-            Text("These write d3d9 / d3d11 / d3d12 / vulkan into madeira.cfg; changes apply at the next session start. Per-game overrides go in the game's custom config lines (Advanced › This game's config).")
+            Text(Self.glPickerShown ? "These write d3d9 / d3d11 / d3d12 / vulkan / gl-backend into madeira.cfg; changes apply at the next session start. Per-game overrides go in the game's custom config lines (Advanced › This game's config)." : "These write d3d9 / d3d11 / d3d12 / vulkan into madeira.cfg; changes apply at the next session start. Per-game overrides go in the game's custom config lines (Advanced › This game's config).")
         }
         .onChange(of: refresh) { _, _ in reload() }
     }
