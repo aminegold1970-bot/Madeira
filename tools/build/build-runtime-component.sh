@@ -12,9 +12,17 @@ case "${1:-}" in
   vulkan-pe) deps=(meson ninja glslang) ;;
   *) echo "Unknown runtime component: ${1:-}" >&2; exit 2 ;;
 esac
-[ ${#deps[@]} -eq 0 ] || brew install "${deps[@]}"
-if brew --prefix bison >/dev/null 2>&1; then
-    export PATH="$(brew --prefix bison)/bin:$PATH"
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    # Intel runners: Meson comes from a venv, the rest from the image. Only
+    # glslang (vulkan-pe) is still installed through Homebrew, and only when
+    # that component's cache is missing.
+    [[ "${1:-}" != vulkan-pe ]] || export MADEIRA_CI_NEED_GLSLANG=1
+    source "$ROOT/tools/build/ci-host-env.sh"
+else
+    [ ${#deps[@]} -eq 0 ] || brew install "${deps[@]}"
+    if brew --prefix bison >/dev/null 2>&1; then
+        export PATH="$(brew --prefix bison)/bin:$PATH"
+    fi
 fi
 case "${1:-}" in
   dock|windows|mesa-d3d12|vulkan-pe) "$ROOT/tools/build/setup-llvm-mingw.sh" ;;

@@ -14,9 +14,16 @@ command -v xcrun >/dev/null || die "Xcode command-line tools are required."
 command -v brew >/dev/null || die "Homebrew is required: https://brew.sh"
 command -v python3 >/dev/null || die "python3 is required (ships with Xcode command-line tools)."
 
-log "Installing build dependencies"
-brew install cmake ninja meson pkg-config autoconf automake libtool bison flex sevenzip llvm
-export PATH="$(brew --prefix bison)/bin:$(brew --prefix llvm)/bin:$PATH"
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    # Intel CI image: use its cmake/ninja/pkgconf/flex/p7zip/LLVM and a small
+    # Meson venv. Installing the Homebrew Meson formula would build python@3.15
+    # from source and then fail its link step.
+    source "$ROOT/tools/build/ci-host-env.sh"
+else
+    log "Installing build dependencies"
+    brew install cmake ninja meson pkg-config autoconf automake libtool bison flex sevenzip llvm
+    export PATH="$(brew --prefix bison)/bin:$(brew --prefix llvm)/bin:$PATH"
+fi
 
 log "Checking out submodules"
 git -C "$ROOT" submodule update --init --recursive
