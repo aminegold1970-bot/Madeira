@@ -1927,6 +1927,19 @@ static BOOL madeira_extra_modules_on(void)
     return NO;
 }
 
+/* msiexec64-bundle (build 213): env.MADEIRA_MSIEXEC64 = 1 (a game's own config or madeira.cfg) shows ONLY the ARM64EC
+ * msiexec.exe of the extras folder in system32 and sysx64, without the other extras. A 64-bit Windows Installer package
+ * (s&box's dotnet-runtime-win-x64 setup) starts system32\msiexec.exe -Embedding for its custom actions; without a 64-bit
+ * msiexec.exe that start fails with 0xc0000135 and the installer waited forever. Default off. */
+static BOOL madeira_msiexec64_on(void)
+{
+    char v[16];
+    const char *e = getenv("MADEIRA_MSIEXEC64");
+    if (e && *e) return !madeira_cfg_off_word(e);
+    if (madeira_cfg_get("env.MADEIRA_MSIEXEC64", v, sizeof v) && v[0]) return !madeira_cfg_off_word(v);
+    return NO;
+}
+
 /* The folder WINEDLLPATH names (Wine adds /arm64ec-windows itself), or nil when the build has no extras. */
 static NSString *madeira_extra_modules_root(NSString *bundle)
 {
@@ -1944,7 +1957,7 @@ static BOOL madeira_is_extra_module_link(NSFileManager *fm, NSString *path)
     return dest && [dest rangeOfString:@"/extra-modules/arm64ec-windows/"].location != NSNotFound;
 }
 
-static void madeira_link_extra_modules(NSFileManager *fm, NSString *prefix, NSString *bundle, BOOL use_arm64ec, BOOL on)
+static void madeira_link_extra_modules(NSFileManager *fm, NSString *prefix, NSString *bundle, BOOL use_arm64ec, BOOL on, NSString *only)
 {
     NSString *root = madeira_extra_modules_root(bundle);
     if (!root) {
@@ -1963,9 +1976,10 @@ static void madeira_link_extra_modules(NSFileManager *fm, NSString *prefix, NSSt
             NSString *dst = [dir stringByAppendingPathComponent:name];
             if (madeira_is_extra_module_link(fm, dst)) {   /* ours from an earlier session: always rebuilt */
                 [fm removeItemAtPath:dst error:nil];
-                if (!on) removed++;
+                if (!on && !only) removed++;
             }
-            if (!on) continue;
+            if (!on && !only) continue;
+            if (!on && only && ![name isEqualToString:only]) continue;   /* msiexec64-bundle: just that one program */
             /* fileExistsAtPath follows links: something real (a 184 farm link, an installer's file) wins. A
              * dangling link of someone else's is cleared, as the farm passes do. */
             if ([fm fileExistsAtPath:dst]) { kept++; continue; }
@@ -1974,7 +1988,11 @@ static void madeira_link_extra_modules(NSFileManager *fm, NSString *prefix, NSSt
                 linked[d]++;
         }
     }
-    if (on)
+    if (!on && only)
+        dprintf(STDERR_FILENO, "[extra-modules] msiexec64 on: only %s linked (system32 %d, sysx64 %d, %d names already taken); "
+                "env.MADEIRA_MSIEXEC64 = 0 (the default) hides it%s\n", only.UTF8String, linked[0], linked[1], kept,
+                [names containsObject:only] ? "" : " [this build has no such file]");
+    else if (on)
         dprintf(STDERR_FILENO, "[extra-modules] rev=1 on: %lu extra DLLs/programs, linked system32 %d, sysx64 %d, "
                 "%d names already taken (left alone); env.MADEIRA_EXTRA_MODULES = 0 (the default) hides them\n",
                 (unsigned long)names.count, linked[0], linked[1], kept);
@@ -3545,7 +3563,8 @@ static void *wine_process_thread(void *arg) {
                     setenv("WINEDLLPATH", [NSString stringWithFormat:@"%@:%@", bundlePath, extraRoot].UTF8String, 1);
                 else
                     setenv("WINEDLLPATH", bundlePath.UTF8String, 1);
-                madeira_link_extra_modules(fm, prefix, bundlePath, use_arm64ec, extra_on);
+                madeira_link_extra_modules(fm, prefix, bundlePath, use_arm64ec, extra_on,
+                                           (!extra_on && madeira_msiexec64_on()) ? @"msiexec.exe" : nil);
             }
 
             /* WoW64: the i386 farm, syswow64\wbem and the x86 side-by-side

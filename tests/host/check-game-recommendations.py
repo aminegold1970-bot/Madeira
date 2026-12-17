@@ -67,7 +67,7 @@ for m in re.finditer(r'static let (\w+) = GameRecommendation\(\n\s*id: "([^"]+)"
 # The Steam titles merged on 2026-10-26 from community tested lists (GameRecommendations.steamTitles); Dark Souls III
 # has its own tested list (darkSoulsIII), which replaced the community one.
 MERGED = {'msfs-2024', 'counter-strike-2', 'breakneck', 'spelunky-2', 'albion-online', 'hogwarts-legacy',
-          'metal-gear-solid-v', 'stellar-blade-demo', 'star-wars-galactic-racer', 'minecraft-dungeons-2', 'denshattack', 'portal', 'yume-nikki', 'hades-ii', 'la-noire', 'final-fantasy-resonance-demo', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3',
+          'metal-gear-solid-v', 'stellar-blade-demo', 'star-wars-galactic-racer', 'minecraft-dungeons-2', 'minecraft-dungeons', 'sbox', 'denshattack', 'portal', 'yume-nikki', 'hades-ii', 'la-noire', 'final-fantasy-resonance-demo', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3',
           'no-rest-for-the-wicked', 'quaver', 'dying-light', 'beamng-drive', 'monster-hunter-stories-3-trial', 'pwaat',
           'american-truck-simulator', 'marvels-spider-man-miles-morales', 'diablo-ii-resurrected', 'clair-obscur-expedition-33', 'gtasa-de-steam', 'unrailed-2-back-on-track',
           'blazblue-entropy-effect', 'marvels-spider-man-remastered', 'marvels-spider-man-2', 'raidou-remastered', 'yakuza-like-a-dragon',
@@ -197,7 +197,7 @@ for ident, p in presets.items():
         continue
     # These lists were tested without madeira-bcd's defaults.
     if ident in ('standard', 'fallout-new-vegas', 'fallout-3', 'black-ops-1', 'black-ops-2', 'borderlands-2', 'persona-3-reload', 'avicii-invector', 'planet-crafter', 'halo-mcc',
-                  'satisfactory-steam', 'melonloader', 'final-fantasy-resonance', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3', 'blue-prince', 'the-forest', 'steep', 'resident-evil-5', 'euro-truck-simulator-2', 'welcome-to-elderfield', 'just-cause-2', 'sonic-generations', 'detroit-become-human', 'cyberpunk-2077', 'football-manager-27', 'batman-arkham-asylum', 'hollow-knight-silksong', 'terraria', 'rimworld', 'supermarket-simulator', 'mewgenics'):
+                  'satisfactory-steam', 'melonloader', 'final-fantasy-resonance', 'metaphor-refantazio', 'dying-light-2', 'baldurs-gate-3', 'blue-prince', 'the-forest', 'steep', 'resident-evil-5', 'euro-truck-simulator-2', 'welcome-to-elderfield', 'just-cause-2', 'sonic-generations', 'detroit-become-human', 'minecraft-dungeons', 'sbox', 'cyberpunk-2077', 'football-manager-27', 'batman-arkham-asylum', 'hollow-knight-silksong', 'terraria', 'rimworld', 'supermarket-simulator', 'mewgenics'):
         # steep-epic-launcher-wait: Steep's own fix IS the wait-for-children rule, not the community defaults
         own_fix = {'env.MADEIRA_WAIT_CHILDREN = 1'} if ident == 'steep' else set()
         assert not (set(FORK_DEFAULTS) - own_fix) & set(p['lines']), (ident, "the standard list has none of madeira-bcd's defaults")
@@ -502,7 +502,7 @@ assert presets['gta4-steam']['version'] == 4 and presets['gta4-steam']['switches
 # variant or app-side switches, and no MADEIRA_SPAWN_SWAP (its engine code is not in this tree).
 for ident in MERGED:
     p = presets[ident]
-    assert p['version'] == (4 if ident == 'baldurs-gate-3' else 3 if ident in ('subnautica-2', 'project-zomboid', 'resident-evil-requiem', 'beamng-drive', 'counter-strike-2') else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'cyberpunk-2077', 'slay-the-spire-2', 'the-escapists-2', 'grounded') else 1), ident
+    assert p['version'] == (4 if ident == 'baldurs-gate-3' else 3 if ident in ('subnautica-2', 'project-zomboid', 'resident-evil-requiem', 'beamng-drive', 'counter-strike-2') else 2 if ident in ('batman-arkham-city-goty', 'counter-strike-2', 'metaphor-refantazio', 'goals', 'dotnet-large-heap', 'cyberpunk-2077', 'slay-the-spire-2', 'the-escapists-2', 'grounded', 'hades-ii') else 1), ident
     assert not any(line.startswith(('env.MADEIRA_WINTYPES', 'env.MADEIRA_OPTIN_DLLS', 'env.MADEIRA_D3D8 ',
                                     'env.MADEIRA_STEAM_IDENTITY', 'env.MADEIRA_MFC_DOCK', 'pool-split-retry'))
                    for line in p['lines']), (ident, p['lines'])
@@ -969,7 +969,7 @@ check(id(#"C:\Program Files\Epic Games\InnerSpace\InnerSpace.exe"#,
          files: [#"C:\Program Files\Epic Games\InnerSpace\version.dll"#, #"C:\Program Files\Epic Games\InnerSpace\MelonLoader"#]) == "innerspace",
       "a game's own list wins over the MelonLoader list")
 check(R.melonLoader.fileText.contains("\noversize-reserve = 1\n"), "the MelonLoader list serves large reservations in part")
-check(R.steamTitles.count == 87 && R.all.count == 116, "87 titles in the Steam table, 116 lists (+ Mewgenics (mewgenics-recommended), Supermarket Simulator (supermarket-sim-mip-clamp), RimWorld (rimworld-arial-recommended), Terraria (terraria-rwx-plain-0), Hollow Knight: Silksong (silksong-wg64), Batman: Arkham Asylum (raw-abs-delta), Deep Rock Galactic (drg-dx11-recommended), Halo MCC, Yume Nikki, Welcome to Elderfield, Resident Evil 5, Euro Truck Simulator 2, The Planet Crafter, Football Manager 27, GOALS, Portal, .NET program, The Forest, Steep, Just Cause 2, Sonic Generations, Detroit, Hades II, L.A. Noire, Cyberpunk 2077; The Witcher 3 dropped)")
+check(R.steamTitles.count == 89 && R.all.count == 118, "89 titles in the Steam table, 118 lists (+ Minecraft Dungeons (mcd-fixes), s&box (msiexec64), Mewgenics (mewgenics-recommended), Supermarket Simulator (supermarket-sim-mip-clamp), RimWorld (rimworld-arial-recommended), Terraria (terraria-rwx-plain-0), Hollow Knight: Silksong (silksong-wg64), Batman: Arkham Asylum (raw-abs-delta), Deep Rock Galactic (drg-dx11-recommended), Halo MCC, Yume Nikki, Welcome to Elderfield, Resident Evil 5, Euro Truck Simulator 2, The Planet Crafter, Football Manager 27, GOALS, Portal, .NET program, The Forest, Steep, Just Cause 2, Sonic Generations, Detroit, Hades II, L.A. Noire, Cyberpunk 2077; The Witcher 3 dropped)")
 check(id(steam + #"\Cyberpunk 2077"#, 1091500) == "cyberpunk-2077" && id(steam + #"\Cyberpunk 2077"#) == "cyberpunk-2077"
       && id(#"C:\GOG Games\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe"#) == "cyberpunk-2077"
       && id(#"C:\GOG Games\Cyberpunk 2077\REDprelauncher.exe"#, files: [#"C:\GOG Games\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe"#]) == "cyberpunk-2077"

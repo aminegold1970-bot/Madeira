@@ -3068,6 +3068,8 @@ struct LibraryDetail: View {
     @State private var importSetup = false
     @State private var setupToApply: GameSetupInbox.Pending?
     @State private var setupError: String?
+    /// (layout-share) Controller Layouts (LayoutShare.swift), shown with env.MADEIRA_LAYOUT_SHARE = 1.
+    @State private var layoutsOpen = false
     /// Where Play is on screen: the starting screen grows out of it (LaunchCurtain).
     @State private var playFrame: CGRect = .zero
     /// Settings › Sync engine, read when the details open: the fastsync switches
@@ -4228,6 +4230,9 @@ struct LibraryDetail: View {
                     Button("Choose a File") { importSetup = true }
                     Button("Paste from Clipboard") { readSetup { try GameSetup(text: UIPasteboard.general.string ?? "") } }
                 }
+            if CommunityLayouts.enabled {
+                Button("Controller Layouts", systemImage: "gamecontroller") { model.save(entry); layoutsOpen = true }
+            }
             Button("Copy Settings", systemImage: "doc.on.doc") { UIPasteboard.general.string = copiedSettings }
             .padRow("ga-copy-settings") { UIPasteboard.general.string = copiedSettings }
             // (get-help) Get Help from Claude is in the Get Help sheet's "Still stuck?" now (GetHelpView.swift),
@@ -4284,6 +4289,7 @@ struct LibraryDetail: View {
             if RunBadge.autoHelp == entry.id { RunBadge.autoHelp = nil; if GetHelp.enabled { getHelp = true } }
         }
         .sheet(isPresented: $shareSetup) { GameSetupShareSheet(entry: entry) }
+        .sheet(isPresented: $layoutsOpen) { ControlLayoutsView(entry: $entry) { model.save(entry) } }
         // (get-help) Apply writes the game's config: the page reads it again when the sheet goes.
         .getHelpSheet($getHelp, entry: entry) { reloadBCD() }
         .sheet(item: $setupToApply) { pending in

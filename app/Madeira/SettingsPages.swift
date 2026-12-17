@@ -9,7 +9,7 @@ import SwiftUI
 
 enum SettingsPages {
     enum Page: Hashable, CaseIterable {
-        case steam, gog, itch, gamejolt, epic, ea, runtimes, displayGraphics, memory, pointer, jit, signing, storage, saves, drives,
+        case steam, gog, itch, gamejolt, epic, ea, runtimes, displayGraphics, memory, pointer, controllers, jit, signing, storage, saves, drives,
              appearance, advanced, logs, credits
 
         var title: String {
@@ -24,6 +24,7 @@ enum SettingsPages {
             case .displayGraphics: return "Display and Graphics"
             case .memory: return "Memory and sync"
             case .pointer: return "Pointer and touch"
+            case .controllers: return "Controllers"
             case .jit: return "JIT"
             case .signing: return "Signing"
             case .storage: return "Storage"
@@ -48,6 +49,7 @@ enum SettingsPages {
             case .displayGraphics: return "display"
             case .memory: return "memorychip"
             case .pointer: return "cursorarrow"
+            case .controllers: return "gamecontroller.fill"
             case .jit: return "bolt"
             case .signing: return "signature"
             case .storage: return "internaldrive"
@@ -77,6 +79,7 @@ enum SettingsPages {
             case .displayGraphics: return rgb(0x2e8b57)
             case .memory: return rgb(0xc0574a)
             case .pointer: return rgb(0x5a5f6b)
+            case .controllers: return rgb(0x3b6ea5)
             case .jit: return rgb(0xe0a000)
             case .signing: return rgb(0x3a8fb7)
             case .saves: return rgb(0x4b8f5a)
@@ -99,6 +102,7 @@ enum SettingsPages {
             case .displayGraphics: return L("How games are drawn, and their frame rate on this screen.")
             case .memory: return L("How games use this device's memory.")
             case .pointer: return L("The mouse pointer and touch in games.")
+            case .controllers: return L("The controllers that are connected, which player each is, and community controller layouts.")
             case .jit: return L("JIT lets games run fast. Madeira needs it to play.")
             case .signing: return L("When this copy of Madeira needs signing again.")
             case .storage: return L("See what is using space, and delete games and leftovers.")
@@ -120,6 +124,7 @@ enum SettingsPages {
             case .gamejolt: return GameJoltLibrary.enabled
             case .epic: return EpicLibrary.enabled
             case .ea: return EALibrary.enabled
+            case .controllers: return ControllersTab.enabled   // controllers-tab, env.MADEIRA_CONTROLLERS_TAB = 1
             case .signing: return SigningRefresh.enabled
             case .storage: return StorageUsage.enabled
             // One page for both (display-graphics): it shows when either part would.
@@ -133,7 +138,7 @@ enum SettingsPages {
     /// The Settings tab's rows, in short groups, games first. Signing in to a store is also on
     /// the Stores tab, so the stores come lower down.
     static let groups: [(String?, [Page])] = [
-        ("Games", [.displayGraphics, .memory, .pointer, .runtimes]),
+        ("Games", [.displayGraphics, .memory, .pointer, .controllers, .runtimes]),
         ("Storage", [.storage, .saves, .drives]),
         ("This device", [.jit, .signing]),
         ("Stores", [.steam, .gog, .itch, .gamejolt, .epic, .ea]),
@@ -234,6 +239,7 @@ struct SettingsPageView: View {
         }
         case .memory: RuntimeMemorySyncSettings(open: { sheet = $0 }, refresh: refresh)
         case .pointer: Section("Pointer") { LibraryPointerSettings() }
+        case .controllers: ControllersSettingsPage()
         case .jit: JITSettingsSection()
         case .signing: SigningSettingsSection()
         case .storage: StorageSection(open: { sheet = $0 })      // StorageManager.swift (storage-screen)

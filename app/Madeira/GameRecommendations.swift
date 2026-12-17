@@ -1687,6 +1687,10 @@ extension GameRecommendations {
                    programs: ["swgr-win64-shipping.exe"], steamPrograms: [], list: starWarsGalacticRacer),
         SteamTitle(appIDs: [], folders: ["minecraft dungeons ii"],
                    programs: [], steamPrograms: [], list: minecraftDungeons2),
+        SteamTitle(appIDs: [1672970], folders: ["minecraft dungeons"],
+                   programs: ["dungeons-win64-shipping.exe"], steamPrograms: [], list: minecraftDungeons),
+        SteamTitle(appIDs: [590830], folders: ["sbox"],
+                   programs: ["sbox.exe"], steamPrograms: [], list: sbox),
         SteamTitle(appIDs: [71340], folders: ["sonic generations"],
                    programs: ["sonicgenerations.exe"], steamPrograms: [], list: sonicGenerations),
         SteamTitle(appIDs: [1222140], folders: ["detroit become human"],
@@ -2240,13 +2244,17 @@ extension GameRecommendations {
     /// window needs 4096 MB plus MADEIRA_WOW_MIN_FREE_GB=8 left over)", then F10.exe "BOOT FAILED at stage
     /// 'guest-window-reserve'" (0xc0000017). 5582 MB is 1486 MB above the window, so a 1 GB margin passes the rule (the
     /// MIN_FREE_GB = 2 other lists use would still refuse). Whether F10.exe then runs is not known. Not device-tested.
+    /// Version 2 (build 213, hades-ii-x64-graphics-entry): MADEIRA_X64_GRAPHICS_ENTRY = 1 hands Present, Present1,
+    /// ResizeBuffers and ResizeBuffers1 out as x64 fast-forward entries that Hell2Modding's hooks can patch (player
+    /// report 0.2.212: "Failed to create hook" for P1, RB, RB1). Off: take the line out of Hades II's config. Not device-tested.
     static let hadesII = GameRecommendation(
-        id: "hades-ii", title: "Hades II", version: 1,
+        id: "hades-ii", title: "Hades II", version: 2,
         config: """
         # Madeira's recommended settings for Hades II.
         # Reset to Recommended, at the bottom of the game's settings, brings them back.
         env.MADEIRA_EC_HOOK_TRACE = 0
         env.MADEIRA_WOW_MIN_FREE_GB = 1
+        env.MADEIRA_X64_GRAPHICS_ENTRY = 1
         # The defaults this list was tested with (upstream's differ).
         env.MADEIRA_FREE_DELAY_MS = 2000
         env.MADEIRA_CTX_CPU_AREA = 2
@@ -2254,6 +2262,33 @@ extension GameRecommendations {
         env.MADEIRA_JIT_DUMP = 0
         """,
         avx: false, nvidia: false, wineVCRT: false, display: "fit")
+
+    /// Minecraft Dungeons (Steam 1672970, Dungeons-Win64-Shipping.exe). mcd-ntdll-guards (build 213): the startup and
+    /// sign-in guards are ONLY on in this game's own config (env.MADEIRA_MCD_FIXES = 1); everywhere else they do nothing.
+    /// Port of PR #677 by zeolsas; not device-tested by us. Off: env.MADEIRA_MCD_FIXES = 0.
+    static let minecraftDungeons = GameRecommendation(
+        id: "minecraft-dungeons", title: "Minecraft Dungeons", version: 1,
+        config: """
+        # Madeira's recommended settings for Minecraft Dungeons.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_MCD_FIXES = 1
+        """)
+
+    /// s&box (Steam 590830). Its one-time install runs dotnet-runtime-win-x64.exe, whose 64-bit Windows Installer package
+    /// needs a 64-bit msiexec.exe: on 0.2.212 "failed to start system32\msiexec.exe: c0000135" and the installer waited
+    /// 601 s (player log, Dec 16 2026). msiexec64-bundle (build 213): MADEIRA_MSIEXEC64 = 1 shows the bundle's ARM64EC
+    /// msiexec.exe in system32, MADEIRA_MSI_CA_WAIT_PROC = 1 turns an endless wait for its helper into a failure. Not device-tested.
+    /// Off: take both lines out.
+    static let sbox = GameRecommendation(
+        id: "sbox", title: "s&box", version: 1,
+        config: """
+        # Madeira's recommended settings for s&box.
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_MSIEXEC64 = 1
+        env.MADEIRA_MSI_CA_WAIT_PROC = 1
+        """)
 
     /// L.A. Noire (Steam 110800, 32-bit LANoire.exe started by PlayLAN.exe, Rockstar Games Launcher + Social Club).
     /// Sentry Nov 16 (0.2.26, iPhone17,1): the launcher's x64 SocialClubHelper.exe fails to load libcef.dll (252 MB image,
