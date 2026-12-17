@@ -901,6 +901,8 @@ struct SteamSettingsSection: View {
     /// Settings › Steam › Downloads from PCs on this network (SteamLANSetting).
     @State private var lanOn = SteamLANSetting.enabled
     @State private var dualNetOn = DualNetworkDownload.enabled
+    /// steam-multi-account: Settings › Steam › Several Steam accounts (off by default).
+    @State private var multiAccountOn = SteamAccounts.enabled
     /// A fixed PC address; "" finds the PC through Steam.
     @State private var lanHost = SteamLANSetting.host
 
@@ -911,6 +913,19 @@ struct SteamSettingsSection: View {
         Section {
             if let name = signIn.accountName {
                 LabeledContent("Signed in as", value: name)
+                // steam-multi-account: the sign-in sheet lists the other accounts and Add another account.
+                if SteamAccounts.enabled {
+                    Button { open(.steamSignIn) } label: { Label("Other Steam accounts", systemImage: "person.2.fill") }
+                        .padRow("steam-accounts") { open(.steamSignIn) }
+                }
+                Toggle("Several Steam accounts", isOn: $multiAccountOn)
+                    .onChange(of: multiAccountOn) { _, value in
+                        UserDefaults.standard.set(value, forKey: SteamAccounts.settingKey)
+                        signIn.refresh()
+                        // The library adds or drops the other accounts' games (SteamOwnedLibrary.signInChanged).
+                        NotificationCenter.default.post(name: SteamSignIn.didChange, object: nil)
+                    }
+                    .padToggle("steam-multi-account", $multiAccountOn)
                 Button("Sign out of Steam", role: .destructive) { confirmSignOut = true }
                     .padRow("steam-sign-out") { confirmSignOut = true }
                 Picker("Status", selection: $status) {

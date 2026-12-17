@@ -3981,6 +3981,15 @@ struct ContentView: View {
         let inLibrary = library.enabled
         guard jitReadyForLaunch(inLibrary: inLibrary, entry: profile?.id,
                                 then: { startDock(game, compactPool: compactPool, profile: profile) }) else { return }
+        // steam-multi-account (env.MADEIRA_STEAM_MULTI_ACCOUNT = 1): a game only another saved
+        // account owns starts as that account; it becomes the signed-in one before Steam Cloud's
+        // check and the sign-in handoff below. No-op when the switch is off.
+        if let problem = SteamOwnedLibrary.shared.useOwner(of: game.id) {
+            logStore.log("[steam-account] Dock start held: could not switch to the game's owner account", level: .error)
+            if inLibrary { library.error = problem }
+            MadeiraDockModel.shared.status = problem
+            return
+        }
         guard cloudClear(game.id, name: game.name, retry: { startDock(game, compactPool: compactPool, profile: profile) }) else { return }
         // First, so a start stopped from the starting screen, whose game may still be
         // closing, says to restart Madeira.
