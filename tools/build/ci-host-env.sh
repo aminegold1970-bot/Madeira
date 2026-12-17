@@ -3,10 +3,10 @@
 # PATH for the current shell.
 #
 # The macos-26-intel image already carries cmake, ninja, pkgconf, autoconf,
-# automake, libtool, flex, p7zip and LLVM 20/22, but no Meson, Bison 3, glslang
-# or llvm@21. Installing Meson through Homebrew drags in python@3.15, which
-# builds from source and then fails to link on this image. Use a small venv for
-# Meson and the image's own tools everywhere else.
+# automake, libtool, flex, p7zip and LLVM 20/22, but no Meson or Bison 3.
+# Installing Meson through Homebrew drags in python@3.15, which builds from
+# source and then fails to link on this image. Use a small venv for Meson and
+# the image's own tools everywhere else.
 
 ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 CI="${GITHUB_ACTIONS:-false}"
@@ -45,8 +45,3 @@ if ! command -v 7zz >/dev/null 2>&1 && command -v 7z >/dev/null 2>&1; then
     export PATH="$ROOT/toolchains/bin:$PATH"
 fi
 
-# glslang is only needed when the vulkan-pe runtime is rebuilt (its cache is
-# reused otherwise). Homebrew builds it and SPIRV-Tools from source on Intel.
-if [[ "${MADEIRA_CI_NEED_GLSLANG:-}" == 1 ]] && ! command -v glslangValidator >/dev/null 2>&1; then
-    brew install glslang
-fi

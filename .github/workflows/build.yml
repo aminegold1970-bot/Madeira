@@ -408,7 +408,8 @@ jobs:
       - name: Rebuild missing 32-bit DLLs
         if: steps.cache-i386.outputs.cache-hit != 'true' && steps.transfer-i386.outcome != 'success'
         run: |
-          source tools/build/ci-host-env.sh
+          brew install bison || true
+          [ ! -f tools/build/ci-host-env.sh ] || source tools/build/ci-host-env.sh
           tools/build/setup-llvm-mingw.sh
           xcodebuild -downloadComponent MetalToolchain
           tools/build/build-shader-headers.sh
