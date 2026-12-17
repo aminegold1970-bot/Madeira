@@ -143,6 +143,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(seh);
  * ntdll image (cross-arch children run a private ARM64EC ntdll). Falls back
  * to the session p* globals when the process has no private image. */
 #include "ios_mixed.h"
+#include "ios_store_decode.h"   /* rev=gen-store-1 */
 #ifdef WINE_IOS
 #include "ios_sc_runstate_diag.h"
 #endif
@@ -6668,6 +6669,51 @@ static void *ios_mach_exception_thread( void *arg )
                                 dprintf( STDERR_FILENO, "[mach-casp] insn=%08x pc=%llx addr=%llx rw=%llx\n",
                                          insn, (unsigned long long)fault_pc,
                                          (unsigned long long)base, (unsigned long long)casp_rw );
+                        }
+                    }
+                    /* gen-store-1 (R-F1): every per-form emulator above declined. Try the ONE generic AArch64
+                     * store decoder (ios_store_decode.h: GPR/SIMD str/stur/sttr in all addressing modes, STP/STNP
+                     * W/X/S/D/Q, ST1-ST4 multi + single structure) before giving up with [store-undecoded].
+                     * Off switch: env.MADEIRA_GEN_STORE = 0. Runs only when nothing else emulated the store. */
+                    if (!emulated && !anon_cas_handoff && !watch_hit)
+                    {
+                        static int gs_on = -1;
+                        if (gs_on < 0)
+                        {
+                            const char *ge = getenv( "MADEIRA_GEN_STORE" );
+                            gs_on = !(ge && ge[0] == '0');
+                            dprintf( STDERR_FILENO, "[gen-store] rev=gen-store-1 %s\n", gs_on ? "on" : "off (MADEIRA_GEN_STORE=0)" );
+                        }
+                        struct ios_gen_store gs;
+                        uint64_t gx[32];
+                        unsigned char gv[32][16];
+                        int gi;
+                        for (gi = 0; gi < 29; gi++) gx[gi] = state.__x[gi];
+                        gx[29] = state.__fp; gx[30] = state.__lr; gx[31] = state.__sp;
+                        memset( gv, 0, sizeof(gv) );
+                        if (have_neon) memcpy( gv, neon_state.__v, sizeof(gv) );
+                        /* SIMD&FP stores need the vector registers; skip them if they could not be read */
+                        const int gs_simd = (insn & 0x04000000u) || (insn & 0x3f000000u) == 0x0c000000u ||
+                                            (insn & 0x3f000000u) == 0x0d000000u;
+                        if (gs_on && (have_neon || !gs_simd) &&
+                            ios_gen_store_decode( insn, gx, (const unsigned char (*)[16])gv, &gs ) &&
+                            fault_addr >= gs.ea && fault_addr - gs.ea < gs.size &&
+                            ios_alias_write( (uintptr_t)gs.ea, gs.data, gs.size, &alias_fault, honor_guest_prot ))
+                        {
+                            static int gs_n;
+                            if (gs.wb)
+                            {
+                                if (gs.rn == 31) state.__sp = gs.base_new;
+                                else if (gs.rn == 30) state.__lr = gs.base_new;
+                                else if (gs.rn == 29) state.__fp = gs.base_new;
+                                else state.__x[gs.rn] = gs.base_new;
+                            }
+                            emulated = 1;
+                            if (gs_n++ < 16)
+                                dprintf( STDERR_FILENO,
+                                         "[gen-store] rev=gen-store-1 #%d insn=0x%08x kind=%s ea=0x%llx size=%u wb=%d pc=0x%llx\n",
+                                         gs_n, insn, gs.kind, (unsigned long long)gs.ea, gs.size, gs.wb,
+                                         (unsigned long long)fault_pc );
                         }
                     }
                     if (!emulated && alias_fault && honor_guest_prot)

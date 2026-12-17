@@ -1129,10 +1129,13 @@ static BOOL madeira_bundle_has_i386(NSString *bundle)
  * Sources, as for system32: Documents/vcruntime first, then the bundle's
  * x86_64-vcruntime. env.MADEIRA_MFC = 0 leaves MFC out and removes a link left from an
  * earlier session. Wine ships no mfc140*.dll, so nothing of its own is replaced. */
-static void madeira_overlay_mfc_sysx64(NSFileManager *fm, NSString *prefix, NSString *bundlePath)
+static void madeira_overlay_mfc_sysx64(NSFileManager *fm, NSString *prefix, NSString *bundlePath, BOOL use_arm64ec)
 {
     const char *e = getenv("MADEIRA_MFC");   /* the existing MFC switch, on by default */
-    BOOL off = e && e[0] == '0';
+    /* mfc-sysx64-2: called for every session. An ARM64EC session gets MFC from the runtime overlay
+     * below, so it only removes a link of ours that an earlier native-target session left in the
+     * shared prefix's sysx64; it links nothing. */
+    BOOL off = use_arm64ec || (e && e[0] == '0');
     NSString *farmDir = [prefix stringByAppendingPathComponent:@"drive_c/windows/sysx64"];
     NSArray<NSString *> *sources = @[
         [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
@@ -1155,7 +1158,9 @@ static void madeira_overlay_mfc_sysx64(NSFileManager *fm, NSString *prefix, NSSt
         if (!src) { absent++; continue; }
         if ([fm createSymbolicLinkAtPath:dst withDestinationPath:src error:nil]) linked++;
     }
-    if (off)
+    if (use_arm64ec)
+        dprintf(STDERR_FILENO, "[WineProc] mfc-sysx64: ARM64EC session, no MFC link in sysx64 (any link of ours from an earlier session removed)\n");
+    else if (off)
         dprintf(STDERR_FILENO, "[WineProc] mfc-sysx64: MFC left out of sysx64 (MADEIRA_MFC=0)\n");
     else
         dprintf(STDERR_FILENO, "[WineProc] mfc-sysx64: %d MFC DLL(s) linked into sysx64 for 64-bit games of this session, %d not on the device "
@@ -2065,7 +2070,8 @@ static void madeira_setup_vulkan(NSFileManager *fm, NSString *prefix, NSString *
         for (NSString *dll in vulkan_dlls) {
             NSString *path = [[win stringByAppendingPathComponent:dir] stringByAppendingPathComponent:dll];
             NSString *dest = [fm destinationOfSymbolicLinkAtPath:path error:nil];
-            if (dest && [dest rangeOfString:@"/vulkan/arm64ec-windows/"].location != NSNotFound)
+            if (dest && ([dest rangeOfString:@"/vulkan/arm64ec-windows/"].location != NSNotFound ||
+                         [dest rangeOfString:@"/vulkan/aarch64-windows/"].location != NSNotFound))
                 [fm removeItemAtPath:path error:nil];
         }
 
@@ -2092,6 +2098,28 @@ static void madeira_setup_vulkan(NSFileManager *fm, NSString *prefix, NSString *
         for (NSString *dll in vulkan_dlls)
             linked += madeira_link_vulkan_file(fm, [win stringByAppendingPathComponent:dir], dll,
                                                [stack stringByAppendingPathComponent:dll]);
+    /* aarch64-vulkan (185): a native ARM64 program (aarch64 session: system32 is the aarch64-windows farm) cannot
+     * load the ARM64EC pair, so it gets Wine's aarch64 winevulkan.dll + vulkan-1.dll from vulkan/aarch64-windows
+     * in system32 (build/wine-pe/build-aarch64-vulkan.sh). sysx64 keeps the EC pair for EC children. DXVK and
+     * vkd3d-proton stay ARM64EC only. env.MADEIRA_VULKAN_AARCH64 = 0: no aarch64 pair, as in 184. */
+    if (!use_arm64ec) {
+        NSString *aa64 = [bundle stringByAppendingPathComponent:@"vulkan/aarch64-windows"];
+        const char *off = getenv("MADEIRA_VULKAN_AARCH64");
+        if (off && off[0] == '0' && !off[1])
+            dprintf(STDERR_FILENO, "[vulkan] aarch64 session: no aarch64 Vulkan DLLs (MADEIRA_VULKAN_AARCH64=0)\n");
+        else if (access([aa64 stringByAppendingPathComponent:@"winevulkan.dll"].fileSystemRepresentation, R_OK) != 0 ||
+                 access([aa64 stringByAppendingPathComponent:@"vulkan-1.dll"].fileSystemRepresentation, R_OK) != 0)
+            dprintf(STDERR_FILENO, "[vulkan] aarch64 session: the bundle has no vulkan/aarch64-windows/{winevulkan,vulkan-1}.dll "
+                    "(build/wine-pe/build-aarch64-vulkan.sh): a native ARM64 program gets no Vulkan\n");
+        else {
+            int aa64_linked = 0;
+            for (NSString *dll in vulkan_dlls)
+                aa64_linked += madeira_link_vulkan_file(fm, [win stringByAppendingPathComponent:@"system32"], dll,
+                                                        [aa64 stringByAppendingPathComponent:dll]);
+            linked += aa64_linked;
+            dprintf(STDERR_FILENO, "[vulkan] aarch64 session: %d aarch64 Vulkan DLL links in system32\n", aa64_linked);
+        }
+    }
     if (vkd3d) {
         if (access([stack stringByAppendingPathComponent:@"d3d12.dll"].fileSystemRepresentation, R_OK) == 0 &&
             access([stack stringByAppendingPathComponent:@"d3d12core.dll"].fileSystemRepresentation, R_OK) == 0) {
@@ -3613,7 +3641,7 @@ static void *wine_process_thread(void *arg) {
 
             /* mfc-sysx64: after the sysx64 farm above. An ARM64EC session has MFC in
              * system32 already (the overlay below). */
-            if (!use_arm64ec) madeira_overlay_mfc_sysx64(fm, prefix, bundlePath);
+            madeira_overlay_mfc_sysx64(fm, prefix, bundlePath, use_arm64ec);
 
             /* WoW64: the i386 farm, syswow64\wbem and the x86 side-by-side
              * store for every session once the bundle has it (docs/WOW64.md).
