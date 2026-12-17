@@ -1,0 +1,242 @@
+diff --git a/dlls/win32u/gdiobj.c b/dlls/win32u/gdiobj.c
+index d9f2808..6d1b8ae 100644
+--- a/dlls/win32u/gdiobj.c
++++ b/dlls/win32u/gdiobj.c
+@@ -49,6 +49,26 @@ static GDI_HANDLE_ENTRY *next_free;
+ static GDI_HANDLE_ENTRY *next_unused;
+ static LONG debug_count;
+ 
++static pthread_mutex_t gdi_lock;
++static pthread_mutex_t gdi_init_lock = PTHREAD_MUTEX_INITIALIZER;
++static int gdi_initialized;
++static __thread int gdi_init_depth;
++static pthread_once_t gdi_lock_once = PTHREAD_ONCE_INIT;
++
++static void init_gdi_shared(void);
++static void init_stock_objects( unsigned int dpi );
++static BOOL gdi_ensure_initialized(void);
++
++static void init_gdi_lock(void)
++{
++    pthread_mutexattr_t attr;
++
++    pthread_mutexattr_init( &attr );
++    pthread_mutexattr_settype( &attr, PTHREAD_MUTEX_RECURSIVE );
++    pthread_mutex_init( &gdi_lock, &attr );
++    pthread_mutexattr_destroy( &attr );
++}
++
+ #ifdef WINE_IOS
+ extern int dprintf( int fd, const char *fmt, ... );
+ 
+@@ -163,7 +183,7 @@ static BOOL gdi_shared_use_section(void)
+  */
+ void win32u_gdi_report_private(void)
+ {
+-    if (!gdi_shared) return;   /* gdi_init() has not run yet */
++    if (!gdi_ensure_initialized() || !gdi_shared) return;
+     win32u_gdi_published_peb = NtCurrentTeb()->Peb;
+     dprintf( 2, "[gdi-shared] ml1352 peb=%p pid=%04x: 32-bit process, but this session's GDI table %p is "
+              "private host memory (not section-backed): its gdi32 will read unmapped memory at the "
+@@ -231,9 +251,6 @@ static const LOGBRUSH DkGrayBrush = { BS_SOLID, RGB(64,64,64), 0 };
+ 
+ static const LOGBRUSH DCBrush = { BS_SOLID, RGB(255,255,255), 0 };
+ 
+-static pthread_mutex_t gdi_lock;
+-
+-
+ /****************************************************************************
+  *
+  *	language-independent stock fonts
+@@ -597,6 +614,7 @@ void make_gdi_object_system( HGDIOBJ handle, BOOL set)
+ {
+     GDI_HANDLE_ENTRY *entry;
+ 
++    if (!gdi_ensure_initialized()) return;
+     pthread_mutex_lock( &gdi_lock );
+     if ((entry = handle_entry( handle ))) entry_obj( entry )->system = !!set;
+     pthread_mutex_unlock( &gdi_lock );
+@@ -635,6 +653,7 @@ UINT GDI_get_ref_count( HGDIOBJ handle )
+     GDI_HANDLE_ENTRY *entry;
+     UINT ret = 0;
+ 
++    if (!gdi_ensure_initialized()) return 0;
+     pthread_mutex_lock( &gdi_lock );
+     if ((entry = handle_entry( handle ))) ret = entry_obj( entry )->selcount;
+     pthread_mutex_unlock( &gdi_lock );
+@@ -651,6 +670,7 @@ HGDIOBJ GDI_inc_ref_count( HGDIOBJ handle )
+ {
+     GDI_HANDLE_ENTRY *entry;
+ 
++    if (!gdi_ensure_initialized()) return 0;
+     pthread_mutex_lock( &gdi_lock );
+     if ((entry = handle_entry( handle ))) entry_obj( entry )->selcount++;
+     else handle = 0;
+@@ -668,6 +688,7 @@ BOOL GDI_dec_ref_count( HGDIOBJ handle )
+ {
+     GDI_HANDLE_ENTRY *entry;
+ 
++    if (!gdi_ensure_initialized()) return FALSE;
+     pthread_mutex_lock( &gdi_lock );
+     if ((entry = handle_entry( handle )))
+     {
+@@ -723,7 +744,7 @@ void win32u_gdi_publish_shared(void)
+     DWORD pid;
+     int i;
+ 
+-    if (!gdi_shared) return;   /* gdi_init() has not run yet; it publishes too */
++    if (!gdi_ensure_initialized() || !gdi_shared) return;
+ 
+     if (!NtCurrentTeb()->WowTebOffset)
+     {
+@@ -910,6 +931,7 @@ HGDIOBJ WINAPI GetStockObject( INT obj )
+ {
+     assert( obj >= 0 && obj <= STOCK_LAST + 1 && obj != 9 );
+ 
++    if (!gdi_ensure_initialized()) return 0;
+     win32u_gdi_check_publish();
+ 
+     switch (obj)
+@@ -989,6 +1011,49 @@ static void init_stock_objects( unsigned int dpi )
+     }
+ }
+ 
++/***********************************************************************
++ *           gdi_ensure_initialized
++ *
++ * iOS-Madeira: a module's DllMain can call into GDI before user32 has run
++ * init_user()/gdi_init() (comctl32's DllMain calls CreateBitmap and
++ * CreatePatternBrush while the loader attaches DLLs).  gdi_lock and the
++ * shared handle table used to stay zero until then, so alloc_gdi_handle()
++ * and get_any_obj_ptr() dereferenced a NULL gdi_shared.  Set up the whole
++ * state lazily on the first GDI entry point, once: initialize gdi_lock,
++ * map the shared table, load fonts and create the stock objects (the stock
++ * objects must occupy their fixed handle slots before anything else can
++ * allocate a handle).  A later gdi_init() is then a no-op.  Calls made by
++ * init_stock_objects itself re-enter here from alloc_gdi_handle(); the
++ * per-thread depth lets them through without re-running the init.
++ */
++static BOOL gdi_ensure_initialized(void)
++{
++    if (__atomic_load_n( &gdi_initialized, __ATOMIC_ACQUIRE )) return TRUE;
++    if (gdi_init_depth) return gdi_shared != NULL;
++
++    pthread_once( &gdi_lock_once, init_gdi_lock );
++    pthread_mutex_lock( &gdi_init_lock );
++    if (!__atomic_load_n( &gdi_initialized, __ATOMIC_ACQUIRE ))
++    {
++        gdi_init_depth++;
++        if (!gdi_shared) init_gdi_shared();
++        if (gdi_shared)
++        {
++            unsigned int dpi;
++#ifdef WINE_IOS
++            extern void ios_wow_fixup_peb64_ptrs(void);
++            ios_wow_fixup_peb64_ptrs();
++#endif
++            dpi = font_init();
++            init_stock_objects( dpi );
++            __atomic_store_n( &gdi_initialized, TRUE, __ATOMIC_RELEASE );
++        }
++        gdi_init_depth--;
++    }
++    pthread_mutex_unlock( &gdi_init_lock );
++    return __atomic_load_n( &gdi_initialized, __ATOMIC_ACQUIRE ) != 0;
++}
++
+ 
+ static const char *gdi_obj_type( unsigned type )
+ {
+@@ -1015,6 +1080,7 @@ static void dump_gdi_objects( void )
+ {
+     GDI_HANDLE_ENTRY *entry;
+ 
++    if (!gdi_ensure_initialized()) return;
+     TRACE( "%u objects:\n", GDI_MAX_HANDLE_COUNT );
+ 
+     pthread_mutex_lock( &gdi_lock );
+@@ -1043,6 +1109,7 @@ HGDIOBJ alloc_gdi_handle( struct gdi_obj_header *obj, DWORD type, const struct g
+ 
+     assert( type );  /* type 0 is reserved to mark free entries */
+ 
++    if (!gdi_ensure_initialized()) return 0;
+     win32u_gdi_check_publish();
+ 
+     pthread_mutex_lock( &gdi_lock );
+@@ -1085,6 +1152,7 @@ void *free_gdi_handle( HGDIOBJ handle )
+     void *object = NULL;
+     GDI_HANDLE_ENTRY *entry;
+ 
++    if (!gdi_ensure_initialized()) return NULL;
+     pthread_mutex_lock( &gdi_lock );
+     if ((entry = handle_entry( handle )))
+     {
+@@ -1102,6 +1170,7 @@ void *free_gdi_handle( HGDIOBJ handle )
+ DWORD get_gdi_object_type( HGDIOBJ obj )
+ {
+     GDI_HANDLE_ENTRY *entry;
++    if (!gdi_ensure_initialized()) return 0;
+     win32u_gdi_check_publish();
+     entry = handle_entry( obj );
+     return entry ? entry->ExtType << NTGDI_HANDLE_TYPE_SHIFT : 0;
+@@ -1110,6 +1179,7 @@ DWORD get_gdi_object_type( HGDIOBJ obj )
+ void set_gdi_client_ptr( HGDIOBJ obj, void *ptr )
+ {
+     GDI_HANDLE_ENTRY *entry;
++    if (!gdi_ensure_initialized()) return;
+     win32u_gdi_check_publish();
+     entry = handle_entry( obj );
+     if (entry) entry->UserPointer = (UINT_PTR)ptr;
+@@ -1127,6 +1197,7 @@ void *get_any_obj_ptr( HGDIOBJ handle, DWORD *type )
+     void *ptr = NULL;
+     GDI_HANDLE_ENTRY *entry;
+ 
++    if (!gdi_ensure_initialized()) return NULL;
+     win32u_gdi_check_publish();
+ 
+     pthread_mutex_lock( &gdi_lock );
+@@ -1190,6 +1261,7 @@ BOOL WINAPI NtGdiDeleteObjectApp( HGDIOBJ obj )
+     const struct gdi_obj_funcs *funcs = NULL;
+     struct gdi_obj_header *header;
+ 
++    if (!gdi_ensure_initialized()) return FALSE;
+     win32u_gdi_check_publish();
+ 
+     pthread_mutex_lock( &gdi_lock );
+@@ -1261,6 +1333,7 @@ INT WINAPI NtGdiExtGetObjectW( HGDIOBJ handle, INT count, void *buffer )
+     const struct gdi_obj_funcs *funcs = NULL;
+     INT result = 0;
+ 
++    if (!gdi_ensure_initialized()) return 0;
+     TRACE("%p %d %p\n", handle, count, buffer );
+ 
+     pthread_mutex_lock( &gdi_lock );
+@@ -1321,6 +1394,7 @@ BOOL WINAPI NtGdiUnrealizeObject( HGDIOBJ obj )
+     const struct gdi_obj_funcs *funcs = NULL;
+     GDI_HANDLE_ENTRY *entry;
+ 
++    if (!gdi_ensure_initialized()) return FALSE;
+     pthread_mutex_lock( &gdi_lock );
+     if ((entry = handle_entry( obj )))
+     {
+@@ -1363,17 +1437,7 @@ BOOL WINAPI NtGdiSetColorAdjustment( HDC hdc, const COLORADJUSTMENT *ca )
+ 
+ void gdi_init(void)
+ {
+-    pthread_mutexattr_t attr;
+-    unsigned int dpi;
+-
+-    pthread_mutexattr_init( &attr );
+-    pthread_mutexattr_settype( &attr, PTHREAD_MUTEX_RECURSIVE );
+-    pthread_mutex_init( &gdi_lock, &attr );
+-    pthread_mutexattr_destroy( &attr );
+-
+-    init_gdi_shared();
+-    if (!gdi_shared) return;
+-
+-    dpi = font_init();
+-    init_stock_objects( dpi );
++    /* Explicit init from user32/win32u; the first GDI call may already have
++     * run this lazily (see gdi_ensure_initialized).  Idempotent. */
++    gdi_ensure_initialized();
+ }
