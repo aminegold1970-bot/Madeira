@@ -1,0 +1,41 @@
+name: Runner Probe
+
+on:
+  push:
+    branches: [codex/ci-runner-probe]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - name: Inventory host tools
+        run: |
+          set +e
+          uname -sm
+          sw_vers
+          echo "--- brew config ---"
+          brew config
+          echo "--- brew installed ---"
+          brew list --versions
+          echo "--- opt dirs ---"
+          ls /usr/local/opt
+          echo "--- python/pip ---"
+          which -a python3 python3.14 python3.15 pip3 pip3.14 pip3.15
+          python3 --version
+          python3 -m pip --version
+          python3 -m venv --help >/dev/null && echo venv-ok
+          echo "--- tool versions ---"
+          cmake --version | head -1
+          ninja --version
+          pkg-config --version
+          bison --version | head -1
+          flex --version
+          command -v meson glslangValidator spirv-val llvm-config llvm-config-21 llvm-config@21
+          ls -d /usr/local/opt/llvm* /usr/local/opt/spirv* /usr/local/opt/glslang* 2>/dev/null
+          echo "--- brew api availability ---"
+          brew info --json=v2 meson glslang llvm@21 spirv-tools 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(f["name"], f["versions"]["stable"], "bottles:", list(f["bottle"].get("stable",{}).get("files",{}).keys())) for f in d["formulae"]]' 2>&1 | head -20
