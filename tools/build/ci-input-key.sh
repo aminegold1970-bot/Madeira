@@ -23,4 +23,16 @@ if [[ -n "${MADEIRA_PLANNED_IPA:-}" && "$ipa" != "$MADEIRA_PLANNED_IPA" ]]; then
   echo "ERROR: this runner's app build inputs differ from the planned IPA key" >&2
   exit 1
 fi
+# Cross-compiled native/runtime artifacts are host-independent. Jobs that only
+# consume those caches may emit the warm arm64 cache keys after the runner's
+# real SDK and IPA inputs have been checked above.
+if [[ -n "${MADEIRA_CACHE_SDK:-}" ]]; then
+  key="$MADEIRA_CACHE_SDK"
+fi
+if [[ -n "${MADEIRA_CACHE_RUST:-}" ]]; then
+  rust="$MADEIRA_CACHE_RUST"
+fi
+if [[ -n "${MADEIRA_CACHE_GRAPHICS:-}" ]]; then
+  graphics="$MADEIRA_CACHE_GRAPHICS"
+fi
 printf 'key=%s\nrust=%s\ngraphics=%s\nipa=%s\n' "$key" "$rust" "$graphics" "$ipa" >> "$GITHUB_OUTPUT"

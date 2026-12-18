@@ -175,6 +175,9 @@ jobs:
     runs-on: macos-26-intel
     env:
       MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      # The i386 farm is cross-compiled Windows binaries. Reuse the warm arm64
+      # cache key after validating the runner's real SDK above.
+      MADEIRA_CACHE_SDK: f4d1acaa8ca6770ebfa7
     timeout-minutes: 360
     outputs:
       key: ${{ steps.key.outputs.key }}
@@ -292,6 +295,12 @@ jobs:
       # with this Intel runner's current SDK.
       MADEIRA_RUNTIME_SDK: f4d1acaa8ca6770ebfa7
       MADEIRA_RUNTIME_REUSE: '1'
+      # Native iOS libraries and runtime components are cross-compiled and do
+      # not depend on the Intel host. Reuse the warm arm64 cache keys after the
+      # real SDK and IPA inputs are checked above.
+      MADEIRA_CACHE_SDK: f4d1acaa8ca6770ebfa7
+      MADEIRA_CACHE_RUST: 693bdbc7ac26cbbb5497
+      MADEIRA_CACHE_GRAPHICS: 4243cefc327e0c025a7b
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
