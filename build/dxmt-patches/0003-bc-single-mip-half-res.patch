@@ -1,0 +1,264 @@
+diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
+index 7257ecf..58314eb 100644
+--- a/src/d3d11/d3d11_context_impl.cpp
++++ b/src/d3d11/d3d11_context_impl.cpp
+@@ -3921,6 +3921,23 @@ public:
+     if (cmd.Invalid)
+       return;
+ 
++    /* ml2001: a half-resolution single-mip BC texture has no logical-to-physical
++     * copy mapping (the physical texture is half the size with no second mip).
++     * Copies involving one are dropped rather than issued at logical extents. */
++    {
++      auto src_half = GetTexture(cmd.pSrc);
++      auto dst_half = GetTexture(cmd.pDst);
++      if ((src_half && src_half->bcHalfRes()) || (dst_half && dst_half->bcHalfRes())) {
++        g_cp_dropped.fetch_add(1, std::memory_order_relaxed);
++        static bool copy_warned = false;
++        if (!copy_warned) {
++          copy_warned = true;
++          ERR("[mip-clamp] ml2001 copy involving half-res BC texture dropped");
++        }
++        return;
++      }
++    }
++
+     /* ml746: TRANSLATE MIP INDICES THROUGH EACH TEXTURE'S OWN CLAMP.
+      *
+      * TextureCopyCommand derives MipLevel from the LOGICAL descriptor, which a
+@@ -4544,31 +4561,71 @@ public:
+           !device->GetMTLDevice().supportsBCTextureCompression() &&
+           cmd.DstSize.width && cmd.DstSize.height) {
+         const uint32_t tsz = bc_decode_texel_size(bc_kind);
+-        const size_t dec_pitch = (size_t)cmd.DstSize.width * tsz;
+-        const size_t dec_slice = dec_pitch * cmd.DstSize.height;
+-        bc_decoded.reset(new (std::nothrow) uint8_t[dec_slice]);
+-        if (!bc_decoded) {
+-          /* ml744: FAIL SAFE. Falling through here would upload the raw block
+-           * bytes into an uncompressed texture -- exactly the corruption this
+-           * decode exists to prevent, reappearing only under memory pressure and
+-           * therefore intermittently. With this title sitting near 3.9GB and
+-           * textures up to 8160x8160, the allocation genuinely can fail. Skip the
+-           * upload instead: a texture that keeps its previous contents is a far
+-           * better failure than one filled with garbage. */
+-          g_bc_stream_fail.fetch_add(1, std::memory_order_relaxed);
+-          return;
+-        }
+-        {
+-          PerfTimer _t{g_perf.decode_ns};   /* ml1254 */
+-          bc_decode_image((const uint8_t *)pSrcData, SrcRowPitch, bc_decoded.get(),
+-                          cmd.DstSize.width, cmd.DstSize.height, bc_kind);
++        if (dst->bcHalfRes() && cmd.Dst.MipLevel == 0) {
++          /* ml2001: this physical texture is half the LOGICAL size, so a
++           * streamed level-0 upload must be box-filtered to half resolution
++           * just like the creation-time path (initWithData). Only a full-level
++           * update has an unambiguous mapping; a partial one is dropped rather
++           * than written at the wrong extents. */
++          const uint32_t logical_w = dst->width() << 1;
++          const uint32_t logical_h = dst->height() << 1;
++          if (cmd.DstOrigin.x || cmd.DstOrigin.y || cmd.DstOrigin.z ||
++              cmd.DstSize.width != logical_w || cmd.DstSize.height != logical_h) {
++            static bool partial_warned = false;
++            if (!partial_warned) {
++              partial_warned = true;
++              ERR("[mip-clamp] ml2001 partial streamed update on half-res BC texture dropped (",
++                  cmd.DstSize.width, "x", cmd.DstSize.height, " of ", logical_w, "x", logical_h, ")");
++            }
++            g_bc_stream_fail.fetch_add(1, std::memory_order_relaxed);
++            return;
++          }
++          const size_t dec_pitch = (size_t)dst->width() * tsz;
++          const size_t dec_slice = dec_pitch * dst->height();
++          bc_decoded.reset(new (std::nothrow) uint8_t[dec_slice]);
++          if (!bc_decoded) {
++            g_bc_stream_fail.fetch_add(1, std::memory_order_relaxed);
++            return;
++          }
++          {
++            PerfTimer _t{g_perf.decode_ns};
++            bc_decode_image_half((const uint8_t *)pSrcData, SrcRowPitch, bc_decoded.get(),
++                                 logical_w, logical_h, bc_kind);
++          }
++          pSrcData = bc_decoded.get();
++          SrcRowPitch = (UINT)dec_pitch;
++          SrcDepthPitch = (UINT)dec_slice;
++          cmd.EffectiveBytesPerRow = (uint32_t)dec_pitch;
++          cmd.EffectiveRows = dst->height();
++          cmd.DstSize = {dst->width(), dst->height(), 1};
++          g_bc_stream_ok[bc_kind & 15].fetch_add(1, std::memory_order_relaxed);
++        } else {
++          const size_t dec_pitch = (size_t)cmd.DstSize.width * tsz;
++          const size_t dec_slice = dec_pitch * cmd.DstSize.height;
++          bc_decoded.reset(new (std::nothrow) uint8_t[dec_slice]);
++          if (!bc_decoded) {
++            /* ml744: FAIL SAFE. Falling through here would upload the raw block
++             * bytes into an uncompressed texture -- exactly the corruption this
++             * decode exists to prevent, reappearing only under memory pressure and
++             * therefore intermittently. With this title sitting near 3.9GB and
++             * textures up to 8160x8160, the allocation genuinely can fail. Skip the
++             * upload instead: a texture that keeps its previous contents is a far
++             * better failure than one filled with garbage. */
++            g_bc_stream_fail.fetch_add(1, std::memory_order_relaxed);
++            return;
++          }
++          {
++            PerfTimer _t{g_perf.decode_ns};   /* ml1254 */
++            bc_decode_image((const uint8_t *)pSrcData, SrcRowPitch, bc_decoded.get(),
++                            cmd.DstSize.width, cmd.DstSize.height, bc_kind);
++          }
++          pSrcData = bc_decoded.get();
++          SrcRowPitch = (UINT)dec_pitch;
++          SrcDepthPitch = (UINT)dec_slice;
++          cmd.EffectiveBytesPerRow = (uint32_t)dec_pitch;
++          cmd.EffectiveRows = cmd.DstSize.height;
++          g_bc_stream_ok[bc_kind & 15].fetch_add(1, std::memory_order_relaxed);
+         }
+-        pSrcData = bc_decoded.get();
+-        SrcRowPitch = (UINT)dec_pitch;
+-        SrcDepthPitch = (UINT)dec_slice;
+-        cmd.EffectiveBytesPerRow = (uint32_t)dec_pitch;
+-        cmd.EffectiveRows = cmd.DstSize.height;
+-        g_bc_stream_ok[bc_kind & 15].fetch_add(1, std::memory_order_relaxed);
+       }
+       auto bytes_per_depth_slice = cmd.EffectiveRows * cmd.EffectiveBytesPerRow;
+       auto [staging_buffer, offset] = AllocateStagingBuffer(bytes_per_depth_slice * cmd.DstSize.depth, 16);
+@@ -4662,6 +4719,15 @@ public:
+         cmd.Dst.MipLevel -= mip_bias;
+         g_bc_clamp_xlated.fetch_add(1, std::memory_order_relaxed);
+       }
++      if (dst->bcHalfRes()) {
++        static bool buffer_warned = false;
++        if (!buffer_warned) {
++          buffer_warned = true;
++          ERR("[mip-clamp] ml2001 buffer upload to half-res BC texture dropped");
++        }
++        g_bc_stream_fail.fetch_add(1, std::memory_order_relaxed);
++        return;
++      }
+ 
+       SwitchToBlitEncoder(CommandBufferState::UpdateBlitEncoderActive);
+       EmitOP([=, src = std::move(src), dst = std::move(dst), cmd = std::move(cmd)](ArgumentEncodingContext &enc) {
+diff --git a/src/d3d11/d3d11_texture_device.cpp b/src/d3d11/d3d11_texture_device.cpp
+index dfc927b..983d612 100644
+--- a/src/d3d11/d3d11_texture_device.cpp
++++ b/src/d3d11/d3d11_texture_device.cpp
+@@ -556,6 +556,7 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
+    * Eligibility and the clamp amount are computed from the normalised LOGICAL
+    * descriptor; only `info` and the upload loop see reduced numbers. */
+   uint32_t mip_bias = 0;
++  bool bc_half_res = false;
+   typename tag::DESC1 physDesc = finalDesc;
+   if constexpr (std::is_same_v<typename tag::DESC1, D3D11_TEXTURE2D_DESC1>) {
+     static int cached_clamp = -1;
+@@ -603,6 +604,35 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
+       info.width              = physDesc.Width;
+       info.height             = physDesc.Height;
+       info.mipmap_level_count = physDesc.MipLevels;
++    } else if (cached_clamp > 0 && auto_misc_ok &&
++               IsBCFormatForClamp((uint32_t)finalDesc.Format) &&
++               (finalDesc.Usage == D3D11_USAGE_DEFAULT || finalDesc.Usage == D3D11_USAGE_IMMUTABLE) &&
++               finalDesc.BindFlags == D3D11_BIND_SHADER_RESOURCE && !finalDesc.CPUAccessFlags &&
++               finalDesc.MipLevels == 1 && finalDesc.SampleDesc.Count <= 1 &&
++               finalDesc.ArraySize == 1 && !(finalDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) &&
++               finalDesc.Width >= 8 && finalDesc.Height >= 8 &&
++               mip_clamp::AutoSizeEligible(finalDesc.Width, finalDesc.Height) &&
++               (finalDesc.Width & 3u) == 0 && (finalDesc.Height & 3u) == 0) {
++      /* ml2001: a single-mip BC texture has no mip to drop, so d3d11.mipClampBC
++       * takes the same memory back from its resolution instead: decode level 0
++       * straight to half size with bc_decode_image_half (2x2 box filter) and
++       * keep a PHYSICAL Metal texture half as wide and tall. The D3D descriptor
++       * and its SRVs stay LOGICAL at full size, exactly as for the mip clamp;
++       * normalized sampling maps the smaller texture across the same 0..1 UVs.
++       * Limited to large, plain, SRV-only, single-level 2D textures (the
++       * texture shape Small Life loads 63 of at 2048x2048 BC3, ~1GB as RGBA8). */
++      physDesc.Width     = finalDesc.Width >> 1;
++      physDesc.Height    = finalDesc.Height >> 1;
++      physDesc.MipLevels = 1;
++      info.width              = physDesc.Width;
++      info.height             = physDesc.Height;
++      info.mipmap_level_count = 1;
++      bc_half_res = true;
++      static uint32_t half_n;
++      if (++half_n <= 8 || (half_n % 256) == 0)
++        ERR("[mip-clamp] ml2001 half-res #", half_n, " logical ", finalDesc.Width, "x",
++            finalDesc.Height, " single-mip BC -> physical ", physDesc.Width, "x",
++            physDesc.Height, " arr=", finalDesc.ArraySize);
+     }
+   }
+   bool single_subresource = info.mipmap_level_count == 1 && info.array_length == 1 &&
+@@ -611,6 +641,7 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
+   /* ml745: the immediate context resolves streamed uploads through the dxmt
+    * Texture, not the D3D wrapper, so the bias must be visible there too. */
+   texture->setMipBias(mip_bias);
++  texture->setBCHalfRes(bc_half_res);
+ 
+   auto &initializer = pDevice->GetDXMTDevice().queue().initializer;
+ 
+diff --git a/src/dxmt/dxmt_resource_initializer.cpp b/src/dxmt/dxmt_resource_initializer.cpp
+index ec69d48..d05e69b 100644
+--- a/src/dxmt/dxmt_resource_initializer.cpp
++++ b/src/dxmt/dxmt_resource_initializer.cpp
+@@ -565,9 +565,19 @@ ResourceInitializer::initWithData(
+   if (bc_kind && !is_3d_tex && !device_.supportsBCTextureCompression()) {
+     const uint32_t out_texel = bc_decode_texel_size(bc_kind);
+     const size_t out_bytes = (size_t)width_sub * height_sub * out_texel;
++    /* ml2001: a half-resolution single-mip BC texture (d3d11.mipClampBC)
++     * decodes its LOGICAL 2x source into this PHYSICAL-sized buffer through
++     * bc_decode_image_half's 2x2 box filter. The guest pitch is still the BC
++     * row pitch for the logical width, exactly as for any normal level. */
++    const bool half_res = texture->bcHalfRes() && level == 0;
++    const uint32_t src_width = half_res ? width_sub << 1 : width_sub;
++    const uint32_t src_height = half_res ? height_sub << 1 : height_sub;
+     decoded.reset(new (std::nothrow) uint8_t[out_bytes]);
+     if (decoded) {
+-      bc_decode_image((const uint8_t *)data, row_pitch, decoded.get(), width_sub, height_sub, bc_kind);
++      if (half_res)
++        bc_decode_image_half((const uint8_t *)data, row_pitch, decoded.get(), src_width, src_height, bc_kind);
++      else
++        bc_decode_image((const uint8_t *)data, row_pitch, decoded.get(), width_sub, height_sub, bc_kind);
+       data = decoded.get();
+       block_size = 1u;                 /* decoded output is not block-compressed */
+       texel_size = out_texel;
+@@ -578,10 +588,16 @@ ResourceInitializer::initWithData(
+         "?", "?", "?", "?", "?", "?", "BC4s", "BC5s"
+       };
+       static unsigned n;
+-      if (n < 6 || (n & 0x1ff) == 0)
++      if (half_res) {
++        if (n < 6 || (n & 0x1ff) == 0)
++          ERR("[bc-decode] ml2001 half-res ", kName[bc_kind & 15], " ", src_width, "x", src_height,
++              " -> physical ", width_sub, "x", height_sub, " level=", level, " slice=", slice, " ",
++              out_texel, "B/texel ", out_bytes, "B");
++      } else if (n < 6 || (n & 0x1ff) == 0) {
+         ERR("[bc-decode] ml679 #", n, " ", kName[bc_kind & 15], " ", width_sub, "x",
+             height_sub, " level=", level, " slice=", slice, " -> ", out_texel, "B/texel ",
+             out_bytes, "B");
++      }
+       n++;
+     } else {
+       ERR("[bc-decode] ml654 OOM decoding ", width_sub, "x", height_sub, " — upload skipped");
+diff --git a/src/dxmt/dxmt_texture.hpp b/src/dxmt/dxmt_texture.hpp
+index 849641d..b3c9ae0 100644
+--- a/src/dxmt/dxmt_texture.hpp
++++ b/src/dxmt/dxmt_texture.hpp
+@@ -187,6 +187,12 @@ public:
+    * correct. */
+   uint32_t mipBias() const { return mip_bias_; }
+   void setMipBias(uint32_t bias) { mip_bias_ = bias; }
++  /* ml2001: a single-mip BC texture decoded straight to half resolution
++   * (d3d11.mipClampBC). The D3D descriptor stays LOGICAL at full size; only
++   * the physical Metal texture is half width/height and level 0 is box-filtered
++   * from the 2x2 logical source by bc_decode_image_half. */
++  bool bcHalfRes() const { return bc_half_res_; }
++  void setBCHalfRes(bool half) { bc_half_res_ = half; }
+   /* ml1252: PHYSICAL levels a mipClampBC copy could not fill (its source level
+    * was clamped away). Bit n = level n, any slice. Sampling skips a lost level
+    * at the top (see TextureMetadata's caller) and UpdateTexture refills it from
+@@ -309,6 +315,7 @@ private:
+ 
+   WMTTextureInfo info_;
+   uint32_t mip_bias_ = 0;          /* ml745, see mipBias() */
++  bool bc_half_res_ = false;       /* ml2001, see bcHalfRes() */
+   std::atomic<uint32_t> lost_levels_{0}; /* ml1252, see lostLevels() */
+   std::atomic<uint32_t> level_gen_[16] = {}; /* ml1256, see levelGen() */
+   unsigned bytes_per_image_ = 0;
