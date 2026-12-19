@@ -1,0 +1,405 @@
+diff --git a/src/airconv/airconv_public.h b/src/airconv/airconv_public.h
+index c6f0bb8c..8e33010b 100644
+--- a/src/airconv/airconv_public.h
++++ b/src/airconv/airconv_public.h
+@@ -55,6 +55,33 @@ struct MTL_SM50_RANGE_INFO {
+   uint32_t IsConstantBufferTable; /* 1 = belongs to the table at ConstanttBufferTableBindIndex */
+ };
+ 
++/* Madeira build 16: the SRV reflection carries the MSL texture kind and
++ * component class in MTL_SM50_SHADER_ARGUMENT_FLAG bits 16-21 (previously
++ * unused; all existing consumers mask the low bits). The D3D11 encoder needs
++ * both to pick a type-correct dummy texture when a sampled SRV slot is
++ * unbound: Metal rejects a bound texture whose type or component class does
++ * not match the shader's declared texture. Values mirror
++ * llvm::air::Texture::ResourceKind after 1D is lowered to 2D;
++ * dxbc_converter.cpp static_asserts them. */
++enum MTL_SM50_TEXTURE_KIND : uint32_t {
++  MTL_SM50_TEXTURE_KIND_TEXTURE_BUFFER = 0,
++  MTL_SM50_TEXTURE_KIND_1D = 1,
++  MTL_SM50_TEXTURE_KIND_1D_ARRAY = 2,
++  MTL_SM50_TEXTURE_KIND_2D = 3,
++  MTL_SM50_TEXTURE_KIND_2D_ARRAY = 4,
++  MTL_SM50_TEXTURE_KIND_3D = 5,
++  MTL_SM50_TEXTURE_KIND_CUBE = 6,
++  MTL_SM50_TEXTURE_KIND_CUBE_ARRAY = 7,
++  MTL_SM50_TEXTURE_KIND_2D_MS = 8,
++  MTL_SM50_TEXTURE_KIND_2D_MS_ARRAY = 9,
++  MTL_SM50_TEXTURE_KIND_DEPTH_2D = 10,
++  MTL_SM50_TEXTURE_KIND_DEPTH_2D_ARRAY = 11,
++  MTL_SM50_TEXTURE_KIND_DEPTH_CUBE = 12,
++  MTL_SM50_TEXTURE_KIND_DEPTH_CUBE_ARRAY = 13,
++  MTL_SM50_TEXTURE_KIND_DEPTH_2D_MS = 14,
++  MTL_SM50_TEXTURE_KIND_DEPTH_2D_MS_ARRAY = 15,
++};
++
+ enum MTL_SM50_SHADER_ARGUMENT_FLAG : uint32_t {
+   MTL_SM50_SHADER_ARGUMENT_BUFFER = 1 << 0,
+   MTL_SM50_SHADER_ARGUMENT_TEXTURE = 1 << 1,
+@@ -65,6 +92,14 @@ enum MTL_SM50_SHADER_ARGUMENT_FLAG : uint32_t {
+   MTL_SM50_SHADER_ARGUMENT_TEXTURE_ARRAY = 1 << 6,
+   MTL_SM50_SHADER_ARGUMENT_READ_ACCESS = 1 << 10,
+   MTL_SM50_SHADER_ARGUMENT_WRITE_ACCESS = 1 << 11,
++  /* Madeira build 16: see MTL_SM50_TEXTURE_KIND. */
++  MTL_SM50_SHADER_ARGUMENT_TEXTURE_KIND_SHIFT = 16,
++  MTL_SM50_SHADER_ARGUMENT_TEXTURE_KIND_MASK = 0xF << 16,
++  MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_SHIFT = 20,
++  MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_MASK = 0x3 << 20,
++  MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_FLOAT = 0 << 20,
++  MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_UINT = 1 << 20,
++  MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_SINT = 2 << 20,
+ };
+ 
+ struct MTL_SM50_SHADER_ARGUMENT {
+diff --git a/src/airconv/dxbc_converter.cpp b/src/airconv/dxbc_converter.cpp
+index 7c7f2e2d..5970a35a 100644
+--- a/src/airconv/dxbc_converter.cpp
++++ b/src/airconv/dxbc_converter.cpp
+@@ -1129,6 +1129,27 @@ static int parse_shader(
+     });
+     binding_cbuffer_mask |= (1 << range_id);
+   }
++  /* Madeira build 16: reflection carries the MSL texture kind and component
++   * class in Flag bits 16-21 so the D3D11 encoder can bind a type-matched
++   * dummy resource to an unbound SRV slot. Keep the public enum in
++   * airconv_public.h in lockstep with air's texture kinds. */
++  static_assert((uint32_t)TextureKind::texture_buffer == MTL_SM50_TEXTURE_KIND_TEXTURE_BUFFER);
++  static_assert((uint32_t)TextureKind::texture_1d == MTL_SM50_TEXTURE_KIND_1D);
++  static_assert((uint32_t)TextureKind::texture_1d_array == MTL_SM50_TEXTURE_KIND_1D_ARRAY);
++  static_assert((uint32_t)TextureKind::texture_2d == MTL_SM50_TEXTURE_KIND_2D);
++  static_assert((uint32_t)TextureKind::texture_2d_array == MTL_SM50_TEXTURE_KIND_2D_ARRAY);
++  static_assert((uint32_t)TextureKind::texture_3d == MTL_SM50_TEXTURE_KIND_3D);
++  static_assert((uint32_t)TextureKind::texture_cube == MTL_SM50_TEXTURE_KIND_CUBE);
++  static_assert((uint32_t)TextureKind::texture_cube_array == MTL_SM50_TEXTURE_KIND_CUBE_ARRAY);
++  static_assert((uint32_t)TextureKind::texture_2d_ms == MTL_SM50_TEXTURE_KIND_2D_MS);
++  static_assert((uint32_t)TextureKind::texture_2d_ms_array == MTL_SM50_TEXTURE_KIND_2D_MS_ARRAY);
++  static_assert((uint32_t)TextureKind::depth_2d == MTL_SM50_TEXTURE_KIND_DEPTH_2D);
++  static_assert((uint32_t)TextureKind::depth_2d_array == MTL_SM50_TEXTURE_KIND_DEPTH_2D_ARRAY);
++  static_assert((uint32_t)TextureKind::depth_cube == MTL_SM50_TEXTURE_KIND_DEPTH_CUBE);
++  static_assert((uint32_t)TextureKind::depth_cube_array == MTL_SM50_TEXTURE_KIND_DEPTH_CUBE_ARRAY);
++  static_assert((uint32_t)TextureKind::depth_2d_ms == MTL_SM50_TEXTURE_KIND_DEPTH_2D_MS);
++  static_assert((uint32_t)TextureKind::depth_2d_ms_array == MTL_SM50_TEXTURE_KIND_DEPTH_2D_MS_ARRAY);
++
+   for (auto &[range_id, sampler] : shader_info->samplerMap) {
+     // TODO: abstract SM 5.0 binding
+     auto attr_index = GetArgumentIndex(SM50BindingType::Sampler, range_id);
+@@ -1179,6 +1200,14 @@ static int parse_shader(
+     } else {
+       flags |= MTL_SM50_SHADER_ARGUMENT_TEXTURE_MINLOD_CLAMP |
+                MTL_SM50_SHADER_ARGUMENT_TEXTURE;
++      auto msl_kind = lowering_texture_1d_to_2d(
++        to_air_resource_type(srv.resource_type, srv.compared)
++      );
++      flags = (MTL_SM50_SHADER_ARGUMENT_FLAG)(
++        (uint32_t)flags |
++        ((uint32_t)msl_kind
++         << MTL_SM50_SHADER_ARGUMENT_TEXTURE_KIND_SHIFT)
++      );
+       switch (srv.resource_type) {
+       case ResourceType::Texture1DArray:
+       case ResourceType::Texture2DArray:
+@@ -1190,6 +1219,20 @@ static int parse_shader(
+         break;
+       }
+     }
++    switch (srv.scaler_type) {
++    case ScalerDataType::Uint:
++      flags = (MTL_SM50_SHADER_ARGUMENT_FLAG)(
++        (uint32_t)flags | MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_UINT
++      );
++      break;
++    case ScalerDataType::Int:
++      flags = (MTL_SM50_SHADER_ARGUMENT_FLAG)(
++        (uint32_t)flags | MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_SINT
++      );
++      break;
++    default:
++      break;
++    }
+     if (srv.read || srv.sampled || srv.compared) {
+       flags |= MTL_SM50_SHADER_ARGUMENT_READ_ACCESS;
+     }
+diff --git a/src/dxmt/dxmt_context.cpp b/src/dxmt/dxmt_context.cpp
+index 65ee79a5..941f1b32 100644
+--- a/src/dxmt/dxmt_context.cpp
++++ b/src/dxmt/dxmt_context.cpp
+@@ -316,6 +316,172 @@ TextureMetadata(uint32_t array_length, float min_lod) {
+   return ((uint64_t)array_length << 32) | (uint64_t)std::bit_cast<uint32_t>(min_lod);
+ }
+ 
++/* Madeira build 16: lazy per-(kind, component) 1x1 dummy sampled textures for
++ * unbound/null SRVs. Created on the encode thread only, so access is
++ * single-threaded like the rest of ArgumentEncodingContext. The D3D11
++ * unbound-SRV value is (0,0,0,0), hence zero fill (unlike D3D9's opaque-black
++ * alpha-one legacy value). */
++Rc<Texture>
++ArgumentEncodingContext::getDummyTexture(uint32_t textureKind, uint32_t component) {
++  if (textureKind >= 16 || component >= 3)
++    return nullptr;
++  auto &slot = dummy_textures_[textureKind][component];
++  if (slot.ptr())
++    return slot;
++  if (dummy_texture_failed_[textureKind][component])
++    return nullptr;
++
++  WMTTextureInfo info{};
++  info.width = 1;
++  info.height = 1;
++  info.depth = 1;
++  info.array_length = 1;
++  info.mipmap_level_count = 1;
++  info.sample_count = 1;
++  info.usage = WMTTextureUsageShaderRead;
++  info.options = WMTResourceStorageModeShared;
++
++  bool depth = false;
++  bool multisampled = false;
++  uint32_t slices = 1;
++  switch (textureKind) {
++  case MTL_SM50_TEXTURE_KIND_1D:
++  case MTL_SM50_TEXTURE_KIND_1D_ARRAY:
++  case MTL_SM50_TEXTURE_KIND_2D:
++    info.type = WMTTextureType2D;
++    break;
++  case MTL_SM50_TEXTURE_KIND_2D_ARRAY:
++    info.type = WMTTextureType2DArray;
++    break;
++  case MTL_SM50_TEXTURE_KIND_3D:
++    info.type = WMTTextureType3D;
++    break;
++  case MTL_SM50_TEXTURE_KIND_CUBE:
++    info.type = WMTTextureTypeCube;
++    slices = 6;
++    break;
++  case MTL_SM50_TEXTURE_KIND_CUBE_ARRAY:
++    info.type = WMTTextureTypeCubeArray;
++    slices = 6;
++    break;
++  case MTL_SM50_TEXTURE_KIND_2D_MS:
++    info.type = WMTTextureType2DMultisample;
++    info.sample_count = 4;
++    info.usage = (WMTTextureUsage)(info.usage | WMTTextureUsageRenderTarget);
++    multisampled = true;
++    break;
++  case MTL_SM50_TEXTURE_KIND_2D_MS_ARRAY:
++    info.type = WMTTextureType2DMultisampleArray;
++    info.sample_count = 4;
++    info.usage = (WMTTextureUsage)(info.usage | WMTTextureUsageRenderTarget);
++    multisampled = true;
++    break;
++  case MTL_SM50_TEXTURE_KIND_DEPTH_2D:
++    info.type = WMTTextureType2D;
++    depth = true;
++    break;
++  case MTL_SM50_TEXTURE_KIND_DEPTH_2D_ARRAY:
++    info.type = WMTTextureType2DArray;
++    depth = true;
++    break;
++  case MTL_SM50_TEXTURE_KIND_DEPTH_CUBE:
++    info.type = WMTTextureTypeCube;
++    depth = true;
++    slices = 6;
++    break;
++  case MTL_SM50_TEXTURE_KIND_DEPTH_CUBE_ARRAY:
++    info.type = WMTTextureTypeCubeArray;
++    depth = true;
++    slices = 6;
++    break;
++  case MTL_SM50_TEXTURE_KIND_DEPTH_2D_MS:
++    info.type = WMTTextureType2DMultisample;
++    info.sample_count = 4;
++    info.usage = (WMTTextureUsage)(info.usage | WMTTextureUsageRenderTarget);
++    depth = true;
++    multisampled = true;
++    break;
++  case MTL_SM50_TEXTURE_KIND_DEPTH_2D_MS_ARRAY:
++    info.type = WMTTextureType2DMultisampleArray;
++    info.sample_count = 4;
++    info.usage = (WMTTextureUsage)(info.usage | WMTTextureUsageRenderTarget);
++    depth = true;
++    multisampled = true;
++    break;
++  default:
++    info.type = WMTTextureType2D;
++    break;
++  }
++
++  if (depth) {
++    info.pixel_format = WMTPixelFormatDepth32Float;
++  } else if (component == 1) {
++    info.pixel_format = WMTPixelFormatR32Uint;
++  } else if (component == 2) {
++    info.pixel_format = WMTPixelFormatR32Sint;
++  } else {
++    info.pixel_format = WMTPixelFormatBGRA8Unorm;
++  }
++
++  Rc<Texture> texture = new Texture(info, device_);
++  Flags<TextureAllocationFlag> allocation_flags;
++  auto allocation = texture->allocate(allocation_flags);
++  if (!allocation || !allocation->texture()) {
++    dummy_texture_failed_[textureKind][component] = true;
++    WARN("[srv-dummy] failed to allocate dummy texture kind=", textureKind, " component=", component);
++    return nullptr;
++  }
++  if (!multisampled) {
++    const uint32_t zero = 0;
++    for (uint32_t slice = 0; slice < slices; ++slice)
++      allocation->texture().replaceRegion(
++          WMTOrigin{0, 0, 0}, WMTSize{1, 1, 1}, 0, slice, &zero, sizeof(zero), sizeof(zero)
++      );
++  }
++  texture->rename(std::move(allocation));
++  slot = std::move(texture);
++  return slot;
++}
++
++/* Madeira build 16: buffer-backed dummy view for an unbound TextureBuffer
++ * SRV, carved out of the zeroed 64 KiB dummy constant buffer. */
++bool
++ArgumentEncodingContext::ensureDummyTextureBuffer(uint32_t component) {
++  if (component >= 3)
++    return false;
++  if (dummy_texture_buffer_views_[component])
++    return true;
++  if (dummy_texture_buffer_failed_[component])
++    return false;
++  if (!dummy_cbuffer_ || !dummy_cbuffer_info_.gpu_address) {
++    dummy_texture_buffer_failed_[component] = true;
++    return false;
++  }
++
++  WMTTextureInfo info{};
++  info.width = 1024; /* 1024 * 4 B = 4096 B of the zeroed 64 KiB dummy buffer */
++  info.height = 1;
++  info.depth = 1;
++  info.array_length = 1;
++  info.mipmap_level_count = 1;
++  info.sample_count = 1;
++  info.type = WMTTextureTypeTextureBuffer;
++  info.pixel_format = component == 1 ? WMTPixelFormatR32Uint
++                    : component == 2 ? WMTPixelFormatR32Sint
++                                     : WMTPixelFormatBGRA8Unorm;
++  info.usage = WMTTextureUsageShaderRead;
++  info.options = WMTResourceStorageModeShared;
++  auto view = dummy_cbuffer_.newTexture(info, 0, 4096);
++  if (!view || !info.gpu_resource_id) {
++    dummy_texture_buffer_failed_[component] = true;
++    WARN("[srv-dummy] failed to create dummy texture buffer component=", component);
++    return false;
++  }
++  dummy_texture_buffer_info_[component] = info;
++  dummy_texture_buffer_views_[component] = std::move(view);
++  return true;
++}
++
+ template <PipelineStage stage, PipelineKind kind>
+ void
+ ArgumentEncodingContext::encodeShaderResources(
+@@ -359,6 +525,18 @@ ArgumentEncodingContext::encodeShaderResources(
+           encoded_buffer[arg.StructurePtrOffset] = srv_alloc->gpuAddress() + offset + srv.slice.byteOffset;
+           encoded_buffer[arg.StructurePtrOffset + 1] = srv.slice.byteLength;
+           makeResident<stage, kind>(srv.buffer.ptr());
++        } else if (dummy_cbuffer_info_.gpu_address) {
++          /* Madeira build 16: an unbound Structured/ByteAddress SRV used to
++           * encode a null base address; point it at the zeroed dummy buffer so
++           * shader reads return 0 instead of faulting the GPU. */
++          encoded_buffer[arg.StructurePtrOffset] = dummy_cbuffer_info_.gpu_address;
++          encoded_buffer[arg.StructurePtrOffset + 1] = dummy_cbuffer_info_.length;
++          makeResident<stage, kind>(dummy_cbuffer_, GetResidencyMask<kind>(stage, true, false));
++          if (arg.SM50BindingSlot < kSRVBindings && !dummy_srv_logged_[unsigned(stage)][arg.SM50BindingSlot]) {
++            dummy_srv_logged_[unsigned(stage)][arg.SM50BindingSlot] = true;
++            WARN("[srv-dummy] unbound buffer SRV t", arg.SM50BindingSlot, " stage=", unsigned(stage),
++                 " -> zeroed dummy buffer");
++          }
+         } else {
+           encoded_buffer[arg.StructurePtrOffset] = 0;
+           encoded_buffer[arg.StructurePtrOffset + 1] = 0;
+@@ -390,9 +568,47 @@ ArgumentEncodingContext::encodeShaderResources(
+           }
+           encoded_buffer[arg.StructurePtrOffset + 1] = TextureMetadata(srv.texture->arrayLength(viewIdChecked), min_lod);
+           makeResident<stage, kind>(srv.texture.ptr(), viewIdChecked);
++        } else if (arg.Flags & MTL_SM50_SHADER_ARGUMENT_TBUFFER_OFFSET) {
++          /* Madeira build 16: unbound TextureBuffer SRV. */
++          unsigned component = (uint32_t(arg.Flags) >> MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_SHIFT) & 0x3u;
++          if (ensureDummyTextureBuffer(component)) {
++            encoded_buffer[arg.StructurePtrOffset] = dummy_texture_buffer_info_[component].gpu_resource_id;
++            encoded_buffer[arg.StructurePtrOffset + 1] =
++                ((uint64_t)dummy_texture_buffer_info_[component].width << 32);
++            makeResident<stage, kind>(
++                dummy_texture_buffer_views_[component], GetResidencyMask<kind>(stage, true, false)
++            );
++            if (arg.SM50BindingSlot < kSRVBindings && !dummy_srv_logged_[unsigned(stage)][arg.SM50BindingSlot]) {
++              dummy_srv_logged_[unsigned(stage)][arg.SM50BindingSlot] = true;
++              WARN("[srv-dummy] unbound texture buffer SRV t", arg.SM50BindingSlot,
++                   " stage=", unsigned(stage), " component=", component, " -> zeroed dummy texture buffer");
++            }
++          } else {
++            encoded_buffer[arg.StructurePtrOffset] = 0;
++            encoded_buffer[arg.StructurePtrOffset + 1] = 0;
++          }
+         } else {
+-          encoded_buffer[arg.StructurePtrOffset] = 0;
+-          encoded_buffer[arg.StructurePtrOffset + 1] = 0;
++          /* Madeira build 16: sampled-but-unbound SRV. The reflection carries
++           * the MSL texture kind and component class, so bind a matching dummy
++           * instead of a null texture handle (which faulted the GPU on sample). */
++          unsigned textureKind = (uint32_t(arg.Flags) >> MTL_SM50_SHADER_ARGUMENT_TEXTURE_KIND_SHIFT) & 0xFu;
++          unsigned component = (uint32_t(arg.Flags) >> MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_SHIFT) & 0x3u;
++          Rc<Texture> dummy = getDummyTexture(textureKind, component);
++          if (dummy.ptr()) {
++            auto viewId = Texture::fullView;
++            encoded_buffer[arg.StructurePtrOffset] =
++                access<PreRasterStage>(dummy, viewId, DXMT_ENCODER_RESOURCE_ACESS_READ).gpuResourceID;
++            encoded_buffer[arg.StructurePtrOffset + 1] = TextureMetadata(dummy->arrayLength(viewId), 0.0f);
++            makeResident<stage, kind>(dummy.ptr(), viewId);
++            if (arg.SM50BindingSlot < kSRVBindings && !dummy_srv_logged_[unsigned(stage)][arg.SM50BindingSlot]) {
++              dummy_srv_logged_[unsigned(stage)][arg.SM50BindingSlot] = true;
++              WARN("[srv-dummy] unbound SRV t", arg.SM50BindingSlot, " stage=", unsigned(stage),
++                   " kind=", textureKind, " component=", component, " -> dummy texture");
++            }
++          } else {
++            encoded_buffer[arg.StructurePtrOffset] = 0;
++            encoded_buffer[arg.StructurePtrOffset + 1] = 0;
++          }
+         }
+       }
+       if (arg.Flags & MTL_SM50_SHADER_ARGUMENT_UAV_COUNTER) {
+diff --git a/src/dxmt/dxmt_context.hpp b/src/dxmt/dxmt_context.hpp
+index dae32180..50b948c3 100644
+--- a/src/dxmt/dxmt_context.hpp
++++ b/src/dxmt/dxmt_context.hpp
+@@ -358,6 +358,9 @@ class ArgumentEncodingContext {
+       encoder_current->tex_write.add(allocation->depkey);
+   }
+ 
++  Rc<Texture> getDummyTexture(uint32_t textureKind, uint32_t component);
++  bool ensureDummyTextureBuffer(uint32_t component);
++
+ public:
+   template<bool PreRasterStage = false>
+   std::pair<BufferAllocation *, uint64_t>
+@@ -929,6 +932,23 @@ private:
+   void *dummy_cbuffer_host_;
+   WMTBufferInfo dummy_cbuffer_info_;
+ 
++  /* Madeira build 16: unbound/null sampled SRVs used to encode texture handle
++   * 0, so a shader that samples one read a null Metal resource and faulted the
++   * GPU (Small Life/Bobby's Beautiful Bugs at frame 0). Bind a lazy 1x1 dummy
++   * whose Metal type, pixel format class and metadata match the shader's
++   * declared texture instead. D3D11 unbound SRV reads are (0,0,0,0); the dummy
++   * is zero-filled. Indexed by MTL_SM50_TEXTURE_KIND x component class
++   * (0=float, 1=uint, 2=sint). */
++  std::array<std::array<Rc<Texture>, 3>, 16> dummy_textures_{};
++  std::array<std::array<bool, 3>, 16> dummy_texture_failed_{};
++  /* Unbound TextureBuffer SRVs encode a buffer-backed texture view; reuse the
++   * zeroed 64 KiB dummy constant buffer as its storage. */
++  std::array<WMT::Reference<WMT::Texture>, 3> dummy_texture_buffer_views_{};
++  std::array<WMTTextureInfo, 3> dummy_texture_buffer_info_{};
++  std::array<bool, 3> dummy_texture_buffer_failed_{};
++  /* One diagnostic line per (stage, slot) when a dummy fallback is used. */
++  bool dummy_srv_logged_[kStages][kSRVBindings] = {};
++
+   EncoderData encoder_head = {EncoderType::Null, nullptr};
+   EncoderData *encoder_last = &encoder_head;
+   EncoderData *encoder_current = nullptr;
