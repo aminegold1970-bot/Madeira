@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
+import shlex
 import shutil
 import struct
 import subprocess
@@ -222,6 +223,57 @@ def snapshot(name, sdk):
     return manifest
 
 
+def ci_component_env():
+    """Return the environment component recipes need on the Intel CI image.
+
+    The image already provides cmake, ninja, pkgconf, flex and llvm@22, but the
+    recipes call `brew install` for their deps. Homebrew would upgrade those
+    packages and build cmake, python@3.15 and flex from source on this Tier 3
+    image (and python@3.15 fails to link). Source the host helper for Meson,
+    Bison 3 and 7zz, then put a `brew` wrapper first on PATH that forwards only
+    installs whose tools are genuinely missing.
+    """
+    helper = ROOT / 'tools/build/ci-host-env.bash'
+    if os.environ.get('GITHUB_ACTIONS') != 'true' or not helper.is_file():
+        return None
+    dumped = subprocess.run(
+        ['bash', '-c', 'source "$1" >&2 && printf "%s" "$PATH"', 'ci-host-env', str(helper)],
+        cwd=ROOT, env=dict(os.environ, ROOT=str(ROOT)), stdout=subprocess.PIPE, check=True).stdout
+    path = dumped.decode()
+    env = dict(os.environ)
+    env['PATH'] = path
+    real_brew = shutil.which('brew', path=path)
+    if not real_brew:
+        return env
+    shim_dir = Path(tempfile.mkdtemp(prefix='madeira-ci-brew-'))
+    shim = shim_dir / 'brew'
+    shim.write_text(
+        '#!/bin/bash\n'
+        f"real={shlex.quote(real_brew)}\n"
+        'if [ "${1:-}" = install ]; then\n'
+        '  shift\n'
+        '  keep=()\n'
+        '  for f in "$@"; do\n'
+        '    case "$f" in\n'
+        '      -*) ;;\n'
+        '      cmake|ninja|meson|flex) command -v "$f" >/dev/null 2>&1 || keep+=("$f") ;;\n'
+        '      pkg-config) command -v pkg-config >/dev/null 2>&1 || command -v pkgconf >/dev/null 2>&1 || keep+=("pkg-config") ;;\n'
+        "      bison) bison --version 2>/dev/null | head -1 | grep -q ' 3\\.' || keep+=(\"bison\") ;;\n"
+        '      llvm@*) [ -d "$("$real" --prefix "$f" 2>/dev/null)" ] || keep+=("$f") ;;\n'
+        '      spirv-tools) command -v spirv-val >/dev/null 2>&1 || keep+=("spirv-tools") ;;\n'
+        '      glslang) command -v glslangValidator >/dev/null 2>&1 || keep+=("glslang") ;;\n'
+        '      *) keep+=("$f") ;;\n'
+        '    esac\n'
+        '  done\n'
+        '  [ ${#keep[@]} -eq 0 ] && exit 0\n'
+        '  exec "$real" install "${keep[@]}"\n'
+        'fi\n'
+        'exec "$real" "$@"\n')
+    shim.chmod(0o755)
+    env['PATH'] = str(shim_dir) + os.pathsep + path
+    return env
+
+
 def build(name, sdk):
     if os.environ.get('MADEIRA_RUNTIME_REUSE') == '1':
         try:
@@ -230,7 +282,9 @@ def build(name, sdk):
             return
         except (OSError, ValueError, KeyError) as error:
             print(f'{name}: rebuild required: {error}', flush=True)
-    subprocess.run(['bash', str(ROOT / 'tools/build/build-runtime-component.sh'), name], cwd=ROOT, check=True)
+    env = ci_component_env() or os.environ.copy()
+    subprocess.run(['bash', str(ROOT / 'tools/build/build-runtime-component.sh'), name], cwd=ROOT,
+                   env=env, check=True)
     snapshot(name, sdk)
 
 
