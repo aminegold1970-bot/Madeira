@@ -28,8 +28,14 @@ if [[ ! -f "$WINE/build-macos/Makefile" ]]; then
   mkdir -p "$WINE/build-macos"
   (
     cd "$WINE/build-macos"
+    # Wine defaults these programs to HOST_ARCH. The farm ships the aarch64
+    # builds of conhost/rpcss/services/wineboot, so enable them explicitly:
+    # on an Intel host the aarch64 cross tree would otherwise omit their rules.
     ../configure --enable-archs=aarch64 --disable-tests --without-x \
-      --without-freetype --without-gnutls --enable-winegstreamer
+      --without-freetype --without-gnutls --enable-winegstreamer \
+      --enable-conhost=aarch64 --enable-plugplay=aarch64 --enable-rpcss=aarch64 \
+      --enable-services=aarch64 --enable-spoolsv=aarch64 --enable-termsv=aarch64 \
+      --enable-wineboot=aarch64 --enable-winemenubuilder=aarch64 --enable-wuauserv=aarch64
   )
 fi
 
