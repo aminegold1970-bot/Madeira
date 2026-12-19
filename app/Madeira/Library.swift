@@ -4056,7 +4056,8 @@ struct LibraryDetail: View {
     /// display, frame-rate and compatibility fields, and the fast switches
     /// merged into its own config file.
     private func applyPerformanceMode() {
-        PerformanceMode.apply(to: &entry, profile: GameProfile(windowsPath: entry.windowsPath))
+        let profile = GameProfile(windowsPath: entry.windowsPath)
+        PerformanceMode.apply(to: &entry, profile: profile)
         model.save(entry)
         reloadBCD()
     }
