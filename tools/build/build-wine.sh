@@ -8,6 +8,18 @@ export PATH="$MINGW:$PATH"
 
 [[ -x "$WINE/configure" ]] || { echo "ERROR: wine submodule is missing" >&2; exit 1; }
 
+# CI restores these trees from a cache whose key already covers the Wine pin,
+# this recipe and the MinGW toolchain. Re-running make after a restore would
+# re-run configure and rebuild tools only because the checkout refreshed the
+# source mtimes, so trust the restored trees when both completion markers are
+# present. A cache saved from an interrupted build never carries the markers.
+MACOS_MARK="$WINE/build-macos/.madeira-wine-host-cache-ok"
+ARM64EC_MARK="$WINE/build-arm64ec/.madeira-wine-host-cache-ok"
+if [[ "${GITHUB_ACTIONS:-}" == true && -f "$MACOS_MARK" && -f "$ARM64EC_MARK" ]]; then
+  echo "Wine host build trees restored from cache; skipping rebuild"
+  exit 0
+fi
+
 # Native macOS build tree. Madeira's iOS unix-side libraries consume config.h,
 # generated headers, and host build outputs from here. aarch64 is the native
 # PE architecture used by the tracked Wine/DXMT side.
@@ -40,3 +52,5 @@ if [[ ! -f "$WINE/build-arm64ec/Makefile" ]]; then
 fi
 
 make -C "$WINE/build-arm64ec" -j"$JOBS" include/dwrite.h include/dwrite_3.h
+
+touch "$MACOS_MARK" "$ARM64EC_MARK"

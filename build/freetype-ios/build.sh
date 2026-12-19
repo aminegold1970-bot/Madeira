@@ -12,6 +12,15 @@ BUILD_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$BUILD_DIR/../.." && pwd)"
 SRC="$REPO_ROOT/research/freetype"
 
+# The CI cache key covers this recipe, the wrapper and the source tree, and the
+# cache stores both research/freetype and build/. Reconfiguring a restored
+# tree only repeats work because the checkout refreshes source mtimes.
+FREETYPE_MARK="$BUILD_DIR/build/.madeira-cache-ok"
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ -f "$FREETYPE_MARK" ] && [ -f "$BUILD_DIR/build/libfreetype.a" ]; then
+    echo "FreeType restored from cache; skipping rebuild"
+    exit 0
+fi
+
 if [ ! -f "$SRC/CMakeLists.txt" ]; then
     [ ! -e "$SRC" ] || { echo "ERROR: $SRC exists without CMakeLists.txt; preserve or repair it first" >&2; exit 1; }
     mkdir -p "$(dirname "$SRC")"
@@ -31,4 +40,5 @@ cmake -S "$SRC" -B "$BUILD_DIR/build" -G "Unix Makefiles" \
   -DCMAKE_C_FLAGS="-fno-stack-protector"
 
 cmake --build "$BUILD_DIR/build" -j8
+touch "$FREETYPE_MARK"
 echo "Done: $BUILD_DIR/build/libfreetype.a"
