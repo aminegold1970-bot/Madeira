@@ -3577,6 +3577,9 @@ struct LibraryView: View {
                                                     "vkd3d", "DXVK", "Vulkan", "MoltenVK", "KosmicKrisp") {
                 GraphicsSettings(refresh: settingsRefresh)
             }
+            if settingsShow("performance", "performance mode", "fps", "frame rate", "speed", "fastsync", "shader") {
+                PerformanceModeSettings()
+            }
             if MadeiraConfig.flag("MADEIRA_RUNTIME_SETTINGS") {
                 if settingsShow("display", "refresh", "rate", "ProMotion", "120 Hz") { DisplayRateSettings() }
                 if settingsShow("memory", "JIT pool", "pool", "video memory", "VRAM", "swap", "coverage", "madsync", "sync", "eco", "all settings") {
@@ -4046,6 +4049,14 @@ struct LibraryDetail: View {
     /// Reset to Recommended: the recommendation's config and switches, written at once.
     private func resetToRecommended() {
         recommended = GameRecommendations.reset(&entry)
+        model.save(entry)
+        reloadBCD()
+    }
+    /// Performance mode for this game (PerformanceMode.swift): the entry's
+    /// display, frame-rate and compatibility fields, and the fast switches
+    /// merged into its own config file.
+    private func applyPerformanceMode() {
+        PerformanceMode.apply(to: &entry, profile: GameProfile(windowsPath: entry.windowsPath))
         model.save(entry)
         reloadBCD()
     }
@@ -4583,6 +4594,12 @@ struct LibraryDetail: View {
                             }
                         }
                     }
+                }
+                // Performance mode for this game (PerformanceMode.swift).
+                Section {
+                    Button("Performance mode", systemImage: "speedometer") { applyPerformanceMode() }
+                } footer: {
+                    Text("Sets this game for the best frame rate: a light resolution with MetalFX 2×, display maximum FPS, reduced x87 precision, Fastsync and the Direct3D 12 fast switches in its config (other config lines are kept).")
                 }
                 // madeira-bcd: always last, for every entry, the Desktop too (GameRecommendationsApply.swift).
                 Section {

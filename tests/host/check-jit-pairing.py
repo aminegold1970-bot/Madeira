@@ -9,7 +9,7 @@
 2. Source checks: the app advertises through mDNSResponder (no multicast
    entitlement), only on iOS 27 and later, keeps the session alive until the
    accept returns, stores the result through the same validation as an import,
-   logs no PIN or device name, and offers the three JIT choices in both setup
+   logs no PIN or device name, and offers the four JIT choices in both setup
    screens; Info.plist, the Xcode project, .gitignore and the notices are in
    step.
 """
@@ -117,11 +117,11 @@ require(bool(plist.get('NSLocalNetworkUsageDescription')), 'Info.plist explains 
 require('$(PRODUCT_BUNDLE_IDENTIFIER).pairing.*' in plist.get('BGTaskSchedulerPermittedIdentifiers', []),
         'Info.plist permits the pairing background task')
 
-# ------------------------------------------------------------------ the three choices
+# ------------------------------------------------------------------ the four choices
 choices = block(onboarding, 'private var jitChoices')
-require(all(f'jitChoice("{title}"' in choices for title in ['In-app', 'In-app with pairing file', 'StikDebug'])
+require(all(f'jitChoice("{title}"' in choices for title in ['In-app', 'In-app with pairing file', 'StikDebug', 'TrollStore'])
         and 'enabled: OnDevicePairing.isSupported' in choices,
-        'setup: In-app (iOS 27), In-app with pairing file, StikDebug')
+        'setup: In-app (iOS 27), In-app with pairing file, StikDebug, TrollStore')
 require('OnDevicePairingPanel()' in block(onboarding, 'private var onDeviceGuide')
         and 'pairing.start()' in block(onboarding, 'private func startPairing'),
         'setup: the on-device guide pairs and shows its progress')

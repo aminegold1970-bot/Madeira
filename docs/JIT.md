@@ -18,15 +18,19 @@ methods after a failed attempt; the error is shown so the pairing, VPN,
 Developer Disk Image, or TrollStore problem can be fixed.
 
 Choose a method under **Settings → JIT**, or open **JIT setup** for its guided
-setup and status. First-run setup offers three ways in, each with its own
+setup and status. First-run setup offers four ways in, each with its own
 numbered steps: **In-app** (pair this iPhone with Madeira, iOS 27 and
 later) and **In-app with pairing file** both select Built-in StikJIT,
-**StikDebug** selects StikDebug, and setting it up later leaves the current
-method unchanged.
+**StikDebug** selects StikDebug, **TrollStore** selects TrollStore and enables
+JIT through TrollStore in one tap (no pairing file or LocalDevVPN is needed, and
+it skips the Connect automatically page), and setting it up later leaves the
+current method unchanged. When LocalDevVPN is missing, its page is left out if
+TrollStore is installed.
 
 **Play** enables JIT itself when it is off: it runs the same flow as **Enable
-JIT** (the loopback check and the Madeira JIT shortcut included), then starts
-the game once the debugger is attached. Meanwhile the button reads **Starting
+JIT** (the loopback check and the Madeira JIT shortcut included, except for
+TrollStore which needs neither), then starts the game once the debugger is
+attached. Meanwhile the button reads **Starting
 JIT**, with a spinner, and the game's page stays open. If JIT does not come on, the usual
 error is shown and the game is not started; enabling JIT later starts nothing.
 This also covers JIT enabled from StikDebug's own list, which sets CS_DEBUGGED
@@ -255,8 +259,9 @@ word for it.
 ### Getting the shortcut
 
 On iOS 27 and later, setup shows **Connect automatically** on its own page
-after any JIT guide, with **Add the shortcut** and the **Use it for JIT**
-switch, and **Settings → JIT** has **Add the Madeira JIT shortcut**. Both open its iCloud link, which takes Shortcuts straight to **Add
+after any LocalDevVPN-based JIT guide (TrollStore skips it), with **Add the
+shortcut** and the **Use it for JIT** switch, and **Settings → JIT** has **Add
+the Madeira JIT shortcut**. Both open its iCloud link, which takes Shortcuts straight to **Add
 Shortcut**, but needs a connection: iOS opens a shortcut directly only from an
 iCloud link. Without one, **No internet connection? Add local copy** shares
 the bundled `app/Madeira/Madeira JIT.shortcut` (a signed export): choose the

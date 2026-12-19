@@ -213,6 +213,9 @@ final class JITCoordinator: ObservableObject {
             : L("StikDebug was not detected, so Madeira will use its built-in helper.")
     }
 
+    /// Whether TrollStore is installed (it answers the apple-magnifier URL scheme).
+    var isTrollStoreInstalled: Bool { StikJITHelper.isTrollStoreInstalled }
+
     func refreshPairingStatus() {
         pairingImported = JITPairingFileStore.isImported
         pairingSource = JITPairingFileStore.source
@@ -232,6 +235,11 @@ final class JITCoordinator: ObservableObject {
         error = nil
         status = nil
         connectionProblem = nil
+        // TrollStore enables JIT on its own: no pairing file, LocalDevVPN or loopback check.
+        if resolvedMethod == .trollStore {
+            enableWithTrollStore(completion: completion)
+            return
+        }
         ensureLoopback(then: { [weak self] restoreOnFailure in
             self?.enableResolved { result in
                 // Nothing will hold the network open now: put back what the shortcut changed.
@@ -250,6 +258,44 @@ final class JITCoordinator: ObservableObject {
             completion(.failure(NSError(domain: "MadeiraJIT", code: 14,
                                         userInfo: [NSLocalizedDescriptionKey: message])))
         })
+    }
+
+    /// Enable JIT through TrollStore alone: no pairing file, LocalDevVPN or loopback check.
+    func enableWithTrollStore(completion: @escaping (Result<Void, Error>) -> Void) {
+        guard SigningStatus.current.debuggable else {
+            completion(.failure(NSError(
+                domain: "MadeiraJIT", code: 11,
+                userInfo: [NSLocalizedDescriptionKey: SigningStatus.notDebuggableMessage])))
+            return
+        }
+        if StikJITHelper.ready {
+            completion(.success(()))
+            return
+        }
+        guard StikJITHelper.isTrollStoreInstalled else {
+            let message = L("TrollStore is not installed. Install TrollStore, or choose StikDebug/Built-in StikJIT.")
+            error = message
+            completion(.failure(CoordinatorError.setupRequired(message)))
+            return
+        }
+        busy = true
+        error = nil
+        connectionProblem = nil
+        status = "Enabling JIT with TrollStore…"
+        StikJITHelper.enableJITWithTrollStore { [weak self] result in
+            Task { @MainActor in
+                self?.busy = false
+                switch result {
+                case .success:
+                    self?.status = "TrollStore enabled JIT for Madeira."
+                    self?.error = nil
+                case .failure(let failure):
+                    self?.status = nil
+                    self?.error = failure.localizedDescription
+                }
+                completion(result)
+            }
+        }
     }
 
     /// LocalDevVPN's loopback first (milliseconds when it already works). When it does
@@ -345,27 +391,9 @@ final class JITCoordinator: ObservableObject {
             }
             enableBuiltIn(completion: completion)
         case .trollStore:
-            guard StikJITHelper.isTrollStoreInstalled else {
-                let message = "TrollStore is not installed. Install TrollStore, or choose StikDebug/Built-in StikJIT."
-                error = message
-                showSetup = true
-                completion(.failure(CoordinatorError.setupRequired(message)))
-                return
-            }
-            busy = true
-            status = "Enabling JIT with TrollStore…"
-            StikJITHelper.enableJITWithTrollStore { [weak self] result in
-                Task { @MainActor in
-                    self?.busy = false
-                    switch result {
-                    case .success:
-                        self?.status = "TrollStore enabled JIT for Madeira."
-                        self?.error = nil
-                    case .failure(let failure):
-                        self?.error = failure.localizedDescription
-                    }
-                    completion(result)
-                }
+            enableWithTrollStore { result in
+                if case .failure = result { self.showSetup = true }
+                completion(result)
             }
         }
     }
@@ -590,6 +618,8 @@ struct JITSettingsSection: View {
                 Text(coordinator.automaticDescription)
                     .font(.caption).foregroundColor(.secondary)
             }
+            LabeledContent("TrollStore",
+                           value: coordinator.isTrollStoreInstalled ? L("Installed") : L("Not detected"))
             if JITShortcutFile.supported, let url = JITShortcutFile.url {
                 Button {
                     LogStore.shared.log("[jit-shortcut] add: iCloud link")
@@ -637,6 +667,8 @@ struct JITSetupView: View {
                         Text(coordinator.automaticDescription)
                             .font(.caption).foregroundColor(.secondary)
                     }
+                    LabeledContent("TrollStore",
+                                   value: coordinator.isTrollStoreInstalled ? L("Installed") : L("Not detected"))
                     LabeledContent("StikDebug",
                                    value: StikJITHelper.isAvailable ? L("Installed") : L("Not detected"))
                     LabeledContent("Built-in helper",
@@ -644,10 +676,27 @@ struct JITSetupView: View {
                 } header: {
                     Text("JIT method")
                 } footer: {
-                    Text("Automatic uses StikDebug when it is installed. Madeira does not silently change methods after a failure.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Automatic uses StikDebug when it is installed. Madeira does not silently change methods after a failure.")
+                        Text("Automatic prefers TrollStore when it is installed, then StikDebug, then the built-in StikJIT.")
+                    }
                 }
 
-                if coordinator.method != .stikDebug {
+                if coordinator.resolvedMethod == .trollStore {
+                    Section {
+                        if coordinator.isTrollStoreInstalled {
+                            Button("Enable JIT with TrollStore") { coordinator.enable() { _ in } }
+                                .disabled(coordinator.busy)
+                        } else {
+                            Link("Install TrollStore",
+                                 destination: URL(string: "https://github.com/opa334/TrollStore/releases/latest")!)
+                        }
+                    } header: {
+                        Text("TrollStore")
+                    } footer: {
+                        Text("TrollStore needs no pairing file and no LocalDevVPN connection. Madeira asks TrollStore to enable JIT, then starts the game.")
+                    }
+                } else if coordinator.method != .stikDebug {
                     Section {
                         LabeledContent("Pairing", value: pairingLabel)
                         if OnDevicePairing.isSupported {

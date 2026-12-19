@@ -17,10 +17,11 @@ import UniformTypeIdentifiers
 // revision this device last saw are shown. Every step can be skipped. Settings › JIT or
 // Settings › Steam can reopen it in full. env.MADEIRA_ONBOARDING = 0 never opens it.
 //
-// The JIT page offers three ways in (in-app pairing on iOS 27, a pairing
-// file from a computer, StikDebug), each with its own numbered steps. It stores
-// only the chosen method and, when selected, pairs on this device through
-// OnDevicePairing or imports the pairing file through JITCoordinator.
+// The JIT page offers four ways in (in-app pairing on iOS 27, a pairing
+// file from a computer, StikDebug, TrollStore), each with its own numbered steps.
+// It stores only the chosen method and, when selected, pairs on this device through
+// OnDevicePairing, imports the pairing file through JITCoordinator, or enables JIT
+// through TrollStore.
 // Sign-in goes through SteamSignIn (the
 // token stays in its Keychain store) and the components through
 // MadeiraDockModel.prepareClient(), which downloads and verifies files without
@@ -59,8 +60,8 @@ enum OnboardingRules {
         }
     }
 
-    /// LocalDevVPN comes first when it is not installed (`localDevVPN`): every JIT way
-    /// reaches this device through it. JIT is always offered. Sign-in is offered when
+    /// LocalDevVPN comes first when it is not installed and TrollStore is not available
+    /// (`localDevVPN`): the other JIT ways reach this device through it. JIT is always offered. Sign-in is offered when
     /// Steam sign-in is enabled, or when Madeira Dock is available (Dock needs a
     /// sign-in). Valve's client components are offered only when Dock is available,
     /// Wine Mono only when this device has none (`wineMono`), the Visual C++ runtime only
@@ -162,7 +163,7 @@ enum OnboardingRules {
     private func open(reason: String, since: Int) {
         // Never over a running session.
         guard available, LibraryModel.shared.current == nil, wine_process_is_running() == 0 else { return }
-        offerLocalDevVPN = !LocalDevVPN.isInstalled
+        offerLocalDevVPN = !LocalDevVPN.isInstalled && !JITCoordinator.shared.isTrollStoreInstalled
         offerWineMono = !WineMonoModel.available
         offerVCRedist = Self.vcRedistOffered()
         self.since = since
@@ -220,7 +221,7 @@ struct OnboardingView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     enum JITSetupPath: String {
-        case onDevice = "in-app", pairingFile = "pairing-file", stikDebug = "stikdebug"
+        case onDevice = "in-app", pairingFile = "pairing-file", stikDebug = "stikdebug", trollStore = "trollstore"
         /// After a way in is set up (iOS 27): the Madeira JIT shortcut, on its own page.
         case shortcut
     }
@@ -352,6 +353,8 @@ struct OnboardingView: View {
             header("Install LocalDevVPN", symbol: "network")
             Text("Madeira enables JIT through LocalDevVPN, a free app that gives Madeira a network path to this \(device). Install it from the App Store, then come back.")
                 .fixedSize(horizontal: false, vertical: true)
+            Text("TrollStore does not need LocalDevVPN.")
+                .fixedSize(horizontal: false, vertical: true)
             if localDevVPNInstalled {
                 Label("LocalDevVPN is installed", systemImage: "checkmark.circle.fill")
                     .font(.headline).foregroundColor(.green)
@@ -366,7 +369,7 @@ struct OnboardingView: View {
         }
     }
 
-    // JIT: pick one of three ways in, then follow its numbered steps.
+    // JIT: pick one of four ways in, then follow its numbered steps.
 
     private var pairedOnDevice: Bool { jit.pairingImported && jit.pairingSource == .onDevice }
     private var fileImported: Bool { jit.pairingImported && jit.pairingSource == .imported }
@@ -377,6 +380,7 @@ struct OnboardingView: View {
         case .onDevice: onDeviceGuide
         case .pairingFile: pairingFileGuide
         case .stikDebug: stikDebugGuide
+        case .trollStore: trollStoreGuide
         case .shortcut: shortcutPage
         }
     }
@@ -397,6 +401,10 @@ struct OnboardingView: View {
                 jitChoice("StikDebug", symbol: "ant",
                           detail: "Enable JIT with the StikDebug app.",
                           done: jit.method == .stikDebug) { choose(.stikDebug) }
+                jitChoice("TrollStore", symbol: "shippingbox.fill",
+                          detail: jit.isTrollStoreInstalled ? "Installed. Enable JIT in one tap, with no pairing file or LocalDevVPN."
+                              : "Needs TrollStore installed on this \(device).",
+                          done: jit.method == .trollStore) { choose(.trollStore) }
             }
             secondary("I'll do this later") { model.next() }
         }
@@ -472,6 +480,42 @@ struct OnboardingView: View {
         }
     }
 
+    private var trollStoreGuide: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            header("Use TrollStore", symbol: "shippingbox.fill")
+            VStack(alignment: .leading, spacing: 14) {
+                point(1, "Install [TrollStore](https://github.com/opa334/TrollStore/releases/latest) on this \(device).",
+                      done: jit.isTrollStoreInstalled)
+                point(2, "Install Madeira through TrollStore, so TrollStore can enable JIT for it.",
+                      done: jit.isTrollStoreInstalled)
+                point(3, "Tap **Enable JIT with TrollStore** below. No pairing file or LocalDevVPN is needed.",
+                      done: jit.method == .trollStore)
+            }
+            if jit.busy {
+                HStack(spacing: 12) { ProgressView(); Text(jit.status ?? "Working…").foregroundColor(.secondary) }
+            } else if let error = jit.error {
+                Label(error, systemImage: "exclamationmark.circle.fill").foregroundColor(.red)
+            }
+            if jit.isTrollStoreInstalled {
+                primary("Enable JIT with TrollStore", symbol: "bolt.fill") {
+                    jit.method = .trollStore
+                    jit.enableWithTrollStore { result in
+                        if case .success = result { finishTrollStore() }
+                    }
+                }
+                .disabled(jit.busy)
+            } else {
+                primary("Get TrollStore", symbol: "arrow.up.right.square") {
+                    LogStore.shared.log("[onboarding] TrollStore link")
+                    if let url = URL(string: "https://github.com/opa334/TrollStore/releases/latest") {
+                        UIApplication.shared.open(url)
+                    }
+                }
+            }
+            secondary("Back to options") { leaveGuide() }
+        }
+    }
+
     /// Only on iOS 26: from iOS 27 the Connect automatically page that follows the guide
     /// covers LocalDevVPN.
     @ViewBuilder private var vpnNote: some View {
@@ -538,6 +582,12 @@ struct OnboardingView: View {
         jit.method = .builtIn
         LogStore.shared.log("[onboarding] JIT method=built-in")
         finishJIT()
+    }
+
+    /// TrollStore enables JIT without LocalDevVPN or the JIT shortcut: go on to the next step.
+    private func finishTrollStore() {
+        LogStore.shared.log("[onboarding] JIT method=trollStore")
+        model.next()
     }
 
     /// A way in is set up: the Madeira JIT shortcut's page on iOS 27, else the next step.

@@ -58,18 +58,30 @@ require(("jit_check_debugged()" in ready or "SigningStatus.current.debugged" in 
         and "isDebuggerAttached()" in ready,
         "readiness requires CS_DEBUGGED and a live debugger")
 
-# Automatic selection is deterministic: installed StikDebug first, otherwise
-# the built-in helper. A failure never silently falls through to another method.
+# Automatic selection is deterministic: installed TrollStore first, then
+# installed StikDebug, otherwise the built-in helper. A failure never silently
+# falls through to another method.
 resolved = function(setup, "var resolvedMethod: JITMethod")
-require("StikJITHelper.isAvailable ? .stikDebug : .builtIn" in resolved,
-        "Automatic prefers installed StikDebug, then Built-in StikJIT")
+require("StikJITHelper.isTrollStoreInstalled { return .trollStore }" in resolved
+        and resolved.index("isTrollStoreInstalled") < resolved.index("StikJITHelper.isAvailable ? .stikDebug : .builtIn"),
+        "Automatic prefers installed TrollStore, then StikDebug, then Built-in StikJIT")
 coordinator_enable = function(setup, "func enable(completion:")
 coordinator_route = function(setup, "private func enableResolved(")
+troll = function(setup, "func enableWithTrollStore(")
 require("ensureLoopback" in coordinator_enable and "self?.enableResolved" in coordinator_enable
+        and coordinator_enable.index("resolvedMethod == .trollStore") < coordinator_enable.index("ensureLoopback")
+        and "enableWithTrollStore(completion: completion)" in coordinator_enable[:coordinator_enable.index("ensureLoopback")]
         and "switch resolvedMethod" in coordinator_route
         and "enableBuiltIn(completion: completion)" in coordinator_route
-        and setup.count("StikJITHelper.enableJIT") == 1,
-        "the coordinator routes each selected JIT method once, after the loopback check")
+        and setup.count("StikJITHelper.enableJIT {") == 1
+        and setup.count("StikJITHelper.enableJITWithTrollStore {") == 1
+        and "var isTrollStoreInstalled: Bool { StikJITHelper.isTrollStoreInstalled }" in setup
+        and "StikJITHelper.ready" in troll and "StikJITHelper.isTrollStoreInstalled" in troll
+        and "ensureLoopback" not in troll,
+        "the coordinator routes each selected JIT method once; TrollStore bypasses the loopback check")
+require("coordinator.resolvedMethod == .trollStore" in setup
+        and 'Button("Enable JIT with TrollStore")' in setup,
+        "JIT setup shows a TrollStore section that needs no pairing file or LocalDevVPN")
 require("JITSetupView()" in content and "JITSettingsSection()" in library,
         "JIT setup is reachable from the main flow and Settings")
 require('dictionary["public_key"]' in setup

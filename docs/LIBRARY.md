@@ -77,8 +77,9 @@ Removing an entry never removes the game's files or saves.
 - The build label (`MadeiraBuild` in Info.plist, else the bundle version) is
   shown in Settings (Ready to play) and in the developer interface's status row.
 - **Settings**: JIT and memory status, Enable JIT, JIT method and setup
-  (StikDebug or the built-in helper), extended logging, pointer
-  mode (Absolute, Relative or Touch) and touch sensitivity, **Graphics** (see
+  (TrollStore, StikDebug or the built-in helper), extended logging, pointer
+  mode (Absolute, Relative or Touch) and touch sensitivity, **Performance
+  mode**, **Graphics** (see
   below), **Display** (hold
   the display at its maximum rate, off by default), **Memory & sync** (swap tier
   Off/1/2/4 GB, off by default; sync engine, Fastsync by default), the interface
@@ -88,6 +89,20 @@ Removing an entry never removes the game's files or saves.
   `Documents/madeira.cfg`, keeping every other line. With neither sync key set
   the engine is fastsync (`madeira_cfg_sync_engine` in `build/madeira_cfg.h`);
   `inproc-sync = 1` selects madsync.
+- **Performance mode** (on its own Settings page and the last Settings section
+  in search, `PerformanceMode.swift`): one toggle that sets every game up for
+  the best frame rate by writing existing `madeira.cfg` keys: **Fastsync** (both
+  sync keys removed), **Display** hold (`env.MADEIRA_PROMOTE = 1`), panel idle
+  off (`env.MADEIRA_PANEL_IDLE` removed), Eco mode off (`eco = 0`), lean
+  diagnostics (`env.MADEIRA_LEAN_DIAG = 1`), quieter logging (`quiet-log = 1`),
+  and the Direct3D 12 fast switches (`fence-chain = 6`, `fence-early = 1`,
+  `indirect-fast = 1`, `ring-share = 1`, `pso-async = 1`, `pso-archive = 1`,
+  `pso-warm = 2`, `d3d12-shader-pack = 1`, `async-submit = 1`). The values it
+  replaced are saved in UserDefaults the first time it is turned on; turning it
+  off puts those values back (or removes the keys when there is no saved
+  snapshot). Restart Madeira for sync and launch changes to apply; the page
+  shows **On** or **Off** in the Settings list. A game can also get performance
+  mode on its own from Game details (below).
 - **Swap coverage** (Memory & sync, `env.MADEIRA_SWAP_COVERAGE`) picks which
   allocations the swap tier backs: large ones only (8 MB+, classic, the
   default), all of 1 MB+ (`blocks`), those plus overflow (`wide`), or **Whole
@@ -202,6 +217,18 @@ and check-frontend fails if a setting is hidden from it. A profile holds:
   `MADEIRA_FRAMEGEN=1`, and DXMT's present path (D3D11 and D3D12 alike) shows a
   MetalFX-interpolated frame between every two game frames; FPS limits do not
   apply while it is on;
+- **Performance mode** (a button on the Game details page, above Share Setup
+  and Reset to Recommended): sets this game for the best frame rate. It picks
+  the screen-shape **light** resolution, **MetalFX 2×**, **Display maximum**
+  FPS, **Reduced** x87 precision, **Fast synchronization** and **Fast semaphore
+  waits**, and turns off frame generation, CPU core count and the anisotropic
+  limit. Its own config file is merged with the same Direct3D 12 fast switches
+  (`fence-chain = 6`, `fence-early = 1`, `indirect-fast = 1`, `ring-share = 1`,
+  `pso-async = 1`, `pso-archive = 1`, `pso-warm = 2`,
+  `d3d12-shader-pack = 1`, `async-submit = 1`, `quiet-log = 1`,
+  `env.MADEIRA_LEAN_DIAG = 1`, `eco = 0`): existing keys are replaced, and
+  every other line or comment (such as `dxmt` or compatibility settings) is
+  kept;
 - launch arguments (double-quoted tokens, at most 64 and 4 KB in total, the
   whole command included; not for Steam games, which start with Steam's own
   launch option, through Madeira Dock or as **The game**), in their own section
@@ -377,19 +404,23 @@ token stays in sign-in's Keychain store), and Madeira Dock
 `WineMonoModel` (`app/Madeira/WineMono.swift`, below).
 
 **First-run setup.** On a new install (and once after an update that raises
-the setup revision, below) the library opens a full-screen setup: welcome, **Install LocalDevVPN** (only when it is missing: every JIT way
-reaches the device through it; **Get LocalDevVPN** opens the App Store, and
-Madeira checks again with `canOpenURL` whenever it comes back to the front),
+the setup revision, below) the library opens a full-screen setup: welcome, **Install LocalDevVPN** (only when it is missing and TrollStore is not installed: the
+LocalDevVPN-based JIT ways reach the device through it; **Get LocalDevVPN**
+opens the App Store, and Madeira checks again with `canOpenURL` whenever it
+comes back to the front),
 **Set up JIT**, **Sign in to Steam**, **Prepare Madeira Dock**
 (Valve's client components, about 73 MB, only when Dock is available),
 **Add .NET Framework support** (Wine Mono, only when the device has none),
 **Install the Visual C++ runtime** (the DLLs out of Microsoft's installers, only
 while the device lacks the pinned version), done.
-The JIT page offers three ways in, **In-app** (iOS 27 and later),
-**In-app with pairing file** and **StikDebug**, or **I'll do this later**.
-Each way opens numbered steps that tick off as they are done, with **Back to
-options**. A completed pairing or a valid pairing-file import selects Built-in
-StikJIT; it does not enable JIT yet. Steam and Dock steps have **Set up later**, and the welcome
+The JIT page offers four ways in, **In-app** (iOS 27 and later),
+**In-app with pairing file**, **StikDebug** and **TrollStore**, or **I'll do
+this later**. Each way opens numbered steps that tick off as they are done, with
+**Back to options**. A completed pairing or a valid pairing-file import selects
+Built-in StikJIT; it does not enable JIT yet. **TrollStore** enables JIT through
+TrollStore in one tap and goes straight to the next setup page (no pairing file,
+LocalDevVPN or JIT shortcut page is needed); without TrollStore it links to its
+releases page. Steam and Dock steps have **Set up later**, and the welcome
 page has **Skip setup**. Finishing or skipping stores the setup revision
 (`madeiraOnboardingRevision`) in the app's UserDefaults, which iOS removes with
 the app. Setup opens on a new install, and once after an update whose
@@ -455,8 +486,8 @@ when they are cached or downloadable, and checks the wiring. Log tags:
 Setup starts no Wine session and allocates no JIT pool. It stores the selected
 JIT method and may store a validated pairing file (paired on the device or
 imported) in the Keychain (docs/JIT.md). On iOS 27, a Connect automatically
-page after the JIT guide offers the Madeira JIT shortcut and its switch; the
-component download runs Dock's own
+page after a LocalDevVPN-based JIT guide offers the Madeira JIT shortcut and its
+switch (TrollStore skips it); the component download runs Dock's own
 verified download without Wine. It changes no engine switch or launch
 configuration.
 

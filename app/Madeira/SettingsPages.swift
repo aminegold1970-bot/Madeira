@@ -15,7 +15,7 @@ enum SettingsPages {
     static var enabled: Bool { MadeiraConfig.flag("MADEIRA_SETTINGS_PAGES") }
 
     enum Page: Hashable, CaseIterable {
-        case steam, gog, itch, epic, ea, runtimes, graphics, display, memory, pointer, jit, signing, saves, drives,
+        case steam, gog, itch, epic, ea, runtimes, performance, graphics, display, memory, pointer, jit, signing, saves, drives,
              appearance, advanced, credits
 
         var title: String {
@@ -26,6 +26,7 @@ enum SettingsPages {
             case .epic: return "Epic Games"
             case .ea: return "EA app"
             case .runtimes: return "Runtimes"
+            case .performance: return "Performance mode"
             case .graphics: return "Graphics"
             case .display: return "Display"
             case .memory: return "Memory and sync"
@@ -48,6 +49,7 @@ enum SettingsPages {
             case .epic: return "gamecontroller"
             case .ea: return "arrow.down.circle"
             case .runtimes: return "puzzlepiece.extension"
+            case .performance: return "speedometer"
             case .graphics: return "cpu"
             case .display: return "display"
             case .memory: return "memorychip"
@@ -81,7 +83,7 @@ enum SettingsPages {
     /// The rows of the Settings tab, in groups.
     static let groups: [(String?, [Page])] = [
         ("Getting games", [.steam, .gog, .itch, .epic, .ea, .runtimes]),
-        ("Running games", [.graphics, .display, .memory, .pointer]),
+        ("Running games", [.performance, .graphics, .display, .memory, .pointer]),
         ("Device", [.jit, .signing, .saves, .drives]),
         (nil, [.appearance, .advanced, .credits]),
     ]
@@ -120,6 +122,7 @@ struct SettingsPagesList: View {
     private func summary(_ page: SettingsPages.Page) -> String? {
         switch page {
         case .jit: return jitState.enabled ? "On" : "Off"
+        case .performance: return PerformanceMode.isEnabled ? "On" : "Off"
         case .appearance: return liquidMetal.on ? "Liquid metal" : "Liquid Glass"
         default: return nil
         }
@@ -172,6 +175,7 @@ struct SettingsPageView: View {
             WineMonoSettingsSection()
             if VCRedistModel.enabled { VCRedistSettingsSection() }
             WineGeckoSettingsSection()
+        case .performance: PerformanceModeSettings()
         case .graphics: GraphicsSettings(refresh: refresh)
         case .display: DisplayRateSettings()
         case .memory: RuntimeMemorySyncSettings(open: { sheet = $0 }, refresh: refresh)

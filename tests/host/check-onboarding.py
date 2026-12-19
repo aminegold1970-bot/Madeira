@@ -111,11 +111,12 @@ require('secondary("Skip setup") { model.skip() }' in block(view, 'private var w
 jit_page = block(view, 'private var jitPage')
 choices = block(view, 'private var jitChoices')
 require(all(f'case .{path}: {guide}' in jit_page for path, guide in
-            [('onDevice', 'onDeviceGuide'), ('pairingFile', 'pairingFileGuide'), ('stikDebug', 'stikDebugGuide')]),
-        'JIT: each of the three ways in has its own guide')
-require(all(f'jitChoice("{title}"' in choices for title in ['In-app', 'In-app with pairing file', 'StikDebug'])
+            [('onDevice', 'onDeviceGuide'), ('pairingFile', 'pairingFileGuide'), ('stikDebug', 'stikDebugGuide'),
+             ('trollStore', 'trollStoreGuide')]),
+        'JIT: each of the four ways in has its own guide')
+require(all(f'jitChoice("{title}"' in choices for title in ['In-app', 'In-app with pairing file', 'StikDebug', 'TrollStore'])
         and 'enabled: OnDevicePairing.isSupported' in choices,
-        'JIT: In-app (iOS 27), In-app with pairing file, StikDebug')
+        'JIT: In-app (iOS 27), In-app with pairing file, StikDebug, TrollStore')
 on_device = block(view, 'private var onDeviceGuide')
 require('startPairing()' in on_device and 'OnDevicePairingPanel()' in on_device
         and 'pairing.start()' in block(view, 'private func startPairing'),
@@ -124,7 +125,12 @@ require('importPairingFile()' in block(view, 'private var pairingFileGuide')
         and 'importingPairingFile = true' in block(view, 'private func importPairingFile'),
         'JIT: the pairing-file guide imports')
 require('jit.method = .stikDebug' in block(view, 'private var stikDebugGuide'), 'JIT: the StikDebug guide selects StikDebug')
-for guide in ['onDeviceGuide', 'pairingFileGuide', 'stikDebugGuide']:
+troll_guide = block(view, 'private var trollStoreGuide')
+require('jit.isTrollStoreInstalled' in troll_guide and 'jit.enableWithTrollStore' in troll_guide
+        and 'jit.method = .trollStore' in troll_guide and 'finishTrollStore()' in troll_guide
+        and 'jit.enableWithTrollStore' not in block(view, 'private var stikDebugGuide'),
+        'JIT: the TrollStore guide checks TrollStore, enables JIT through the coordinator and skips the VPN shortcut')
+for guide in ['onDeviceGuide', 'pairingFileGuide', 'stikDebugGuide', 'trollStoreGuide']:
     require('secondary("Back to options") { leaveGuide() }' in block(view, f'private var {guide}'), f'JIT: {guide} goes back')
 require('pairing.cancel()' in block(view, 'private func leaveGuide'), 'JIT: leaving the guide stops a waiting pairing')
 require("secondary(\"I'll do this later\") { model.next() }" in choices, 'JIT: visible defer choice')
