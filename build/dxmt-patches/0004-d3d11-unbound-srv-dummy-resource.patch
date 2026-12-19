@@ -120,7 +120,7 @@ index 7c7f2e2d..5970a35a 100644
        flags |= MTL_SM50_SHADER_ARGUMENT_READ_ACCESS;
      }
 diff --git a/src/dxmt/dxmt_context.cpp b/src/dxmt/dxmt_context.cpp
-index 65ee79a5..941f1b32 100644
+index 65ee79a5..ce0e702a 100644
 --- a/src/dxmt/dxmt_context.cpp
 +++ b/src/dxmt/dxmt_context.cpp
 @@ -316,6 +316,172 @@ TextureMetadata(uint32_t array_length, float min_lod) {
@@ -279,7 +279,7 @@ index 65ee79a5..941f1b32 100644
 +  info.type = WMTTextureTypeTextureBuffer;
 +  info.pixel_format = component == 1 ? WMTPixelFormatR32Uint
 +                    : component == 2 ? WMTPixelFormatR32Sint
-+                                     : WMTPixelFormatBGRA8Unorm;
++                                     : WMTPixelFormatR32Float;
 +  info.usage = WMTTextureUsageShaderRead;
 +  info.options = WMTResourceStorageModeShared;
 +  auto view = dummy_cbuffer_.newTexture(info, 0, 4096);
