@@ -250,6 +250,11 @@ jobs:
       # with this Intel runner's current SDK.
       MADEIRA_RUNTIME_SDK: f4d1acaa8ca6770ebfa7
       MADEIRA_RUNTIME_REUSE: '1'
+      # The 4-core Intel hosted runner died (lost communication) while Wine
+      # compiled arm64ec modules with make -j4. Bound the parallel compilers so
+      # peak memory/disk stays inside the VM during one-time cache misses.
+      JOBS: '2'
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
     steps:
       - uses: actions/checkout@v4
       - id: sdk
