@@ -261,9 +261,7 @@ jobs:
       matrix:
         component: [dock, windows, moltenvk, zink, mesa-d3d12, vulkan-pe, kosmickrisp]
     env:
-      # KosmicKrisp's arm64 runner has a different uname from the Intel plan
-      # runner; its cross-compiled cache key uses MADEIRA_RUNTIME_SDK below.
-      MADEIRA_PLANNED_SDK: ${{ matrix.component == 'kosmickrisp' && '' || needs.plan.outputs.sdk }}
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
       # Runtime components are cross-compiled iOS/Windows artifacts and are
       # independent of the host architecture. Reuse the warm caches produced by
       # the arm64 xcode-27 runs (SDK key f4d1...) while the app itself is built
@@ -278,6 +276,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: sdk
+        # KosmicKrisp's arm64 runner has a different uname from the Intel plan
+        # runner; its cross-compiled cache key comes from MADEIRA_RUNTIME_SDK.
+        if: matrix.component != 'kosmickrisp'
         run: bash tools/build/ci-input-key.sh
       - id: key
         run: python3 tools/build/runtime-components.py key '${{ matrix.component }}' >> "$GITHUB_OUTPUT"
