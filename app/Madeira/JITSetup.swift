@@ -732,8 +732,11 @@ struct JITSettingsSection: View {
                 Text(coordinator.automaticDescription)
                     .font(.caption).foregroundColor(.secondary)
             }
-            LabeledContent("TrollStore",
-                           value: coordinator.isTrollStoreInstalled ? L("Installed") : L("Not detected"))
+            LabeledContent {
+                Text(coordinator.isTrollStoreInstalled ? L("Installed") : L("Not detected"))
+            } label: {
+                Label("TrollStore", systemImage: "bolt.fill")
+            }
             if JITShortcutFile.supported, let url = JITShortcutFile.url {
                 Button {
                     LogStore.shared.log("[jit-shortcut] add: iCloud link")
@@ -787,8 +790,11 @@ struct JITSetupView: View {
                         Text(coordinator.automaticDescription)
                             .font(.caption).foregroundColor(.secondary)
                     }
-                    LabeledContent("TrollStore",
-                                   value: coordinator.isTrollStoreInstalled ? L("Installed") : L("Not detected"))
+                    LabeledContent {
+                        Text(coordinator.isTrollStoreInstalled ? L("Installed") : L("Not detected"))
+                    } label: {
+                        Label("TrollStore", systemImage: "bolt.fill")
+                    }
                     LabeledContent("StikDebug",
                                    value: StikJITHelper.isAvailable ? L("Installed") : L("Not detected"))
                     LabeledContent("Built-in helper",

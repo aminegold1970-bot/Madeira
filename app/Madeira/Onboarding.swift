@@ -452,7 +452,7 @@ struct OnboardingView: View {
                 jitChoice("StikDebug", symbol: "ant",
                           detail: "Enable JIT with the StikDebug app.",
                           done: jit.method == .stikDebug) { choose(.stikDebug) }
-                jitChoice("TrollStore", symbol: "shippingbox.fill",
+                jitChoice("TrollStore", symbol: "bolt.fill",
                           detail: jit.isTrollStoreInstalled ? "Installed. Enable JIT in one tap, with no pairing file or LocalDevVPN."
                               : "Needs TrollStore installed on this \(device).",
                           done: jit.method == .trollStore) { choose(.trollStore) }
@@ -533,7 +533,7 @@ struct OnboardingView: View {
 
     private var trollStoreGuide: some View {
         VStack(alignment: .leading, spacing: 18) {
-            header("Use TrollStore", symbol: "shippingbox.fill")
+            header("Use TrollStore", symbol: "bolt.fill")
             VStack(alignment: .leading, spacing: 14) {
                 point(1, "Install [TrollStore](https://github.com/opa334/TrollStore/releases/latest) on this \(device).",
                       done: jit.isTrollStoreInstalled)

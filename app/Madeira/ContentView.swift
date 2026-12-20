@@ -6221,12 +6221,11 @@ struct MappingPanel: View {
         // Nothing fits alongside — smallest panel, corner furthest from the
         // control, so it still cannot cover it.
         let size = sizes[2]
-        return Placement(
-            center: CGPoint(x: cx < screen.width  / 2 ? screen.width  - size.width  / 2 - edge
-                                                      : size.width  / 2 + edge,
-                            y: cy < screen.height / 2 ? screen.height - size.height / 2 - edge
-                                                      : size.height / 2 + edge),
-            size: size)
+        let x: CGFloat = cx < screen.width / 2 ? screen.width - size.width / 2 - edge
+                                               : size.width / 2 + edge
+        let y: CGFloat = cy < screen.height / 2 ? screen.height - size.height / 2 - edge
+                                                : size.height / 2 + edge
+        return Placement(center: CGPoint(x: x, y: y), size: size)
     }
 
     private func tabButton(_ i: Int, _ icon: String, label: String? = nil) -> some View {
