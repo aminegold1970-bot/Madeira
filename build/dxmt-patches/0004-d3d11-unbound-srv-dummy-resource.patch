@@ -348,7 +348,7 @@ index 000a68e..0025b2d 100644
 +          unsigned component = (uint32_t(arg.Flags) >> MTL_SM50_SHADER_ARGUMENT_TEXTURE_COMPONENT_SHIFT) & 0x3u;
 +          Rc<Texture> dummy = getDummyTexture(textureKind, component);
 +          if (dummy.ptr()) {
-+            auto viewId = Texture::fullView;
++            auto viewId = dummy->fullView;
 +            encoded_buffer[arg.StructurePtrOffset] =
 +                access<stage>(dummy, viewId, ResourceAccess::Read).gpuResourceID;
 +            encoded_buffer[arg.StructurePtrOffset + 1] = TextureMetadata(dummy->arrayLength(viewId), 0.0f);
