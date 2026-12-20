@@ -63,6 +63,22 @@ with tempfile.TemporaryDirectory(prefix='madeira-ci-llvm-') as tmp:
         path = fex / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b'archive\n')
+
+    def make_fex_archive(defines_symbols):
+        source = fixture / ('fex-symbols.c' if defines_symbols else 'fex-empty.c')
+        obj = source.with_suffix('.o')
+        if defines_symbols:
+            source.write_text(
+                'const char FEXGuestCodeReadBegin[1] = {0};\n'
+                'const char FEXGuestCodeReadFault[1] = {0};\n')
+        else:
+            source.write_text('int fex_unrelated_symbol;\n')
+        subprocess.run(['cc', '-c', str(source), '-o', str(obj)], check=True)
+        archive = fex / libraries[0]
+        archive.unlink(missing_ok=True)
+        subprocess.run(['ar', 'rcs', str(archive), str(obj)], check=True)
+
+    make_fex_archive(True)
     fex_helper = root / 'tools/build/build-fex-ios.sh'
     # ml-erE282: a real build applies build/fex-patches first; a cache hit skips it.
     apply = fixture / 'build/fex-patches/apply.sh'
@@ -70,6 +86,11 @@ with tempfile.TemporaryDirectory(prefix='madeira-ci-llvm-') as tmp:
     apply.write_text('#!/bin/sh\necho fex-patches >> "$TRACE"\n')
     result = subprocess.run(['bash', str(fex_helper)], env=env, capture_output=True)
     assert result.returncode == 0 and not trace.exists()
+    make_fex_archive(False)
+    result = subprocess.run(['bash', str(fex_helper)], env=env, capture_output=True)
+    assert result.returncode != 0 and b'FEX link preflight' in result.stderr, result.stdout + result.stderr
+    assert not trace.exists(), 'a bad cache must fail the preflight instead of rebuilding silently'
+    make_fex_archive(True)
     (fex / libraries[-1]).unlink()
     assert subprocess.run(['bash', str(fex_helper)], env=env, capture_output=True).returncode != 0
     assert trace.exists(), 'a missing FEX archive must request a real build'

@@ -46,6 +46,16 @@ if [ -z "${LLVM_MINGW:-}" ]; then
 fi
 [ -n "${LLVM_MINGW:-}" ] || { echo "llvm-mingw not found (see docs/BUILDING.md); set LLVM_MINGW"; exit 1; }
 for t in cmake ninja; do command -v $t >/dev/null || { echo "missing host tool: $t"; exit 1; }; done
+# CI restores the outputs from the input-matched OpenAL cache; all four DLLs
+# and the LGPL/HRTF notices are checked so an incomplete cache still rebuilds.
+LIC="${LIC_DEST:-$REPO_ROOT/app/Madeira/licenses}"
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ -s "$DEST/arm64ec-windows/OpenAL32.dll" ] \
+   && [ -s "$DEST/i386-windows/OpenAL32.dll" ] \
+   && [ -s "$LIC/OpenAL-Soft-LGPL-2.txt" ] && [ -s "$LIC/OpenAL-Soft-pffft.txt" ] \
+   && [ -s "$LIC/OpenAL-Soft-BSD-3-Clause.txt" ] && [ -s "$LIC/OpenAL-Soft-HRTF-KEMAR.txt" ]; then
+    echo "OpenAL Soft restored from cache; skipping rebuild"
+    exit 0
+fi
 # CMake runs with CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH=OFF, so it cannot find ninja on PATH
 # by itself: pass the full path (CMAKE_MAKE_PROGRAM) and use the same binary for the build.
 NINJA="${NINJA:-$(command -v ninja)}"

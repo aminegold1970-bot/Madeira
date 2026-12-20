@@ -15,12 +15,37 @@ required=(
   "$BUILD/External/SoftFloat-3e/libsoftfloat_3e.a"
   "$BUILD/External/xxhash/cmake_unofficial/libxxhash.a"
 )
+check_code_read_symbols() {
+  local nm_cmd symbols sym
+  if command -v xcrun >/dev/null 2>&1; then
+    nm_cmd=(xcrun nm)
+  elif command -v nm >/dev/null 2>&1; then
+    nm_cmd=(nm)
+  else
+    echo "ERROR: nm is required for the FEX link preflight" >&2
+    exit 1
+  fi
+  symbols="$("${nm_cmd[@]}" -a "$OUT")"
+  for sym in _FEXGuestCodeReadBegin _FEXGuestCodeReadFault; do
+    if ! grep -Eq "^([0-9A-Fa-f]+[[:space:]]+)?[TtDdSsRr][[:space:]]+${sym}$" <<<"$symbols"; then
+      if grep -Eq "(^|[[:space:]])U[[:space:]]+${sym}$" <<<"$symbols"; then
+        echo "ERROR: FEX link preflight: $sym is undefined in $OUT (Mach-O underscore labels missing from GuestCodeRead.cpp?)" >&2
+      else
+        echo "ERROR: FEX link preflight: $sym is not defined in $OUT; check build/fex-patches/0053-fex-code-read-safe.patch" >&2
+      fi
+      exit 1
+    fi
+  done
+  echo "FEX link preflight: GuestCodeRead Mach-O symbols defined in libFEXCore.a"
+}
+
 # The workflow validates the SDK, source pin and build recipe before restoring.
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   complete=true
   for lib in "${required[@]}"; do [[ -s "$lib" ]] || complete=false; done
   if "$complete"; then
     echo "Using the input-matched FEX iOS cache"
+    check_code_read_symbols
     exit 0
   fi
 fi
@@ -58,3 +83,4 @@ cmake --build "$BUILD" --target FEXCore FEXCore_Base JemallocLibs fmt cephes_128
 for lib in "${required[@]}"; do
   [[ -f "$lib" ]] || { echo "ERROR: FEX build did not produce $lib" >&2; exit 1; }
 done
+check_code_read_symbols

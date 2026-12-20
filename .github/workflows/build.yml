@@ -166,11 +166,12 @@ jobs:
           path: |
             FEX/build-ios
             !FEX/build-ios/**/*.o
-      - name: Build FEX for iOS
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Build or verify FEX for iOS
         run: |
-          brew install ninja || true
-          git submodule update --init --recursive --depth 1 FEX
+          if [[ "${{ steps.cache.outputs.cache-hit }}" != "true" ]]; then
+            brew install ninja || true
+            git submodule update --init --recursive --depth 1 FEX
+          fi
           tools/build/build-fex-ios.sh
       - name: Retain FEX outputs for this run
         continue-on-error: true
@@ -244,6 +245,207 @@ jobs:
         with:
           name: native-i386-${{ steps.sdk.outputs.key }}
           path: app/Madeira/i386-windows
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  media:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: macos-26-intel
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_CACHE_SDK: f4d1acaa8ca6770ebfa7
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: cache-gnutls
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-gnutls-${{ hashFiles('build/gnutls-ios/build.sh', 'build/gnutls-ios/src/**', 'tools/build/sync-gnutls-libs.sh') }}
+          path: |
+            toolchains/gnutls-ios
+            build/gnutls-ios/obj/*.done
+      - id: cache-ffmpeg
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-ffmpeg-${{ hashFiles('build/ffmpeg/build.sh', 'build/ffmpeg/src/**') }}
+          path: |
+            toolchains/ffmpeg-ios
+            build/ffmpeg/obj
+      - id: cache-freetype
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-freetype-${{ hashFiles('build/freetype-ios/build.sh', 'tools/build/build-freetype-ios.sh') }}
+          path: |
+            build/freetype-ios/build
+            research/freetype
+      - name: Build media libraries for iOS
+        run: |
+          source tools/build/ci-host-env.bash
+          tools/build/build-freetype-ios.sh
+          build/gnutls-ios/build.sh
+          tools/build/sync-gnutls-libs.sh
+          build/ffmpeg/build.sh
+      - name: Stage media outputs
+        run: |
+          stage="$GITHUB_WORKSPACE/.ci-stage/media"
+          rm -rf "$stage" && mkdir -p "$stage"
+          tar -cf - toolchains/gnutls-ios build/gnutls-ios/obj/*.done \
+            app/Madeira/libgmp.a app/Madeira/libnettle.a app/Madeira/libhogweed.a app/Madeira/libgnutls.a \
+            toolchains/ffmpeg-ios build/ffmpeg/obj \
+            app/Madeira/libavformat.a app/Madeira/libavcodec.a app/Madeira/libswresample.a app/Madeira/libavutil.a \
+            build/freetype-ios/build research/freetype | tar -C "$stage" -xf -
+      - name: Retain media outputs for this run
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-media-${{ needs.plan.outputs.sdk }}
+          path: .ci-stage/media
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  openal:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: macos-26-intel
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_CACHE_SDK: f4d1acaa8ca6770ebfa7
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - uses: actions/cache@v4
+        with:
+          key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
+          path: toolchains/llvm-mingw-*
+      - id: cache-openal
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-openal-${{ hashFiles('build/openal-soft/build.sh', 'build/openal-soft/patches/**', 'tools/build/setup-llvm-mingw.sh') }}
+          path: |
+            app/Madeira/openal
+            app/Madeira/licenses/OpenAL-Soft-*.txt
+      - name: Build OpenAL Soft
+        run: |
+          source tools/build/ci-host-env.bash
+          tools/build/setup-llvm-mingw.sh
+          bash build/openal-soft/build.sh
+      - name: Stage OpenAL outputs
+        run: |
+          stage="$GITHUB_WORKSPACE/.ci-stage/openal"
+          rm -rf "$stage" && mkdir -p "$stage"
+          tar -cf - app/Madeira/openal app/Madeira/licenses/OpenAL-Soft-*.txt | tar -C "$stage" -xf -
+      - name: Retain OpenAL outputs for this run
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-openal-${{ needs.plan.outputs.sdk }}
+          path: .ci-stage/openal
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  winehost:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: macos-26-intel
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_CACHE_SDK: f4d1acaa8ca6770ebfa7
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: pins
+        run: echo "wine=$(git rev-parse HEAD:wine)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
+          path: toolchains/llvm-mingw-*
+      - uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-wine-host-${{ steps.pins.outputs.wine }}-${{ hashFiles('tools/build/build-wine.sh', 'tools/build/setup-llvm-mingw.sh') }}
+          path: |
+            wine/build-macos
+            wine/build-arm64ec
+      - name: Build Wine host headers and tools
+        run: |
+          source tools/build/ci-host-env.bash
+          git submodule update --init --depth 1 wine
+          tools/build/setup-llvm-mingw.sh
+          tools/build/build-wine.sh
+      - name: Stage Wine host outputs
+        run: |
+          stage="$GITHUB_WORKSPACE/.ci-stage/winehost"
+          rm -rf "$stage" && mkdir -p "$stage"
+          tar -cf - wine/build-macos wine/build-arm64ec | tar -C "$stage" -xf -
+      - name: Retain Wine host outputs for this run
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-winehost-${{ needs.plan.outputs.sdk }}
+          path: .ci-stage/winehost
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  dxmt:
+    needs: [plan, llvm]
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: macos-26-intel
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_CACHE_SDK: f4d1acaa8ca6770ebfa7
+      MADEIRA_CACHE_GRAPHICS: 4243cefc327e0c025a7b
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: pins
+        run: |
+          echo "wine=$(git rev-parse HEAD:wine)" >> "$GITHUB_OUTPUT"
+          echo "dxmt=$(git rev-parse HEAD:dxmt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.graphics }}-dxmt-ios-${{ steps.pins.outputs.dxmt }}-${{ steps.pins.outputs.wine }}-${{ hashFiles('build/dxmt-ios/build.sh', 'build/dxmt-patches/**', 'build/dxmt-patches-ios/**', 'tools/build/build-dxmt-ios.sh', 'tools/build/build-shader-headers.sh', 'tools/build/build-llvm-ios.sh', 'build/madeira-d3d12/deps.sh', 'madeira-d3d12/src/**', 'madeira-d3d12/tests/native/**', 'madeira-d3d12/third_party/**', 'app/Madeira/d3d12/**') }}
+          path: |
+            app/Madeira/libdxmt_combined.a
+            build/dxmt-ios/shader-headers
+      - name: Download LLVM outputs for DXMT
+        uses: actions/download-artifact@v4
+        with:
+          name: native-llvm-${{ needs.plan.outputs.sdk }}
+          path: toolchains
+      - name: Build DXMT for iOS
+        run: |
+          source tools/build/ci-host-env.bash
+          git submodule update --init --recursive --depth 1 dxmt
+          xcodebuild -downloadComponent MetalToolchain >/dev/null 2>&1 || true
+          tools/build/build-shader-headers.sh
+          tools/build/build-dxmt-ios.sh
+      - name: Stage DXMT outputs
+        run: |
+          stage="$GITHUB_WORKSPACE/.ci-stage/dxmt"
+          rm -rf "$stage" && mkdir -p "$stage"
+          tar -cf - app/Madeira/libdxmt_combined.a build/dxmt-ios/shader-headers | tar -C "$stage" -xf -
+      - name: Retain DXMT outputs for this run
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-dxmt-${{ needs.plan.outputs.sdk }}
+          path: .ci-stage/dxmt
+          include-hidden-files: true
           if-no-files-found: error
           overwrite: true
           retention-days: 1
@@ -324,7 +526,7 @@ jobs:
           retention-days: 1
 
   app:
-    needs: [plan, llvm, fex, i386, runtime]
+    needs: [plan, llvm, fex, i386, runtime, media, openal, winehost, dxmt]
     if: needs.plan.outputs.reuse != 'true'
     runs-on: macos-26-intel
     env:
@@ -443,6 +645,13 @@ jobs:
           path: |
             app/Madeira/libmadeira_rppairing.a
             app/Madeira/legal/LICENSES-rppairing-crates.txt
+      - id: cache-openal
+        uses: actions/cache@v4
+        with:
+          key: plan19-${{ steps.sdk.outputs.key }}-openal-${{ hashFiles('build/openal-soft/build.sh', 'build/openal-soft/patches/**', 'tools/build/setup-llvm-mingw.sh') }}
+          path: |
+            app/Madeira/openal
+            app/Madeira/licenses/OpenAL-Soft-*.txt
       - uses: actions/cache@v4
         with:
           key: plan19-${{ steps.sdk.outputs.key }}-wine-host-${{ steps.pins.outputs.wine }}-${{ hashFiles('tools/build/build-wine.sh', 'tools/build/setup-llvm-mingw.sh') }}
@@ -464,6 +673,30 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain
           tools/build/build-shader-headers.sh
           build/wine-i386/build.sh
+      - name: Recover media outputs from this run
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: native-media-${{ needs.plan.outputs.sdk }}
+          path: .
+      - name: Recover OpenAL outputs from this run
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: native-openal-${{ needs.plan.outputs.sdk }}
+          path: .
+      - name: Recover Wine host outputs from this run
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: native-winehost-${{ needs.plan.outputs.sdk }}
+          path: .
+      - name: Recover DXMT outputs from this run
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: native-dxmt-${{ needs.plan.outputs.sdk }}
+          path: .
       - name: Recover runtime components from this run
         continue-on-error: true
         uses: actions/download-artifact@v4

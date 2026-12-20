@@ -19,8 +19,8 @@ assert workflow.count('key: plan20-${{ steps.sdk.outputs.key }}-${{ steps.key.ou
 assert workflow.count('key: plan19-${{ steps.sdk.outputs.key }}-${{ needs.') == 1
 assert workflow.count('key: plan20-${{ steps.sdk.outputs.key }}-${{ needs.') == 1
 script = (root / 'tools/build/ci-input-key.sh').read_text()
-assert workflow.count('run: bash tools/build/ci-input-key.sh') == 7
-assert workflow.count('MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}') == 6
+assert workflow.count('run: bash tools/build/ci-input-key.sh') == 11
+assert workflow.count('MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}') == 10
 assert "'.github/workflows/build.yml')" not in workflow, 'workflow-only edits must not rebuild LLVM/FEX'
 assert 'toolchains/llvm-ios-build/.madeira-cache.sha256' in workflow
 assert 'toolchains/gnutls-ios' in workflow and 'build/gnutls-ios/obj/*.done' in workflow

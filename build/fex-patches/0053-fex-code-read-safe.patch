@@ -143,7 +143,7 @@ diff --git a/FEXCore/Source/Utils/GuestCodeRead.cpp b/FEXCore/Source/Utils/Guest
 new file mode 100644
 --- /dev/null
 +++ b/FEXCore/Source/Utils/GuestCodeRead.cpp
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,91 @@
 +// SPDX-License-Identifier: MIT
 +//
 +// MADEIRA fex-code-read-safe (rev fex-code-read-safe-1): port of MetalSharp FEX patch 0150 (Avery Felts / metalsharp,
@@ -165,37 +165,57 @@ new file mode 100644
 +extern const char FEXGuestCodeReadFault[] __attribute__((visibility("hidden")));
 +}
 +
++// Mach-O prefixes every C symbol with an underscore, including the symbols
++// these inline-asm labels stand for. Emit the labels under their Mach-O names
++// so HandleFault's C references resolve at link time. The C declarations are
++// hidden, so mark the assembler symbols private external instead of exported.
++#if defined(__APPLE__)
++#define FEX_CODE_READ_ASM_BEGIN "_FEXGuestCodeReadBegin"
++#define FEX_CODE_READ_ASM_FAULT "_FEXGuestCodeReadFault"
++#define FEX_CODE_READ_ASM_HIDDEN \
++    ".private_extern " FEX_CODE_READ_ASM_BEGIN "\n" \
++    ".private_extern " FEX_CODE_READ_ASM_FAULT "\n"
++#else
++#define FEX_CODE_READ_ASM_BEGIN "FEXGuestCodeReadBegin"
++#define FEX_CODE_READ_ASM_FAULT "FEXGuestCodeReadFault"
++#define FEX_CODE_READ_ASM_HIDDEN
++#endif
++
 +// No stack use and x30 untouched throughout, so that HandleFault only has to move the PC.
 +// Only registers that ARM64EC code may use freely.
 +FEX_DEFAULT_VISIBILITY FEX_NAKED bool Read(void* Dst, const void* Src, size_t Size) {
-+  __asm volatile(R"(
-+    .globl FEXGuestCodeReadBegin;
-+    .globl FEXGuestCodeReadFault;
-+    FEXGuestCodeReadBegin:
-+      subs x2, x2, #16;
-+      b.lo 2f;
-+    1:
-+      ldp x4, x5, [x1], #16;
-+      stp x4, x5, [x0], #16;
-+      subs x2, x2, #16;
-+      b.hs 1b;
-+    2:
-+      adds x2, x2, #16;
-+      b.eq 4f;
-+    3:
-+      ldrb w4, [x1], #1;
-+      strb w4, [x0], #1;
-+      subs x2, x2, #1;
-+      b.ne 3b;
-+    4:
-+      mov w0, #1;
-+      ret;
-+    FEXGuestCodeReadFault:
-+      mov w0, #0;
-+      ret;
-+    )" ::
-+                   : "memory");
++  __asm volatile(
++    ".globl " FEX_CODE_READ_ASM_BEGIN "\n"
++    ".globl " FEX_CODE_READ_ASM_FAULT "\n"
++    FEX_CODE_READ_ASM_HIDDEN
++    FEX_CODE_READ_ASM_BEGIN ":\n"
++    "  subs x2, x2, #16\n"
++    "  b.lo 2f\n"
++    "1:\n"
++    "  ldp x4, x5, [x1], #16\n"
++    "  stp x4, x5, [x0], #16\n"
++    "  subs x2, x2, #16\n"
++    "  b.hs 1b\n"
++    "2:\n"
++    "  adds x2, x2, #16\n"
++    "  b.eq 4f\n"
++    "3:\n"
++    "  ldrb w4, [x1], #1\n"
++    "  strb w4, [x0], #1\n"
++    "  subs x2, x2, #1\n"
++    "  b.ne 3b\n"
++    "4:\n"
++    "  mov w0, #1\n"
++    "  ret\n"
++    FEX_CODE_READ_ASM_FAULT ":\n"
++    "  mov w0, #0\n"
++    "  ret\n"
++    :: : "memory");
 +}
++
++#undef FEX_CODE_READ_ASM_BEGIN
++#undef FEX_CODE_READ_ASM_FAULT
++#undef FEX_CODE_READ_ASM_HIDDEN
 +
 +bool HandleFault(uint64_t* PC) {
 +  if (*PC < reinterpret_cast<uint64_t>(FEXGuestCodeReadBegin) || *PC >= reinterpret_cast<uint64_t>(FEXGuestCodeReadFault)) {

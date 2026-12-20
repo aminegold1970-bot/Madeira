@@ -8,6 +8,12 @@ ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 SRC="$ROOT/dxmt/src/airconv/shaders"
 OUT="$ROOT/build/dxmt-ios/shader-headers"
 SHADERS=(air_msad air_samplepos air_tessellation)
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ -s "$OUT/air_msad.air" ] && [ -s "$OUT/air_msad.h" ] \
+   && [ -s "$OUT/air_samplepos.air" ] && [ -s "$OUT/air_samplepos.h" ] \
+   && [ -s "$OUT/air_tessellation.air" ] && [ -s "$OUT/air_tessellation.h" ]; then
+  echo "Shader headers restored from cache; skipping rebuild"
+  exit 0
+fi
 
 for name in "${SHADERS[@]}"; do
   [[ -f "$SRC/$name.metal" ]] || { echo "ERROR: missing shader source $SRC/$name.metal (is the dxmt submodule checked out?)" >&2; exit 1; }
