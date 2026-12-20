@@ -1,12 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Wine Linux engine, written by @twentyrru (github.com/User-8753102/madeira-linux). See THIRD-PARTY-NOTICES.md.
 import Foundation
 import SwiftUI
 import Darwin
 import QuartzCore
+import UniformTypeIdentifiers
 
 /// Linux probes and library game sessions hosted in the native Madeira interface.
 final class ObeliskLinuxSession: ObservableObject {
     enum Mode: String { case diagnostic, notepad, game }
     static let shared = ObeliskLinuxSession()
+    /// `bundled`, read once: the app bundle does not change while it runs (LibraryEntry.runsOnWineLinux).
+    static let bundledInThisBuild: Bool = bundled
     static var bundled: Bool {
         guard let folder = Bundle.main.privateFrameworksURL else { return false }
         return FileManager.default.fileExists(atPath: folder.appendingPathComponent("ObeliskCore.framework/ObeliskCore").path)
@@ -223,6 +228,7 @@ final class ObeliskLinuxSession: ObservableObject {
                 }
                 // Match ObeliskHello: prepare the region, open the arena, then
                 // detach before entering FEX/Linux. Do not start Wine iOS here.
+                StikJITHelper.contiguousOnly = true
                 guard let pool = StikJITHelper.allocatePool(poolSize: 256 * 1024 * 1024) else {
                     throw Failure.message(StikJITHelper.poolFailure ?? "Linux JIT pool allocation failed.")
                 }
@@ -447,7 +453,7 @@ final class ObeliskLinuxSession: ObservableObject {
         let fm = FileManager.default
         guard let source = Bundle.main.url(forResource: "obelisk-guestfiles", withExtension: nil),
               let version = try? String(contentsOf: source.appendingPathComponent("runtime-id.txt"), encoding: .utf8) else {
-            throw Failure.message("The Linux guest runtime is missing from this test build.")
+            throw Failure.message("The Linux guest runtime is missing from this build.")
         }
         let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ObeliskLinux", isDirectory: true)
         let root = base.appendingPathComponent("rootfs", isDirectory: true)
@@ -507,6 +513,13 @@ struct ObeliskLinuxGame {
     let height: Int
     /// JIT arena size in MiB.
     let arenaMB: Int
+    /// Local test build (EA games): the EA app's environment for the guest, a .reg file for the
+    /// Linux prefix, a host folder of licences copied into it and a link from the prefix's drive_c
+    /// path of the install (relative, forward slashes) to /opt/game. Holds tokens: never logged.
+    var environment: [String: String] = [:]
+    var registry: String? = nil
+    var licenseFolder: URL? = nil
+    var driveCLink: String? = nil
 }
 
 extension ObeliskLinuxSession {
@@ -528,8 +541,12 @@ extension ObeliskLinuxSession {
         if !fm.fileExists(atPath: game.folder.appendingPathComponent(game.program).path) {
             return "\(game.program) is missing from the game folder."
         }
-        if !complete(runtimeState) { return "The Linux runtime is missing or incomplete. Copy it with tools/obelisk/install-linux-runtime.py." }
-        if !complete(prefixState(game.key)) { return "The Linux prefix for \(game.title) is missing or incomplete. Copy it with tools/obelisk/install-linux-runtime.py." }
+        if !complete(runtimeState) { return "The Linux runtime is not installed. Install it in Settings › Runtimes › Wine Linux." }
+        // No prefix yet: Wine makes a new one on the first start (launchScript). A copy by cable that
+        // did not finish is refused instead of being mixed with a new prefix.
+        if fm.fileExists(atPath: prefixState(game.key).path), !complete(prefixState(game.key)) {
+            return "The Linux prefix for \(game.title) was not copied completely. Copy it again with tools/obelisk/install-linux-runtime.py, or reset it in Game details."
+        }
         return LinuxSwapSettings.selected().refusal(available: LinuxSwapSettings.freeBytes(at: linuxSupport))
     }
 
@@ -552,6 +569,43 @@ extension ObeliskLinuxSession {
     export WINEDLLOVERRIDES='mscoree,mshtml=;winemenubuilder.exe=d;d3d11,dxgi,d3d12=n'
     export VTEST_SOCKET_NAME=/run/obelisk/vtest.sock NPT_DEBUG=force_vtest WSD_SOCKET=/run/obelisk/wsd.sock
     export TZ=${TZ:-CET-1CEST,M3.5.0,M10.5.0/3}
+    if [ ! -f "$WINEPREFIX/system.reg" ]; then
+        # First start of this game under Wine Linux: Wine makes its prefix, then Neptune's guest
+        # DLLs from the runtime (copied to the home by the app) replace Wine's own d3d11/dxgi/d3d12.
+        echo "[linux-game] stage=prefix-create" >&2
+        /opt/wine/bin/wine wineboot -i || { echo "[linux-game] wineboot failed" >&2; exit 3; }
+        /opt/wine/bin/wineserver -w
+        # The registry files can land after wineserver -w returns (seen on iPhone, 29 Nov 2026).
+        n=0; while [ ! -f "$WINEPREFIX/system.reg" ] && [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done
+        mkdir -p "$WINEPREFIX/drive_c/windows/system32"
+        for dll in /home/user/.obelisk-neptune/*.dll; do
+            [ -f "$dll" ] && cp -f "$dll" "$WINEPREFIX/drive_c/windows/system32/"
+        done
+        [ -f "$WINEPREFIX/system.reg" ] || { echo "[linux-game] prefix not created" >&2; exit 3; }
+        echo "complète créée par Wine $(date -u +%Y-%m-%dT%H:%M:%SZ)" > /home/user/prefix.etat
+        echo "[linux-game] prefix created" >&2
+    fi
+    # Local test build: what an EA game needs (written by the app, read once, deleted).
+    if [ -f /home/user/.obelisk-env ]; then
+        . /home/user/.obelisk-env; rm -f /home/user/.obelisk-env
+        echo "[linux-game] EA environment read and deleted" >&2
+    fi
+    if [ -f /home/user/.obelisk-ea.reg ]; then
+        /opt/wine/bin/wine regedit /S 'Z:/home/user/.obelisk-ea.reg' && echo "[linux-game] EA registry imported" >&2
+        rm -f /home/user/.obelisk-ea.reg
+    fi
+    if [ -d /home/user/.obelisk-ea-license ]; then
+        lic="$WINEPREFIX/drive_c/ProgramData/Electronic Arts/EA Services/License"
+        mkdir -p "$lic" && cp -f /home/user/.obelisk-ea-license/* "$lic/" 2>/dev/null
+        rm -rf /home/user/.obelisk-ea-license
+        echo "[linux-game] EA licences copied" >&2
+    fi
+    if [ -f /home/user/.obelisk-drivec-link ]; then
+        link="$WINEPREFIX/drive_c/$(cat /home/user/.obelisk-drivec-link)"
+        mkdir -p "$(dirname "$link")"; rm -rf "$link"; ln -s /opt/game "$link"
+        rm -f /home/user/.obelisk-drivec-link
+        echo "[linux-game] install folder linked into drive_c" >&2
+    fi
     cd "$(dirname "$exe")"
     /opt/wine/bin/wineserver -p0
     /opt/wine/bin/wine "$exe" "$@" &
@@ -624,6 +678,32 @@ extension ObeliskLinuxSession {
     /// on 22 Nov, v26.3.0-26 DLLs against the v26.3.0-25 stack presented 2 images and got 1 "shown"
     /// event back, and Rocket League stopped on its first image. As Obelisk does, the runtime's own
     /// unmodified copies (runtime/windows, copied with the rootfs) are put in the prefix before a launch.
+    /// For a game without a prefix yet: the launch script copies these into the new prefix.
+    private static func stageNeptuneFrontends(in home: URL) throws {
+        let fm = FileManager.default
+        let source = linuxSupport.appendingPathComponent("runtime/windows", isDirectory: true)
+        let staged = home.appendingPathComponent(".obelisk-neptune", isDirectory: true)
+        try? fm.removeItem(at: staged)
+        try fm.createDirectory(at: staged, withIntermediateDirectories: true)
+        for name in (try? fm.contentsOfDirectory(atPath: source.path)) ?? [] where name.lowercased().hasSuffix(".dll") {
+            try fm.copyItem(at: source.appendingPathComponent(name), to: staged.appendingPathComponent(name))
+        }
+    }
+
+    /// Game details › Reset Linux prefix: the prefix is moved aside (prefix.old-<date>), not deleted,
+    /// and the next start makes a new one.
+    static func resetPrefix(_ key: String) throws -> String {
+        let fm = FileManager.default
+        let home = gameHome(key)
+        let prefix = home.appendingPathComponent("prefix", isDirectory: true)
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let aside = home.appendingPathComponent("prefix.old-\(stamp)", isDirectory: true)
+        if fm.fileExists(atPath: prefix.path) { try fm.moveItem(at: prefix, to: aside) }
+        try? fm.removeItem(at: prefixState(key))
+        LogStore.shared.log("[obelisk-linux] prefix of \(key) moved aside to \(aside.lastPathComponent)")
+        return aside.lastPathComponent
+    }
+
     private static func installNeptuneFrontends(into prefix: URL) throws {
         let fm = FileManager.default
         let source = linuxSupport.appendingPathComponent("runtime/windows", isDirectory: true)
@@ -639,6 +719,29 @@ extension ObeliskLinuxSession {
     }
 
     /// Writes the guest arguments to a 0600 file created exclusively; the guest script deletes it.
+    /// Local test build: the EA files the launch script picks up (see launchScript).
+    private static func writeGuestExtras(_ game: ObeliskLinuxGame, home: URL) throws {
+        let fm = FileManager.default
+        for name in [".obelisk-env", ".obelisk-ea.reg", ".obelisk-ea-license", ".obelisk-drivec-link"] {
+            try? fm.removeItem(at: home.appendingPathComponent(name))
+        }
+        if !game.environment.isEmpty {
+            let lines = game.environment.sorted { $0.key < $1.key }.map { name, value in
+                "export \(name)='" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            }
+            try writeArguments(lines, to: home.appendingPathComponent(".obelisk-env"))
+        }
+        if let registry = game.registry {
+            try registry.write(to: home.appendingPathComponent(".obelisk-ea.reg"), atomically: true, encoding: .utf8)
+        }
+        if let licenses = game.licenseFolder, fm.fileExists(atPath: licenses.path) {
+            try fm.copyItem(at: licenses, to: home.appendingPathComponent(".obelisk-ea-license"))
+        }
+        if let link = game.driveCLink {
+            try link.write(to: home.appendingPathComponent(".obelisk-drivec-link"), atomically: true, encoding: .utf8)
+        }
+    }
+
     private static func writeArguments(_ arguments: [String], to url: URL) throws {
         try? FileManager.default.removeItem(at: url)
         var data = Data(arguments.map { $0.replacingOccurrences(of: "\n", with: " ") + "\n" }.joined().utf8)
@@ -726,8 +829,14 @@ extension ObeliskLinuxSession {
                 let home = Self.gameHome(game.key)
                 try Self.applyLinks(in: Self.runtimeRoot, state: Self.runtimeState)
                 DispatchQueue.main.async { self.markLoading(.runtime) }
-                try Self.applyLinks(in: home.appendingPathComponent("prefix"), state: Self.prefixState(game.key))
-                try Self.installNeptuneFrontends(into: home.appendingPathComponent("prefix"))
+                try fm.createDirectory(at: home, withIntermediateDirectories: true)
+                if fm.fileExists(atPath: home.appendingPathComponent("prefix/system.reg").path) {
+                    try Self.applyLinks(in: home.appendingPathComponent("prefix"), state: Self.prefixState(game.key))
+                    try Self.installNeptuneFrontends(into: home.appendingPathComponent("prefix"))
+                } else {
+                    try Self.stageNeptuneFrontends(in: home)
+                    LogStore.shared.log("[obelisk-linux] no Linux prefix for \(game.key) yet: Wine makes one on this start")
+                }
                 let wine = try Self.prepareWine()
                 DispatchQueue.main.async { self.markLoading(.prefix) }
                 let script = home.appendingPathComponent(".obelisk-launch")
@@ -736,6 +845,7 @@ extension ObeliskLinuxSession {
                 chmod(script.path, 0o755)
                 try? fm.removeItem(at: home.appendingPathComponent(".obelisk-stop"))
                 try Self.writeArguments(arguments, to: home.appendingPathComponent(".obelisk-args"))
+                try Self.writeGuestExtras(game, home: home)
                 let logs = LibraryModel.documents.appendingPathComponent("logs", isDirectory: true)
                 try fm.createDirectory(at: logs, withIntermediateDirectories: true)
                 let log = logs.appendingPathComponent("obelisk-linux-game-\(UUID().uuidString).log")
@@ -752,6 +862,8 @@ extension ObeliskLinuxSession {
                 setenv("FEXDARWIN_BIND", "/opt/wine=\(wine.path):ro;/home/user=\(home.path);/opt/game=\(game.folder.path):ro;/run/obelisk=\(socketDirectory)", 1)
                 Self.applyGameEnvironment()
                 setenv("FEXDARWIN_TRACE", "0", 1)
+
+                StikJITHelper.contiguousOnly = true
 
                 guard let pool = StikJITHelper.allocatePool(poolSize: game.arenaMB << 20) else {
                     throw Failure.message(StikJITHelper.poolFailure ?? "Linux JIT pool allocation failed.")
@@ -773,7 +885,20 @@ extension ObeliskLinuxSession {
                 loaded.setCodeCacheMax(192 << 20)
                 loaded.setExitCleanup { ObeliskLinuxSession.removeGameArguments() }
                 "launch".withCString { loaded.setStage($0) }
-                LogStore.shared.log("[obelisk-linux] game=\(game.key) arena=\(game.arenaMB)MB swap=\(swap.mebibytes)MiB ram_budget=4500MiB starting")
+                // 28 Nov: donated memory (MadeiraMemoryHost) as the swap tier's first stage; with
+                // swap Off it is the only one. Pages it cannot cover go to the file or stay in RAM.
+                let donorMiB = LinuxDonorSettings.selected().mebibytes
+                var donorBytes: UInt64 = 0
+                if donorMiB > 0 {
+                    var base: UInt64 = 0
+                    donorBytes = ObeliskLinuxDonorStart(donorMiB, &base)
+                    if donorBytes > 0 { setenv("LKD_SWAP_DONOR", String(format: "%llx:%llx", base, donorBytes), 1) }
+                    else { unsetenv("LKD_SWAP_DONOR") }
+                    LogStore.shared.log("[obelisk-linux] donor pool: \(donorBytes >> 20) of \(donorMiB) MiB donated")
+                } else {
+                    unsetenv("LKD_SWAP_DONOR")
+                }
+                LogStore.shared.log("[obelisk-linux] game=\(game.key) arena=\(game.arenaMB)MB swap=\(swap.mebibytes)MiB donor=\(donorBytes >> 20)MiB ram_budget=4500MiB starting")
                 let argv = ["/bin/sh", "/home/user/.obelisk-launch", "/opt/game/" + game.program]
                 let strings = argv.map { strdup($0)! }
                 defer { strings.forEach { free($0) } }
@@ -834,14 +959,186 @@ extension ObeliskLinuxSession {
     }
 }
 
+/// Settings › Runtimes › Wine Linux › Download: Voile from Zagrios's GitHub release (LinuxRuntimeInstaller.swift).
+@MainActor final class LinuxRuntimeModel: ObservableObject {
+    static let shared = LinuxRuntimeModel()
+
+    enum Phase: Equatable {
+        case idle
+        case checking
+        case downloading(Double)
+        case installing(Double)
+    }
+
+    @Published private(set) var phase: Phase = .idle
+    @Published var error: String?
+    @Published private(set) var release = LinuxRuntimeRelease.pinned
+    /// Bumped when a runtime was installed, so the settings page reads its state again.
+    @Published private(set) var generation = 0
+    private var observation: NSKeyValueObservation?
+    var busy: Bool { phase != .idle }
+
+    private func log(_ line: String) { LogStore.shared.log("[linux-runtime] " + line) }
+
+    var status: String? {
+        switch phase {
+        case .idle: return nil
+        case .checking: return "Looking for the runtime release…"
+        case .downloading(let f):
+            let total = Double(release.size) / 1_000_000
+            return "Downloading… \(Int((f * total).rounded())) of \(Int(total.rounded())) MB"
+        case .installing(let f): return "Installing… \(Int((f * 100).rounded()))%"
+        }
+    }
+
+    /// runtime/linux-runtime.json in Madeira's repository, else the pin.
+    private func refreshRelease() async {
+        do {
+            var request = URLRequest(url: LinuxRuntimeRelease.feed)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.timeoutInterval = 15
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw LinuxRuntimeError.message("no feed") }
+            let found = try JSONDecoder().decode(LinuxRuntimeRelease.self, from: data)
+            guard found.sha256.count == 64, found.url.scheme == "https" else { throw LinuxRuntimeError.message("bad feed") }
+            release = found
+        } catch {
+            release = .pinned
+            log("feed unavailable (\(error.localizedDescription)): using the pinned \(LinuxRuntimeRelease.pinned.version)")
+        }
+    }
+
+    private func prepareFolder(needing bytes: Int64) throws -> URL {
+        let support = ObeliskLinuxSession.linuxSupport
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        var values = URLResourceValues(); values.isExcludedFromBackup = true
+        var url = support; try url.setResourceValues(values)
+        let free = try support.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
+        guard free > bytes else {
+            throw LinuxRuntimeError.message(String(format: "The Linux runtime needs %.1f GB of free space while it installs (about 1.4 GB once installed).", Double(bytes) / 1e9))
+        }
+        return support
+    }
+
+    func download() {
+        guard !busy else { return }
+        error = nil
+        phase = .checking
+        Task {
+            await refreshRelease()
+            let release = self.release
+            let support: URL
+            do { support = try prepareFolder(needing: release.size + 2_000_000_000) }
+            catch { fail(error); return }
+            log("download \(release.version) \(release.url.absoluteString)")
+            phase = .downloading(0)
+            let archive = support.appendingPathComponent("runtime-download.tar.xz")
+            let task = URLSession.shared.downloadTask(with: release.url) { temp, response, failure in
+                var moved: Error? = failure
+                if failure == nil, let temp {
+                    if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                        moved = LinuxRuntimeError.message("GitHub answered \(http.statusCode).")
+                    } else {
+                        try? FileManager.default.removeItem(at: archive)
+                        do { try FileManager.default.moveItem(at: temp, to: archive) } catch { moved = error }
+                    }
+                }
+                let outcome = moved
+                Task { @MainActor in
+                    let model = LinuxRuntimeModel.shared
+                    model.observation = nil
+                    if let outcome { model.fail(outcome); try? FileManager.default.removeItem(at: archive); return }
+                    model.install(archive: archive, accepted: [release], removeAfter: true, scoped: false)
+                }
+            }
+            observation = task.progress.observe(\.fractionCompleted) { progress, _ in
+                let f = progress.fractionCompleted
+                Task { @MainActor in
+                    let model = LinuxRuntimeModel.shared
+                    if case .downloading = model.phase { model.phase = .downloading(f) }
+                }
+            }
+            task.resume()
+        }
+    }
+
+    /// A voile-<version>.tar.xz the player downloaded from the release page (Files).
+    func install(file: URL) {
+        guard !busy else { return }
+        error = nil
+        phase = .checking
+        Task {
+            await refreshRelease()
+            do { _ = try prepareFolder(needing: 2_000_000_000) } catch { fail(error); return }
+            var accepted = [release]
+            if release != .pinned { accepted.append(.pinned) }
+            install(archive: file, accepted: accepted, removeAfter: false, scoped: file.startAccessingSecurityScopedResource())
+        }
+    }
+
+    private func install(archive: URL, accepted: [LinuxRuntimeRelease], removeAfter: Bool, scoped: Bool) {
+        phase = .installing(0)
+        let support = ObeliskLinuxSession.linuxSupport
+        Task.detached(priority: .userInitiated) {
+            let fm = FileManager.default
+            let staging = support.appendingPathComponent("runtime.partial", isDirectory: true)
+            let runtime = support.appendingPathComponent("runtime", isDirectory: true)
+            defer {
+                if scoped { archive.stopAccessingSecurityScopedResource() }
+                if removeAfter { try? fm.removeItem(at: archive) }
+            }
+            do {
+                let digest = try LinuxRuntimeInstaller.sha256(of: archive)
+                guard let release = accepted.first(where: { $0.sha256 == digest }) else {
+                    let names = accepted.map(\.version).joined(separator: " or ")
+                    throw LinuxRuntimeError.message("This file is not Voile \(names). Download voile-\(accepted[0].version).tar.xz from the release page.")
+                }
+                try? fm.removeItem(at: staging)
+                let size = Double(max((try? fm.attributesOfItem(atPath: archive.path)[.size] as? Int64) ?? release.size, 1))
+                var last = -1
+                let result = try LinuxRuntimeInstaller.unpack(tarXZ: archive, into: staging) { read in
+                    let percent = min(99, Int(Double(read) * 100 / size))
+                    guard percent != last else { return }
+                    last = percent
+                    Task { @MainActor in LinuxRuntimeModel.shared.phase = .installing(Double(percent) / 100) }
+                }
+                if fm.fileExists(atPath: runtime.path) { try fm.removeItem(at: runtime) }
+                try fm.moveItem(at: staging, to: runtime)
+                let stamp = ISO8601DateFormatter().string(from: Date())
+                try "complète \(stamp) \(release.version) \(result.files) fichiers \(result.links) liens (téléchargé)\n"
+                    .write(to: runtime.appendingPathComponent("root.etat"), atomically: true, encoding: .utf8)
+                await MainActor.run { LinuxRuntimeModel.shared.installed(release, result) }
+            } catch {
+                try? fm.removeItem(at: staging)
+                await MainActor.run { LinuxRuntimeModel.shared.fail(error) }
+            }
+        }
+    }
+
+    private func installed(_ release: LinuxRuntimeRelease, _ result: LinuxRuntimeInstaller.Result) {
+        phase = .idle
+        generation += 1
+        log("installed \(release.version) files=\(result.files) links=\(result.links)")
+    }
+
+    private func fail(_ failure: Error) {
+        phase = .idle
+        error = (failure as? LocalizedError)?.errorDescription ?? failure.localizedDescription
+        log("failed: \(error ?? "")")
+    }
+}
+
 /// Settings › Runtimes › Wine Linux, presented like Madeira's other runtimes: what is installed,
 /// install, remove. The diagnostics (wine --version, Notepad) moved under their own page.
 struct ObeliskLinuxSettingsSection: View {
     @ObservedObject private var session = ObeliskLinuxSession.shared
+    @ObservedObject private var runtime = LinuxRuntimeModel.shared
+    @State private var importing = false
     @State private var installed = ObeliskLinuxSession.complete(ObeliskLinuxSession.runtimeState)
     @State private var confirmRemove = false
     @State private var removeError: String?
     @AppStorage(LinuxSwapSettings.key) private var swapGiB = LinuxSwapPolicy.defaultGiB
+    @AppStorage(LinuxDonorSettings.key) private var donorGiB = 0
     @State private var freeStorage: Int64?
 
     /// The runtime's version (runtime.json copied with the rootfs) and copy date (state file).
@@ -862,15 +1159,31 @@ struct ObeliskLinuxSettingsSection: View {
                     Text(size == 0 ? "Off" : "\(size) GiB").tag(size)
                 }
             }.disabled(session.running || session.requiresRestart)
-            Text(swapStorageText).font(.caption).foregroundStyle(.secondary)
+            Text(swapStorageText).font(.caption).foregroundColor(.secondary)
             Text("The swap file is sparse but can grow up to the selected size. Off may increase memory pressure; compare device results before choosing it for a game.")
-                .font(.caption).foregroundStyle(.secondary)
-            if let removeError { Text(removeError).font(.caption).foregroundStyle(.red) }
-            if !session.running && !session.requiresRestart {
-                Button {} label: { Label(installed ? "Install again" : "Download and install", systemImage: "arrow.down.circle") }
-                    .disabled(true)
-                Text("The download from Madeira's GitHub release is not available yet. Until then the runtime is copied from a Mac with tools/obelisk/install-linux-runtime.py.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundColor(.secondary)
+            Picker("Donated memory", selection: $donorGiB) {
+                ForEach(LinuxDonorSettings.choices, id: \.self) { size in
+                    Text(size == 0 ? "Off" : "\(size) GiB").tag(size)
+                }
+            }.disabled(session.running || session.requiresRestart)
+            Text("Memory a Madeira extension gives the game before the swap file, at RAM speed and outside the app's memory limit (Madeira's donor pool). It uses the phone's free RAM: for 12 GB iPhones. With Swap Off it replaces the swap file; what it cannot cover stays in RAM.")
+                .font(.caption).foregroundColor(.secondary)
+            if let removeError { Text(removeError).font(.caption).foregroundColor(.red) }
+            if let text = runtime.status { Text(text).font(.caption) }
+            if case .downloading(let f) = runtime.phase { ProgressView(value: f) }
+            if case .installing(let f) = runtime.phase { ProgressView(value: f) }
+            if let error = runtime.error { Text(error).font(.caption).foregroundColor(.red) }
+            if !session.running && !session.requiresRestart && !runtime.busy {
+                Button { runtime.download() } label: {
+                    Label(installed ? "Download again" : "Download and install", systemImage: "arrow.down.circle")
+                }
+                Button { importing = true } label: { Label("Install from a file…", systemImage: "folder") }
+                Link(destination: runtime.release.page) {
+                    Label("Voile \(runtime.release.version) on GitHub", systemImage: "arrow.up.right.square")
+                }
+                Text("The runtime is Voile \(runtime.release.version) by Zagrios, the one Obelisk uses on macOS: Madeira downloads it from its GitHub release (about 506 MB, about 1.4 GB once installed). You can also download voile-\(runtime.release.version).tar.xz from that page yourself and pick it with Install from a file.")
+                    .font(.caption).foregroundColor(.secondary)
                 if installed {
                     Button("Remove the runtime", role: .destructive) { confirmRemove = true }
                 }
@@ -880,6 +1193,12 @@ struct ObeliskLinuxSettingsSection: View {
             Text("Wine Linux · Experimental")
         } footer: {
             Text("Wine Linux runs a game in a Linux environment (Obelisk's engine: LKD, FEX and Linux Wine), with its anti-cheat, from its own Linux prefix. Choose it per game in Game details › Engine. Madeira has to restart before switching engines.")
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
+            if case .success(let url) = result { runtime.install(file: url) }
+        }
+        .onChange(of: runtime.generation) { _ in
+            installed = ObeliskLinuxSession.complete(ObeliskLinuxSession.runtimeState)
         }
         .confirmationDialog("Remove the Linux runtime?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { remove() }
@@ -943,5 +1262,29 @@ struct ObeliskLinuxDiagnosticsView: View {
         .navigationTitle("Wine Linux diagnostics")
         .fullScreenCover(isPresented: Binding(get: { session.showDesktop && session.mode == .notepad },
                                               set: { session.showDesktop = $0 })) { ObeliskLinuxDesktopView() }
+    }
+}
+
+/// Game details › Reset Linux prefix: moves the game's Linux prefix aside; the next start makes a new one.
+struct LinuxPrefixResetRow: View {
+    let key: String
+    @ObservedObject private var session = ObeliskLinuxSession.shared
+    @State private var confirm = false
+    @State private var note: String?
+
+    var body: some View {
+        Group {
+            Button("Reset Linux prefix", role: .destructive) { confirm = true }
+                .disabled(session.running || !FileManager.default.fileExists(atPath: ObeliskLinuxSession.gameHome(key).appendingPathComponent("prefix").path))
+            if let note { Text(note).font(.caption).foregroundColor(.secondary) }
+        }
+        .confirmationDialog("Reset the Linux prefix?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Reset", role: .destructive) {
+                do { note = "Moved aside as \(try ObeliskLinuxSession.resetPrefix(key)). The next start makes a new prefix." }
+                catch { note = error.localizedDescription }
+            }
+        } message: {
+            Text("The current prefix (Windows settings and saves kept in it) is moved aside, not deleted. The next start under Wine Linux makes a new one.")
+        }
     }
 }

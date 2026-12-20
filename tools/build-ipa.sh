@@ -28,6 +28,8 @@ else
 fi
 
 log "Checking out submodules"
+# shellcheck source=build/rpmalloc-mirror.sh
+. "$ROOT/tools/build/rpmalloc-mirror.sh"
 git -C "$ROOT" submodule update --init --recursive
 
 log "Validating bundled Wine prefix"

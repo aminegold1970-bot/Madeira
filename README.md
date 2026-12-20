@@ -166,14 +166,18 @@ proposing anything to it.
 
 - **Will Faust** ([@willfaust](https://github.com/willfaust)): created Madeira
 - **Nick** ([@125hz](https://github.com/125hz)): 32-bit game support, the game library and Madeira Dock
+- **camhawk** ([@camhoc](https://github.com/camhoc)): maintains Madeira: the nightly builds, testing and fixes that got many games running, plus Get Help, Battle.net and mod support
 - **Jfishin** ([@Jfishin](https://github.com/Jfishin)): the original native Steam sign-in, library and downloads
 - **Jesse** ([@JesseLovelace](https://github.com/JesseLovelace)): Steam Cloud saves, faster game launches, and fixes that let more games run
 - **Dan Perks** ([@danperks](https://github.com/danperks)): in-app JIT without StikDebug, and pairing without a computer
 - **bahacan16** ([@bahacan16](https://github.com/bahacan16)): Direct3D 12 and DXMT fixes, game launcher windows, per-game settings, PlayStation controllers, and save backups
-- **thebcd69 / BCD** ([@thebcd69](https://github.com/thebcd69), also bahacan16 above): engine memory, exception, WoW64, win32u and D3D12 fixes, the memory-host extension experiment, host tests and tested game lists, taken from his [bcd-games](https://github.com/thebcd69/bcd-games) fork and from his pull requests #337 to #346 (credited late; see `THIRD-PARTY-NOTICES.md`)
 - **spitefulowl** ([@spitefulowl](https://github.com/spitefulowl)): Wine and FEX runtime fixes, DXMT texture and memory fixes, audio, the swap tier, and library launch options
 - **meshoklv** ([@meshoklv](https://github.com/meshoklv)): controller fixes for games that ship their own XInput or need focus, touch taps that stay off the mouse, and a crash-guard fix
 - **TheHadesc** ([@TheHadesc](https://github.com/TheHadesc)): Madeira Dock starts for games whose Steam launch entries do not start at zero, and a touch gamepad that survives the in-game keyboard
+- **MetalSharp, Avery Felts** ([metalsharp/MetalSharp-Wine](https://github.com/metalsharp/MetalSharp-Wine), AGPL-3.0; its FEX patches are MIT): the thread-context, stack-walk, network-cost and code-read fixes in Wine and FEX that Madeira ported (ec-ctx-keep-native, unwind-selfloop, net-connection-cost, fex-code-read-safe); each is off unless a game turns it on
+- **Alloy by Flake** ([FlakeIdea/alloy](https://github.com/FlakeIdea/alloy), GPL-3.0): the DXMT 10-bit layer and maximum frame latency options
+
+**Support Madeira:** [Buy Me a Coffee](https://buymeacoffee.com/camhawk). Coffees help pay for Get Help and Claude, the tools behind every build.
 
 Madeira is built on [Wine](https://www.winehq.org/), [FEX-Emu](https://github.com/FEX-Emu/FEX),
 [DXMT](https://github.com/3Shain/DXMT) by Feifan He (3Shain) with the Direct3D 9

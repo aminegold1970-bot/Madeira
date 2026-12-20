@@ -17,19 +17,9 @@ assert 'WANT_STAMP="$(printf \'%s\\n\' "$GOT" "${CONFIG_ARGS[@]}")"' in ffmpeg_b
 ffmpeg_version = re.search(r'^FFMPEG_VERSION=([^\s]+)$', ffmpeg_build, re.M)[1]
 assert f'FFmpeg {ffmpeg_version} (' in (root / 'app/Madeira/licenses/THIRD-PARTY-NOTICES.txt').read_text(), \
     'bundled notices must name the FFmpeg version being built'
+assert 'restore-keys:' not in workflow, 'cache reuse must use exact input keys'
 parts = re.split(r'^  ([a-z0-9_-]+):\n', workflow.split('jobs:\n', 1)[1], flags=re.M)
 jobs = dict(zip(parts[1::2], parts[2::2]))
-assert all('restore-keys:' not in block for block in jobs.values()), \
-    'cache reuse must use exact input keys'
-assert "key: plan19-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-llvm-ios-15.0.7-${{ hashFiles('tools/build/build-llvm-ios.sh') }}" in jobs['llvm'], \
-    'LLVM cache key must track the exact runner, SDK, and build recipe'
-assert "github.event.before == '3b08f328e5c2a7ffa28f9f17ff95257dd07004a4'" in jobs['i386'] and \
-       "github.event.before == '481f19501c039bf9f808eccfa5807be24cb7f4ef'" in jobs['i386'] and \
-       "github.event.before == 'b6a9cc239d352dc546dc2392d41add6e09c24d0f'" in jobs['i386'] and \
-       "hashFiles('tools/build/write-macos-native-meson-file.sh') == '09ac3de5f5e6c977f0a4274e08de8ae5e5d7176228af35028298367bd9df5524'" in jobs['i386'] and \
-       'key: plan20-${{ steps.sdk.outputs.key }}-${{ steps.key.outputs.key }}' in jobs['i386'] and \
-       'key: plan20-${{ steps.sdk.outputs.key }}-${{ needs.i386.outputs.key }}' in jobs['app'], \
-    'the legacy i386 cache may migrate only from its known parent and unchanged helper'
 cache_lines = {name: re.findall(r'^          key: (.+)$', block, re.M) for name, block in jobs.items()}
 recipes = {name: re.search(r'run: echo "key=([^"\n]+)"', jobs[name])[1] for name in ['fex', 'i386']}
 templates = {name: cache_lines[name][0] for name in ['llvm', 'fex', 'i386']}
@@ -47,17 +37,18 @@ cases = {
     'fex': ('pin:FEX', {'fex', 'ipa'}),
     'wine': ('pin:wine', {'wine-host', 'i386', 'dxmt', 'ipa'}),
     'dxmt': ('pin:dxmt', {'i386', 'dxmt', 'ipa'}),
-    'dxmt-patches': ('build/dxmt-patches/0001-d3d9-index-range-per-draw.patch', {'i386', 'dxmt', 'ipa'}),
+    'dxmt-patches': ('build/dxmt-patches/0001-aau-draw-cost-trace.patch', {'i386', 'dxmt', 'ipa'}),
+    'wine-patches': ('build/wine-patches/0001-ios17-os-sync-wait-availability.patch', {'i386', 'ipa'}),
+    'wine-opengl-patch': ('patches/wine-opengl-winios.patch', {'i386', 'ipa'}),
     'llvm': ('tools/build/build-llvm-ios.sh', {'llvm', 'dxmt', 'ipa'}),
     'mingw': ('tools/build/setup-llvm-mingw.sh', {'mingw', 'wine-host', 'i386', 'ipa'}),
-    'meson-native-helper': ('tools/build/write-macos-native-meson-file.sh', {'i386', 'ipa'}),
     'crypto': ('build/gnutls-ios/build.sh', {'gnutls', 'ipa'}),
     'media': ('build/ffmpeg/src/ffmpeg-7.1.5.tar.xz', {'ffmpeg', 'ipa'}),
     'fonts': ('build/freetype-ios/build.sh', {'freetype', 'ipa'}),
     'rust': ('build/rppairing-ios/src/lib.rs', {'rppairing', 'ipa'}),
     'shaders': ('tools/build/build-shader-headers.sh', {'i386', 'dxmt', 'ipa'}),
     'converter': ('madeira-d3d12/src/unix/madeira_ir_unix.mm', {'dxmt', 'ipa'}),
-    'crypto-source': ('build/gnutls-ios/src/gnutls-3.8.9.tar.xz', {'gnutls', 'ipa'}),
+    'crypto-source': ('build/gnutls-ios/src/gnutls-3.8.13.tar.xz', {'gnutls', 'ipa'}),
     'font-wrapper': ('tools/build/build-freetype-ios.sh', {'freetype', 'ipa'}),
     'rust-lock': ('build/rppairing-ios/Cargo.lock', {'rppairing', 'ipa'}),
     'rust-notices': ('build/rppairing-ios/notices.py', {'rppairing', 'ipa'}),
@@ -65,6 +56,7 @@ cases = {
     'cargo-config': ('.cargo/config.toml', {'rppairing', 'ipa'}),
     'rust-toolchain': ('rust-toolchain.toml', {'rppairing', 'ipa'}),
     'fex-inner-recipe': ('build/fex-ios/build.sh', {'fex', 'ipa'}),
+    'fex-patches': ('build/fex-patches/0001-windows-ios-smc-traps-per-16k-host-page.patch', {'fex', 'ipa'}),
     'docs': ('BUILDING.md', {'ipa'}),
     'workflow': ('.github/workflows/build.yml', {'ipa'}),
 }

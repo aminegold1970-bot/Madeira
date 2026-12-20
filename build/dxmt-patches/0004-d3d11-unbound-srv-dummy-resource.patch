@@ -1,8 +1,8 @@
 diff --git a/src/airconv/airconv_public.h b/src/airconv/airconv_public.h
-index c6f0bb8c..8e33010b 100644
+index b041532..fa1b8d5 100644
 --- a/src/airconv/airconv_public.h
 +++ b/src/airconv/airconv_public.h
-@@ -55,6 +55,33 @@ struct MTL_SM50_RANGE_INFO {
+@@ -40,6 +40,33 @@ struct MTL_SM50_RANGE_INFO {
    uint32_t IsConstantBufferTable; /* 1 = belongs to the table at ConstanttBufferTableBindIndex */
  };
  
@@ -33,10 +33,10 @@ index c6f0bb8c..8e33010b 100644
 +  MTL_SM50_TEXTURE_KIND_DEPTH_2D_MS_ARRAY = 15,
 +};
 +
- enum MTL_SM50_SHADER_ARGUMENT_FLAG : uint32_t {
-   MTL_SM50_SHADER_ARGUMENT_BUFFER = 1 << 0,
-   MTL_SM50_SHADER_ARGUMENT_TEXTURE = 1 << 1,
-@@ -65,6 +92,14 @@ enum MTL_SM50_SHADER_ARGUMENT_FLAG : uint32_t {
+ enum SM50_BINDING_INDEX: uint32_t {
+   SM50_BINDING_INDEX_CONSTANT_BUFFER = 0,
+   SM50_BINDING_INDEX_ARGUMENT_TABLE = 1,
+@@ -66,6 +93,14 @@ enum MTL_SM50_SHADER_ARGUMENT_FLAG : uint32_t {
    MTL_SM50_SHADER_ARGUMENT_TEXTURE_ARRAY = 1 << 6,
    MTL_SM50_SHADER_ARGUMENT_READ_ACCESS = 1 << 10,
    MTL_SM50_SHADER_ARGUMENT_WRITE_ACCESS = 1 << 11,
@@ -52,10 +52,10 @@ index c6f0bb8c..8e33010b 100644
  
  struct MTL_SM50_SHADER_ARGUMENT {
 diff --git a/src/airconv/dxbc_converter.cpp b/src/airconv/dxbc_converter.cpp
-index 7c7f2e2d..5970a35a 100644
+index 923ac62..9f633e7 100644
 --- a/src/airconv/dxbc_converter.cpp
 +++ b/src/airconv/dxbc_converter.cpp
-@@ -1129,6 +1129,27 @@ static int parse_shader(
+@@ -1059,6 +1059,27 @@ static int parse_shader(
      });
      binding_cbuffer_mask |= (1 << range_id);
    }
@@ -83,7 +83,7 @@ index 7c7f2e2d..5970a35a 100644
    for (auto &[range_id, sampler] : shader_info->samplerMap) {
      // TODO: abstract SM 5.0 binding
      auto attr_index = GetArgumentIndex(SM50BindingType::Sampler, range_id);
-@@ -1179,6 +1200,14 @@ static int parse_shader(
+@@ -1109,6 +1130,14 @@ static int parse_shader(
      } else {
        flags |= MTL_SM50_SHADER_ARGUMENT_TEXTURE_MINLOD_CLAMP |
                 MTL_SM50_SHADER_ARGUMENT_TEXTURE;
@@ -98,7 +98,7 @@ index 7c7f2e2d..5970a35a 100644
        switch (srv.resource_type) {
        case ResourceType::Texture1DArray:
        case ResourceType::Texture2DArray:
-@@ -1190,6 +1219,20 @@ static int parse_shader(
+@@ -1120,6 +1149,20 @@ static int parse_shader(
          break;
        }
      }
@@ -120,10 +120,10 @@ index 7c7f2e2d..5970a35a 100644
        flags |= MTL_SM50_SHADER_ARGUMENT_READ_ACCESS;
      }
 diff --git a/src/dxmt/dxmt_context.cpp b/src/dxmt/dxmt_context.cpp
-index 65ee79a5..ce0e702a 100644
+index 000a68e..0025b2d 100644
 --- a/src/dxmt/dxmt_context.cpp
 +++ b/src/dxmt/dxmt_context.cpp
-@@ -316,6 +316,172 @@ TextureMetadata(uint32_t array_length, float min_lod) {
+@@ -1087,6 +1087,172 @@ TextureMetadata(uint32_t array_length, float min_lod) {
    return ((uint64_t)array_length << 32) | (uint64_t)std::bit_cast<uint32_t>(min_lod);
  }
  
@@ -296,7 +296,7 @@ index 65ee79a5..ce0e702a 100644
  template <PipelineStage stage, PipelineKind kind>
  void
  ArgumentEncodingContext::encodeShaderResources(
-@@ -359,6 +525,18 @@ ArgumentEncodingContext::encodeShaderResources(
+@@ -1129,6 +1295,18 @@ ArgumentEncodingContext::encodeShaderResources(
            encoded_buffer[arg.StructurePtrOffset] = srv_alloc->gpuAddress() + offset + srv.slice.byteOffset;
            encoded_buffer[arg.StructurePtrOffset + 1] = srv.slice.byteLength;
            makeResident<stage, kind>(srv.buffer.ptr());
@@ -315,7 +315,7 @@ index 65ee79a5..ce0e702a 100644
          } else {
            encoded_buffer[arg.StructurePtrOffset] = 0;
            encoded_buffer[arg.StructurePtrOffset + 1] = 0;
-@@ -390,9 +568,47 @@ ArgumentEncodingContext::encodeShaderResources(
+@@ -1160,9 +1338,47 @@ ArgumentEncodingContext::encodeShaderResources(
            }
            encoded_buffer[arg.StructurePtrOffset + 1] = TextureMetadata(srv.texture->arrayLength(viewIdChecked), min_lod);
            makeResident<stage, kind>(srv.texture.ptr(), viewIdChecked);
@@ -350,7 +350,7 @@ index 65ee79a5..ce0e702a 100644
 +          if (dummy.ptr()) {
 +            auto viewId = Texture::fullView;
 +            encoded_buffer[arg.StructurePtrOffset] =
-+                access<PreRasterStage>(dummy, viewId, DXMT_ENCODER_RESOURCE_ACESS_READ).gpuResourceID;
++                access<stage>(dummy, viewId, ResourceAccess::Read).gpuResourceID;
 +            encoded_buffer[arg.StructurePtrOffset + 1] = TextureMetadata(dummy->arrayLength(viewId), 0.0f);
 +            makeResident<stage, kind>(dummy.ptr(), viewId);
 +            if (arg.SM50BindingSlot < kSRVBindings && !dummy_srv_logged_[unsigned(stage)][arg.SM50BindingSlot]) {
@@ -366,22 +366,22 @@ index 65ee79a5..ce0e702a 100644
        }
        if (arg.Flags & MTL_SM50_SHADER_ARGUMENT_UAV_COUNTER) {
 diff --git a/src/dxmt/dxmt_context.hpp b/src/dxmt/dxmt_context.hpp
-index dae32180..50b948c3 100644
+index c8249d7..f840b63 100644
 --- a/src/dxmt/dxmt_context.hpp
 +++ b/src/dxmt/dxmt_context.hpp
-@@ -358,6 +358,9 @@ class ArgumentEncodingContext {
-       encoder_current->tex_write.add(allocation->depkey);
-   }
+@@ -375,6 +375,9 @@ class ArgumentEncodingContext {
+ private:
+   template <PipelineStage stage> void track(GenericAccessTracker &tracker, int flags);
  
 +  Rc<Texture> getDummyTexture(uint32_t textureKind, uint32_t component);
 +  bool ensureDummyTextureBuffer(uint32_t component);
 +
  public:
-   template<bool PreRasterStage = false>
-   std::pair<BufferAllocation *, uint64_t>
-@@ -929,6 +932,23 @@ private:
+   template <PipelineStage stage>
+   void
+@@ -1053,6 +1056,23 @@ private:
    void *dummy_cbuffer_host_;
-   WMTBufferInfo dummy_cbuffer_info_;
+   WMTBufferInfo dummy_cbuffer_info_ = {};
  
 +  /* Madeira build 16: unbound/null sampled SRVs used to encode texture handle
 +   * 0, so a shader that samples one read a null Metal resource and faulted the
@@ -400,6 +400,6 @@ index dae32180..50b948c3 100644
 +  /* One diagnostic line per (stage, slot) when a dummy fallback is used. */
 +  bool dummy_srv_logged_[kStages][kSRVBindings] = {};
 +
-   EncoderData encoder_head = {EncoderType::Null, nullptr};
+   EncoderData encoder_head = {EncoderType::Null, nullptr, ~0ull};
    EncoderData *encoder_last = &encoder_head;
    EncoderData *encoder_current = nullptr;

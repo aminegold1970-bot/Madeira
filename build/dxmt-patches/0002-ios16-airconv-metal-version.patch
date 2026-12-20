@@ -1,8 +1,8 @@
 diff --git a/src/airconv/airconv_context.cpp b/src/airconv/airconv_context.cpp
-index 69dfc77..380f9e6 100644
+index ffa2596..78efcb3 100644
 --- a/src/airconv/airconv_context.cpp
 +++ b/src/airconv/airconv_context.cpp
-@@ -38,14 +38,17 @@ namespace dxmt {
+@@ -39,14 +39,17 @@ namespace dxmt {
  
  void initializeModule(llvm::Module &M) {
    M.setSourceFileName("airconv_generated.metal");
@@ -23,14 +23,14 @@ index 69dfc77..380f9e6 100644
    M.addModuleFlag(Module::ModFlagBehavior::Max, "frame-pointer", 2);
    M.addModuleFlag(Module::ModFlagBehavior::Max, "air.max_device_buffers", 31);
 diff --git a/src/airconv/dxbc_converter.cpp b/src/airconv/dxbc_converter.cpp
-index db4ebbb..7c7f2e2 100644
+index 7d827f7..923ac62 100644
 --- a/src/airconv/dxbc_converter.cpp
 +++ b/src/airconv/dxbc_converter.cpp
-@@ -381,27 +381,19 @@ void setup_metal_version(llvm::Module &module, SM50_SHADER_METAL_VERSION metal_v
+@@ -204,27 +204,19 @@ void setup_metal_version(llvm::Module &module, SM50_SHADER_METAL_VERSION metal_v
  
    auto airVersion = module.getOrInsertNamedMetadata("air.version");
    auto airLangVersion = module.getOrInsertNamedMetadata("air.language_version");
--  switch (metal_verison) {
+-  switch (metal_version) {
 -  case SM50_SHADER_METAL_320: {
 -    airVersion->addOperand(
 -        MDTuple::get(context, {createUnsignedInteger(2), createUnsignedInteger(7), createUnsignedInteger(0)})
@@ -56,7 +56,7 @@ index db4ebbb..7c7f2e2 100644
 +   * from newFunction for every entry point, so the first Direct3D 11 draw
 +   * aborts. Metal 3.2 does not exist on iOS 16.4; clamp the SM320 request to
 +   * Metal 3.0 rather than produce a library the device cannot use. */
-+  (void)metal_verison;
++  (void)metal_version;
 +  airVersion->addOperand(
 +      MDTuple::get(context, {createUnsignedInteger(2), createUnsignedInteger(5), createUnsignedInteger(0)})
 +  );
@@ -66,9 +66,9 @@ index db4ebbb..7c7f2e2 100644
 +  module.setTargetTriple("air64-apple-ios16.4.0");
  }
  
- llvm::Error convert_dxbc_pixel_shader(
+ RegisterComponentType
 diff --git a/src/airconv/dxso_compile.cpp b/src/airconv/dxso_compile.cpp
-index a129694..82a4f5c 100644
+index f752187..8ce3c1c 100644
 --- a/src/airconv/dxso_compile.cpp
 +++ b/src/airconv/dxso_compile.cpp
 @@ -93,13 +93,14 @@ compile_dxso(
@@ -115,7 +115,7 @@ index 74c04a3..14b2bc7 100644
  
  /* The generated vertex function. Same manual-fetch model as the DXSO
 diff --git a/src/airconv/metallib_writer.cpp b/src/airconv/metallib_writer.cpp
-index ec97552..0ac5118 100644
+index 3424b51..9369160 100644
 --- a/src/airconv/metallib_writer.cpp
 +++ b/src/airconv/metallib_writer.cpp
 @@ -2,6 +2,8 @@

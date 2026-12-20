@@ -1,8 +1,8 @@
 diff --git a/src/d3d11/d3d11_context_impl.cpp b/src/d3d11/d3d11_context_impl.cpp
-index 7257ecf..58314eb 100644
+index bc112d5..fc32cf5 100644
 --- a/src/d3d11/d3d11_context_impl.cpp
 +++ b/src/d3d11/d3d11_context_impl.cpp
-@@ -3921,6 +3921,23 @@ public:
+@@ -4332,6 +4332,23 @@ public:
      if (cmd.Invalid)
        return;
  
@@ -26,7 +26,7 @@ index 7257ecf..58314eb 100644
      /* ml746: TRANSLATE MIP INDICES THROUGH EACH TEXTURE'S OWN CLAMP.
       *
       * TextureCopyCommand derives MipLevel from the LOGICAL descriptor, which a
-@@ -4544,31 +4561,71 @@ public:
+@@ -4955,31 +4972,71 @@ public:
            !device->GetMTLDevice().supportsBCTextureCompression() &&
            cmd.DstSize.width && cmd.DstSize.height) {
          const uint32_t tsz = bc_decode_texel_size(bc_kind);
@@ -122,7 +122,7 @@ index 7257ecf..58314eb 100644
        }
        auto bytes_per_depth_slice = cmd.EffectiveRows * cmd.EffectiveBytesPerRow;
        auto [staging_buffer, offset] = AllocateStagingBuffer(bytes_per_depth_slice * cmd.DstSize.depth, 16);
-@@ -4662,6 +4719,15 @@ public:
+@@ -5073,6 +5130,15 @@ public:
          cmd.Dst.MipLevel -= mip_bias;
          g_bc_clamp_xlated.fetch_add(1, std::memory_order_relaxed);
        }
@@ -139,10 +139,10 @@ index 7257ecf..58314eb 100644
        SwitchToBlitEncoder(CommandBufferState::UpdateBlitEncoderActive);
        EmitOP([=, src = std::move(src), dst = std::move(dst), cmd = std::move(cmd)](ArgumentEncodingContext &enc) {
 diff --git a/src/d3d11/d3d11_texture_device.cpp b/src/d3d11/d3d11_texture_device.cpp
-index dfc927b..983d612 100644
+index b5f02e0..76b736f 100644
 --- a/src/d3d11/d3d11_texture_device.cpp
 +++ b/src/d3d11/d3d11_texture_device.cpp
-@@ -556,6 +556,7 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
+@@ -665,6 +665,7 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
     * Eligibility and the clamp amount are computed from the normalised LOGICAL
     * descriptor; only `info` and the upload loop see reduced numbers. */
    uint32_t mip_bias = 0;
@@ -150,7 +150,7 @@ index dfc927b..983d612 100644
    typename tag::DESC1 physDesc = finalDesc;
    if constexpr (std::is_same_v<typename tag::DESC1, D3D11_TEXTURE2D_DESC1>) {
      static int cached_clamp = -1;
-@@ -603,6 +604,35 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
+@@ -712,6 +713,35 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
        info.width              = physDesc.Width;
        info.height             = physDesc.Height;
        info.mipmap_level_count = physDesc.MipLevels;
@@ -186,19 +186,19 @@ index dfc927b..983d612 100644
      }
    }
    bool single_subresource = info.mipmap_level_count == 1 && info.array_length == 1 &&
-@@ -611,6 +641,7 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
+@@ -720,6 +750,7 @@ HRESULT CreateDeviceTextureInternal(MTLD3D11Device *pDevice,
    /* ml745: the immediate context resolves streamed uploads through the dxmt
     * Texture, not the D3D wrapper, so the bias must be visible there too. */
    texture->setMipBias(mip_bias);
 +  texture->setBCHalfRes(bc_half_res);
  
-   auto &initializer = pDevice->GetDXMTDevice().queue().initializer;
- 
+   MTL_DXGI_FORMAT_DESC format_desc;
+   MTLQueryDXGIFormat(pDevice->GetMTLDevice(), finalDesc.Format, format_desc);
 diff --git a/src/dxmt/dxmt_resource_initializer.cpp b/src/dxmt/dxmt_resource_initializer.cpp
-index ec69d48..d05e69b 100644
+index fd3351e..f23e32d 100644
 --- a/src/dxmt/dxmt_resource_initializer.cpp
 +++ b/src/dxmt/dxmt_resource_initializer.cpp
-@@ -565,9 +565,19 @@ ResourceInitializer::initWithData(
+@@ -587,9 +587,19 @@ ResourceInitializer::initWithData(
    if (bc_kind && !is_3d_tex && !device_.supportsBCTextureCompression()) {
      const uint32_t out_texel = bc_decode_texel_size(bc_kind);
      const size_t out_bytes = (size_t)width_sub * height_sub * out_texel;
@@ -219,7 +219,7 @@ index ec69d48..d05e69b 100644
        data = decoded.get();
        block_size = 1u;                 /* decoded output is not block-compressed */
        texel_size = out_texel;
-@@ -578,10 +588,16 @@ ResourceInitializer::initWithData(
+@@ -600,10 +610,16 @@ ResourceInitializer::initWithData(
          "?", "?", "?", "?", "?", "?", "BC4s", "BC5s"
        };
        static unsigned n;
@@ -238,10 +238,10 @@ index ec69d48..d05e69b 100644
      } else {
        ERR("[bc-decode] ml654 OOM decoding ", width_sub, "x", height_sub, " — upload skipped");
 diff --git a/src/dxmt/dxmt_texture.hpp b/src/dxmt/dxmt_texture.hpp
-index 849641d..b3c9ae0 100644
+index 44ac723..7b558d3 100644
 --- a/src/dxmt/dxmt_texture.hpp
 +++ b/src/dxmt/dxmt_texture.hpp
-@@ -187,6 +187,12 @@ public:
+@@ -251,6 +251,12 @@ public:
     * correct. */
    uint32_t mipBias() const { return mip_bias_; }
    void setMipBias(uint32_t bias) { mip_bias_ = bias; }
@@ -254,9 +254,9 @@ index 849641d..b3c9ae0 100644
    /* ml1252: PHYSICAL levels a mipClampBC copy could not fill (its source level
     * was clamped away). Bit n = level n, any slice. Sampling skips a lost level
     * at the top (see TextureMetadata's caller) and UpdateTexture refills it from
-@@ -309,6 +315,7 @@ private:
+@@ -381,6 +387,7 @@ private:
  
-   WMTTextureInfo info_;
+   WMTTextureInfo info_ = {};
    uint32_t mip_bias_ = 0;          /* ml745, see mipBias() */
 +  bool bc_half_res_ = false;       /* ml2001, see bcHalfRes() */
    std::atomic<uint32_t> lost_levels_{0}; /* ml1252, see lostLevels() */

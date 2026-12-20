@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Wine Linux engine, written by @twentyrru (github.com/User-8753102/madeira-linux). See THIRD-PARTY-NOTICES.md.
 import Foundation
 
 struct LinuxSwapPolicy: Equatable {
@@ -27,5 +29,16 @@ enum LinuxSwapSettings {
         guard let attributes = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
               let count = attributes[.systemFreeSize] as? NSNumber else { return nil }
         return max(0, count.int64Value)
+    }
+}
+
+/// Settings › Runtimes › Wine Linux › Donated memory (DonorPool.m, LKD_SWAP_DONOR in LKD).
+enum LinuxDonorSettings {
+    static let key = "madeira.obeliskLinux.donorGiB"
+    static let choices = [0, 2, 4, 6]
+    struct Choice { let gibibytes: Int; var mebibytes: Int { gibibytes * 1024 } }
+    static func selected(in defaults: UserDefaults = .standard) -> Choice {
+        let value = (defaults.object(forKey: key) as? NSNumber)?.intValue ?? 0
+        return Choice(gibibytes: choices.contains(value) ? value : 0)
     }
 }

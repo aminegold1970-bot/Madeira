@@ -1,13 +1,13 @@
 diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
-index 8592f89..5bd41ff 100644
+index b01e7ec..b42e70b 100644
 --- a/src/winemetal/unix/winemetal_unix.c
 +++ b/src/winemetal/unix/winemetal_unix.c
-@@ -1318,6 +1318,709 @@ _MTLDevice_minimumLinearTextureAlignmentForPixelFormat(void *obj) {
+@@ -1671,6 +1671,742 @@ _MTLDevice_minimumLinearTextureAlignmentForPixelFormat(void *obj) {
    return STATUS_SUCCESS;
  }
  
 +
-+/* The Metal source of dxmt_command.metal (dxmt pin 3d62913) as a string,
++/* The Metal source of dxmt_command.metal (dxmt pin 1b132ed) as a string,
 + * for the iOS 16.5/A13 fallback below. Kept in the patch so the unix
 + * winemetal build needs no extra shader-header include or build-script
 + * change; update it together with dxmt_command.metal if that file moves. */
@@ -16,7 +16,19 @@ index 8592f89..5bd41ff 100644
 +  "#include <metal_texture>\n"
 +  "#include <metal_math>\n"
 +  "\n"
++  "constexpr constant auto kCustomBufferArgumentIndex0 = 30;\n"
++  "constexpr constant auto kCustomBufferArgumentIndex1 = 29;\n"
++  "\n"
++  "constexpr constant auto kPresentFCIndex_BackbufferSizeMatched = 0x100;\n"
++  "constexpr constant auto kPresentFCIndex_BackbufferIsSRGB = 0x103;\n"
++  "constexpr constant auto kPresentFCIndex_HDRPQ = 0x101;\n"
++  "constexpr constant auto kPresentFCIndex_WithHDRMetadata = 0x102;\n"
++  "constexpr constant auto kPresentFCIndex_BackbufferIsMS = 0x104;\n"
++  "constexpr constant auto kPresentFCIndex_GammaEnabled = 0x105;\n"
++  "\n"
++  "\n"
 +  "using namespace metal;\n"
++  "using namespace dxmt;\n"
 +  "\n"
 +  "[[kernel]] void clear_texture_1d_uint(\n"
 +  "    texture1d<uint, access::read_write> tex [[texture(0)]],\n"
@@ -204,19 +216,19 @@ index 8592f89..5bd41ff 100644
 +  "}\n"
 +  "\n"
 +  "[[fragment]] float4 fs_clear_rt_float(\n"
-+  "  constant float4& clear_value [[buffer(0)]]\n"
++  "  constant float4& clear_value [[buffer(kCustomBufferArgumentIndex0)]]\n"
 +  ") {\n"
 +  "  return clear_value;\n"
 +  "}\n"
 +  "\n"
 +  "[[fragment]] uint4 fs_clear_rt_uint(\n"
-+  "  constant float4& clear_value [[buffer(0)]]\n"
++  "  constant float4& clear_value [[buffer(kCustomBufferArgumentIndex0)]]\n"
 +  ") {\n"
 +  "  return (uint4)clear_value;\n"
 +  "}\n"
 +  "\n"
 +  "[[fragment]] int4 fs_clear_rt_sint(\n"
-+  "  constant float4& clear_value [[buffer(0)]]\n"
++  "  constant float4& clear_value [[buffer(kCustomBufferArgumentIndex0)]]\n"
 +  ") {\n"
 +  "  return (int4)clear_value;\n"
 +  "}\n"
@@ -226,7 +238,7 @@ index 8592f89..5bd41ff 100644
 +  "};\n"
 +  "\n"
 +  "[[fragment]] depth_out fs_clear_rt_depth (\n"
-+  "  constant float4& clear_value [[buffer(0)]]\n"
++  "  constant float4& clear_value [[buffer(kCustomBufferArgumentIndex0)]]\n"
 +  ") {\n"
 +  "  return {clear_value.x};\n"
 +  "}\n"
@@ -239,7 +251,7 @@ index 8592f89..5bd41ff 100644
 +  "[[vertex]] present_data vs_present_quad(ushort id [[vertex_id]]) {\n"
 +  "  present_data output;\n"
 +  "  float2 uv = float2((id << 1) & 2, id & 2);\n"
-+  "\toutput.position = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);\n"
++  "	output.position = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);\n"
 +  "  output.uv = uv;\n"
 +  "  return output;\n"
 +  "}\n"
@@ -306,7 +318,7 @@ index 8592f89..5bd41ff 100644
 +  "  float2 src_uv_size;\n"
 +  "};\n"
 +  "\n"
-+  "// Fullscreen quad in NDC; uv is [0,1]\u00b2 that the fragment stage maps\n"
++  "// Fullscreen quad in NDC; uv is [0,1]² that the fragment stage maps\n"
 +  "// onto the metadata sub-rect. Computing the sub-rect mapping in the\n"
 +  "// fragment stage avoids needing setVertexBytes (which winemetal's\n"
 +  "// encoder API doesn't expose; only setFragmentBytes), so the\n"
@@ -372,13 +384,6 @@ index 8592f89..5bd41ff 100644
 +  "  return E * pqdiff_LwLb + pq_Lb;\n"
 +  "}\n"
 +  "\n"
-+  "constexpr constant uint kPresentFCIndex_BackbufferSizeMatched = 0x100;\n"
-+  "constexpr constant uint kPresentFCIndex_BackbufferIsSRGB = 0x103;\n"
-+  "constexpr constant uint kPresentFCIndex_HDRPQ = 0x101;\n"
-+  "constexpr constant uint kPresentFCIndex_WithHDRMetadata = 0x102;\n"
-+  "constexpr constant uint kPresentFCIndex_BackbufferIsMS = 0x104;\n"
-+  "constexpr constant uint kPresentFCIndex_GammaEnabled = 0x105;\n"
-+  "\n"
 +  "constant bool present_backbuffer_size_matched [[function_constant(kPresentFCIndex_BackbufferSizeMatched)]];\n"
 +  "constant bool present_backbuffer_is_srgb [[function_constant(kPresentFCIndex_BackbufferIsSRGB)]];\n"
 +  "constant bool present_hdr_pq [[function_constant(kPresentFCIndex_HDRPQ)]];\n"
@@ -436,7 +441,7 @@ index 8592f89..5bd41ff 100644
 +  "  if (present_with_hdr_metadata) {\n"
 +  "    // tone mapping: BT.2408 EETF + maxRGB\n"
 +  "    float max_content_luminance = meta.max_content_luminance;\n"
-+  "    float min_content_luminance = 1; // in case of divison by 0\n"
++  "    float min_content_luminance = 1; // in case of division by 0\n"
 +  "    float max_display_luminance = meta.max_display_luminance;\n"
 +  "    float min_display_luminance = 0;\n"
 +  "    float3 clamped = clamp(output_rgb, float3(min_content_luminance), float3(max_content_luminance));\n"
@@ -462,7 +467,7 @@ index 8592f89..5bd41ff 100644
 +  "};\n"
 +  "\n"
 +  "struct DXMTTSDispatchMarshal {\n"
-+  "  constant uint2& draw_arguments; // (vertex|index_count, index_count)\n"
++  "  constant uint2& draw_arguments; // (vertex|index_count, instance_count)\n"
 +  "  device DXMTDispatchArguments& dispatch_arguments_out;\n"
 +  "  ulong max_object_threadgroups;\n"
 +  "  ushort control_point_count;\n"
@@ -471,7 +476,7 @@ index 8592f89..5bd41ff 100644
 +  "};\n"
 +  "\n"
 +  "[[vertex]] void ts_draw_arguments_marshal(\n"
-+  "    constant DXMTTSDispatchMarshal* tasks [[buffer(0)]]\n"
++  "    constant DXMTTSDispatchMarshal* tasks [[buffer(kCustomBufferArgumentIndex0)]]\n"
 +  ") {\n"
 +  "  uint index = 0;\n"
 +  "  for(;;) {\n"
@@ -499,7 +504,7 @@ index 8592f89..5bd41ff 100644
 +  "}\n"
 +  "\n"
 +  "struct DXMTGSDispatchMarshal {\n"
-+  "  constant uint2& draw_arguments; // (vertex|index_count, index_count)\n"
++  "  constant uint2& draw_arguments; // (vertex|index_count, instance_count)\n"
 +  "  device DXMTDispatchArguments& dispatch_arguments_out;\n"
 +  "  ulong max_object_threadgroups;\n"
 +  "  uint vertex_count_per_warp;\n"
@@ -507,7 +512,7 @@ index 8592f89..5bd41ff 100644
 +  "};\n"
 +  "\n"
 +  "[[vertex]] void gs_draw_arguments_marshal(\n"
-+  "    constant DXMTGSDispatchMarshal* tasks [[buffer(0)]]\n"
++  "    constant DXMTGSDispatchMarshal* tasks [[buffer(kCustomBufferArgumentIndex0)]]\n"
 +  ") {\n"
 +  "  uint index = 0;\n"
 +  "  for(;;) {\n"
@@ -551,8 +556,8 @@ index 8592f89..5bd41ff 100644
 +  "\n"
 +  "[[fragment]] depth_stencil_out fs_copy_from_buffer_d32s8(\n"
 +  "  present_data input [[stage_in]],\n"
-+  "  device char* buffer [[buffer(0)]],\n"
-+  "  constant linear_texture_desc& desc [[buffer(1)]]\n"
++  "  device char* buffer [[buffer(kCustomBufferArgumentIndex0)]],\n"
++  "  constant linear_texture_desc& desc [[buffer(kCustomBufferArgumentIndex1)]]\n"
 +  ") {\n"
 +  "  depth_stencil_out result;\n"
 +  "  uint2 pos = uint2(input.position.xy);\n"
@@ -566,8 +571,8 @@ index 8592f89..5bd41ff 100644
 +  "\n"
 +  "[[fragment]] depth_stencil_out fs_copy_from_buffer_d24s8(\n"
 +  "  present_data input [[stage_in]],\n"
-+  "  device char* buffer [[buffer(0)]],\n"
-+  "  constant linear_texture_desc& desc [[buffer(1)]]\n"
++  "  device char* buffer [[buffer(kCustomBufferArgumentIndex0)]],\n"
++  "  constant linear_texture_desc& desc [[buffer(kCustomBufferArgumentIndex1)]]\n"
 +  ") {\n"
 +  "  depth_stencil_out result;\n"
 +  "  uint2 pos = uint2(input.position.xy);\n"
@@ -593,7 +598,7 @@ index 8592f89..5bd41ff 100644
 +  "  if (width > pos.x && height > pos.y) {\n"
 +  "    auto dst = reinterpret_cast<device packed_d32s8x24 *>(buffer + buffer_offset);\n"
 +  "    dst->depth = tex_depth.read(pos).x;\n"
-+  "    dst->stencil = tex_stencil.read(pos).y;\n"
++  "    dst->stencil = tex_stencil.read(pos).x;\n"
 +  "  }\n"
 +  "}\n"
 +  "\n"
@@ -611,7 +616,7 @@ index 8592f89..5bd41ff 100644
 +  "  if (width > pos.x && height > pos.y) {\n"
 +  "    auto dst = reinterpret_cast<device uint *>(buffer + buffer_offset);\n"
 +  "    float depth = tex_depth.read(pos).x;\n"
-+  "    uint stencil = tex_stencil.read(pos).y;\n"
++  "    uint stencil = tex_stencil.read(pos).x;\n"
 +  "    *dst = (uint(0xffffff * clamp(depth, 0.0, 1.0)) & 0xffffff) | (stencil << 24);\n"
 +  "  }\n"
 +  "}\n"
@@ -644,6 +649,18 @@ index 8592f89..5bd41ff 100644
 +  "  tex.write(meta.value, meta.offset + pos.xy, pos.z);\n"
 +  "}\n"
 +  "\n"
++  "[[kernel]] void cs_clear_texture3d_float(\n"
++  "    texture3d<float, access::write> tex [[texture(0)]],\n"
++  "    constant DXMTClearFloatMetadata& meta [[buffer(1)]],\n"
++  "    uint2 pos [[thread_position_in_grid]]\n"
++  ") {\n"
++  "  auto depth = tex.get_depth();\n"
++  "  for (uint i = 0; i < depth; i++) {\n"
++  "    uint2 final_pos = meta.offset + pos;\n"
++  "    tex.write(meta.value, uint3(final_pos.x, final_pos.y, i));\n"
++  "  }\n"
++  "}\n"
++  "\n"
 +  "[[kernel]] void cs_clear_texture2d_uint(\n"
 +  "    texture2d<uint, access::write> tex [[texture(0)]],\n"
 +  "    constant DXMTClearUintMetadata& meta [[buffer(1)]],\n"
@@ -658,6 +675,18 @@ index 8592f89..5bd41ff 100644
 +  "    uint3 pos [[thread_position_in_grid]]\n"
 +  ") {\n"
 +  "  tex.write(meta.value, meta.offset + pos.xy, pos.z);\n"
++  "}\n"
++  "\n"
++  "[[kernel]] void cs_clear_texture3d_uint(\n"
++  "    texture3d<uint, access::write> tex [[texture(0)]],\n"
++  "    constant DXMTClearUintMetadata& meta [[buffer(1)]],\n"
++  "    uint2 pos [[thread_position_in_grid]]\n"
++  ") {\n"
++  "  auto depth = tex.get_depth();\n"
++  "  for (uint i = 0; i < depth; i++) {\n"
++  "    uint2 final_pos = meta.offset + pos;\n"
++  "    tex.write(meta.value, uint3(final_pos.x, final_pos.y, i));\n"
++  "  }\n"
 +  "}\n"
 +  "\n"
 +  "[[kernel]] void cs_clear_tbuffer_float(\n"
@@ -707,15 +736,19 @@ index 8592f89..5bd41ff 100644
 +  "  float2 hi_mv_pixel = hi_mv * mv_scale;\n"
 +  "  float2 lo_mv_pixel = hi_mv_pixel * scale;\n"
 +  "  downscaled.write(lo_mv_pixel.xyxy, pos); \n"
++  "}\n"
++  "\n"
++  "[[kernel]] void tile_barrier(ushort2 pos [[thread_position_in_threadgroup]]) {\n"
++  "  // empty\n"
 +  "}\n";
 +
  static NTSTATUS
- _MTLDevice_newLibrary(void *obj) {
+ CREATES(_MTLDevice_newLibrary)(void *obj) {
    struct unixcall_mtldevice_newlibrary *params = obj;
-@@ -1357,6 +2060,42 @@ _MTLDevice_newLibrary(void *obj) {
+@@ -1710,6 +2446,44 @@ CREATES(_MTLDevice_newLibrary)(void *obj) {
    NSError *err = NULL;
    params->ret_library = (obj_handle_t)[device newLibraryWithData:(dispatch_data_t)params->data error:&err];
-   params->ret_error = (obj_handle_t)err;
+   params->ret_error = (obj_handle_t)[err retain];
 +#if defined(__APPLE__)
 +  /* iPhone12,8 / iOS 16.5 (build 9 and 10): a prebuilt dxmt_command.metallib
 +   * made by a newer Xcode can be rejected by the device runtime with
@@ -741,12 +774,14 @@ index 8592f89..5bd41ff 100644
 +      [opts release];
 +      if (src_lib != nil && src_err == NULL) {
 +        fprintf(stderr, "[dxmt-metal] prebuilt command library rejected; compiled embedded dxmt_command.metal source instead\n");
++        [err release];
 +        params->ret_library = (obj_handle_t)src_lib;
 +        params->ret_error = 0;
 +        return STATUS_SUCCESS;
 +      }
 +      if (src_err != NULL) {
-+        params->ret_error = (obj_handle_t)src_err;
++        [err release];
++        params->ret_error = (obj_handle_t)[src_err retain];
 +        return STATUS_SUCCESS;
 +      }
 +    }

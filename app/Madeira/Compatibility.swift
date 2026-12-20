@@ -76,3 +76,79 @@ struct LiquidMetalCompat: ViewModifier {
         }
     }
 }
+
+extension View {
+    /// Two-value `onChange` (the old and new value) on iOS 16.4: the
+    /// two-parameter SwiftUI overload is only available from iOS 17.
+    func onChangeCompat<V: Equatable>(of value: V, _ action: @escaping (V, V) -> Void) -> some View {
+        modifier(OnChangeCompatModifier(value: value, action: action))
+    }
+}
+
+struct OnChangeCompatModifier<V: Equatable>: ViewModifier {
+    let value: V
+    let action: (V, V) -> Void
+    @State private var previous: V
+
+    init(value: V, action: @escaping (V, V) -> Void) {
+        self.value = value
+        self.action = action
+        _previous = State(initialValue: value)
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: value) { new in
+            let old = previous
+            previous = new
+            action(old, new)
+        }
+    }
+}
+
+extension View {
+    /// `ScrollView.contentMargins(.top, …)` is iOS 17. On iOS 16 the default top
+    /// margin stays as it is.
+    @ViewBuilder
+    func compatScrollContentTopMargin(_ length: CGFloat) -> some View {
+        if #available(iOS 17.0, *) {
+            contentMargins(.top, length, for: .scrollContent)
+        } else {
+            self
+        }
+    }
+
+    /// `ScrollView.contentMargins(.bottom, …)` is iOS 17. On iOS 16 a clear
+    /// safe-area inset reserves the same room for the floating controls.
+    @ViewBuilder
+    func compatScrollContentBottomMargin(_ length: CGFloat) -> some View {
+        if #available(iOS 17.0, *) {
+            contentMargins(.bottom, length, for: .scrollContent)
+        } else if length > 0 {
+            safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: length) }
+        } else {
+            self
+        }
+    }
+
+    /// `onGeometryChange(for:…)` is iOS 18. On iOS 16 a background
+    /// GeometryReader reports the same transformed value when it changes.
+    func onGeometryChangeCompat<Value: Equatable>(for type: Value.Type, _ transform: @escaping (GeometryProxy) -> Value, action: @escaping (Value) -> Void) -> some View {
+        modifier(GeometryChangeCompatModifier(transform: transform, action: action))
+    }
+}
+
+struct GeometryChangeCompatModifier<Value: Equatable>: ViewModifier {
+    let transform: (GeometryProxy) -> Value
+    let action: (Value) -> Void
+
+    func body(content: Content) -> some View {
+        content.background(
+            GeometryReader { proxy in
+                let value = transform(proxy)
+                Color.clear
+                    .onAppear { action(value) }
+                    .onChange(of: value) { new in action(new) }
+            }
+        )
+    }
+}

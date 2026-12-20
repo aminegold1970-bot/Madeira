@@ -3,18 +3,19 @@
 # Copyright 2026 ft7t8drgwf-wq
 # Madeira Converter Exception: see LICENSE-EXCEPTION.md
 """Indexed Direct3D 9 draws store only the index bytes they read
-(build/dxmt-patches/0001-d3d9-index-range-per-draw.patch).
+(dxmt/src/d3d9/d3d9_buffer.cpp, in the pinned dxmt 1b132ed).
 
 DXMT's 32-bit Direct3D 9 path hands the game a host mirror of each index
 buffer and, before every draw after a write lock (and before every draw while
 a lock is held), renamed the buffer and copied the whole mirror into it. An
 engine that keeps one big index buffer mapped while it draws, or locks a little
-of it before each draw, spends its render thread in that copy. The patch makes
-the draw store only its StartIndex .. StartIndex + count bytes, renaming only
-after a write lock without NOOVERWRITE.
+of it before each draw, spends its render thread in that copy. The feature
+(formerly build/dxmt-patches/0001-d3d9-index-range-per-draw.patch, now in the
+dxmt pin) makes the draw store only its StartIndex .. StartIndex + count bytes,
+renaming only after a write lock without NOOVERWRITE.
 
-Checks the patch's text, that every dxmt patch applies in order on the pinned
-dxmt, and then compiles the patched refreshRange, renameBeforeStore,
+Checks the pinned source's text, that every dxmt patch applies in order on the
+pinned dxmt, and then compiles the patched refreshRange, renameBeforeStore,
 indexRangeEnabled/noteIndexRangeStore and the Lock bookkeeping out of the
 patched source against fakes and runs them:
 - random lock / write / draw sequences in which the GPU runs every recorded
@@ -34,8 +35,6 @@ import shutil, subprocess, sys, tempfile
 
 root = Path(__file__).resolve().parents[2]
 patches = root / 'build/dxmt-patches'
-patch_path = patches / '0001-d3d9-index-range-per-draw.patch'
-patch = patch_path.read_text(encoding='utf-8')
 catalog = (root / 'app/Madeira/ConfigCatalog.generated.swift').read_text(encoding='utf-8')
 gen = (root / 'build/tools/gen-config-catalog.py').read_text(encoding='utf-8')
 failures = 0
@@ -48,24 +47,6 @@ def check(condition, label):
         failures += 1
 
 
-files = sorted(l.split(' b/')[-1] for l in patch.splitlines() if l.startswith('diff --git'))
-check(files == ['src/d3d9/d3d9_buffer.cpp', 'src/d3d9/d3d9_buffer.hpp',
-                'src/d3d9/d3d9_device.cpp', 'src/d3d9/d3d9_device.hpp'],
-      'touches the d3d9 buffer and device files only')
-added = '\n'.join(l[1:] for l in patch.splitlines() if l.startswith('+') and not l.startswith('+++'))
-removed = '\n'.join(l[1:] for l in patch.splitlines() if l.startswith('-') and not l.startswith('---'))
-check('env::getEnvVar("MADEIRA_D3D9_INDEX_RANGE") != "0"' in added, 'MADEIRA_D3D9_INDEX_RANGE=0 turns it off, on by default')
-check('void refreshRange(UINT begin, UINT end);' in added and 'MTLD3D9IndexBuffer::refreshRange(UINT begin, UINT end)' in added,
-      'the index buffer gets refreshRange')
-check('BuildDrawCapture(UINT ib_begin = 0, UINT ib_end = UINT_MAX);' in added,
-      'BuildDrawCapture refreshes everything by default, as before')
-check(added.count('draw.cap = BuildDrawCapture(0, 0);') == 8,
-      'the eight draws that read no bound index buffer store none of it')
-check('draw.cap = BuildDrawCapture(static_cast<UINT>(ib_begin), static_cast<UINT>(ib_end));' in added
-      and 'uint64_t(StartIndex) * ib_index_size' in added and 'uint64_t(index_count) * ib_index_size' in added,
-      'DrawIndexedPrimitive passes the bytes it reads, in 64-bit arithmetic')
-check('if (ib_begin == 0 && ib_end == UINT_MAX)\n      m_indexBuffer->refreshWholeMirror();\n    else\n      m_indexBuffer->refreshRange(ib_begin, ib_end);' in added,
-      'BuildDrawCapture picks whole or range')
 check('ConfigOption(key: "env.MADEIRA_D3D9_INDEX_RANGE"' in catalog and '"env.MADEIRA_D3D9_INDEX_RANGE": {' in gen,
       'catalog lists env.MADEIRA_D3D9_INDEX_RANGE')
 
@@ -387,7 +368,7 @@ def compile_and_run(folder, name, text):
 
 dxmt = root / 'dxmt'
 if not (dxmt / 'src/d3d9/d3d9_buffer.cpp').exists() or not shutil.which('git'):
-    print('SKIP: dxmt submodule not checked out, patch not applied or run')
+    print('SKIP: dxmt submodule not checked out, pinned source checks and behavior run skipped')
 else:
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / 'dxmt'
@@ -406,6 +387,24 @@ else:
             check(ok, 'every dxmt patch applies in order on the pinned dxmt')
             if ok:
                 source = (work / 'src/d3d9/d3d9_buffer.cpp').read_text(encoding='utf-8')
+                source_hpp = (work / 'src/d3d9/d3d9_buffer.hpp').read_text(encoding='utf-8')
+                device = (work / 'src/d3d9/d3d9_device.cpp').read_text(encoding='utf-8')
+                device_hpp = (work / 'src/d3d9/d3d9_device.hpp').read_text(encoding='utf-8')
+                check('env::getEnvVar("MADEIRA_D3D9_INDEX_RANGE") != "0"' in source,
+                      'MADEIRA_D3D9_INDEX_RANGE=0 turns it off, on by default')
+                check('void refreshRange(UINT begin, UINT end);' in source_hpp
+                      and 'MTLD3D9IndexBuffer::refreshRange(UINT begin, UINT end)' in source,
+                      'the index buffer has refreshRange')
+                check('BuildDrawCapture(UINT ib_begin = 0, UINT ib_end = UINT_MAX);' in device_hpp,
+                      'BuildDrawCapture refreshes everything by default, as before')
+                check(device.count('draw.cap = BuildDrawCapture(0, 0);') == 8,
+                      'the eight draws that read no bound index buffer store none of it')
+                check('draw.cap = BuildDrawCapture(static_cast<UINT>(ib_begin), static_cast<UINT>(ib_end));' in device
+                      and 'uint64_t(StartIndex) * ib_index_size' in device
+                      and 'uint64_t(index_count) * ib_index_size' in device,
+                      'DrawIndexedPrimitive passes the bytes it reads, in 64-bit arithmetic')
+                check('if (ib_begin == 0 && ib_end == UINT_MAX)\n      m_indexBuffer->refreshWholeMirror();\n    else\n      m_indexBuffer->refreshRange(ib_begin, ib_end);' in device,
+                      'BuildDrawCapture picks whole or range')
                 helpers_start = source.index('bool\nindexRangeEnabled() {')
                 helpers = source[helpers_start:source.index('IndexRangeStats g_indexRangeStats;\n') +
                                  len('IndexRangeStats g_indexRangeStats;\n')]
@@ -422,10 +421,13 @@ else:
                     head = 'void\n' + name + '::refreshWholeMirror() {'
                     check(extract(source, head) == extract(pinned, head), name + '::refreshWholeMirror is unchanged')
                 folder = Path(tmp)
-                check(compile_and_run(folder, 'range', FIXTURE_HEAD + body + FIXTURE_TAIL),
-                      'every recorded draw reads the bytes it was recorded with; stores stay per draw')
-                check(compile_and_run(folder, 'off', FIXTURE_HEAD + body + OFF_MAIN),
-                      'MADEIRA_D3D9_INDEX_RANGE=0 refreshes the whole buffer instead')
+                if not any(shutil.which(c) for c in ('c++', 'clang++', 'g++')):
+                    print('SKIP: no C++ compiler; behavior fixture not compiled')
+                else:
+                    check(compile_and_run(folder, 'range', FIXTURE_HEAD + body + FIXTURE_TAIL),
+                          'every recorded draw reads the bytes it was recorded with; stores stay per draw')
+                    check(compile_and_run(folder, 'off', FIXTURE_HEAD + body + OFF_MAIN),
+                          'MADEIRA_D3D9_INDEX_RANGE=0 refreshes the whole buffer instead')
         finally:
             subprocess.run(['git', 'worktree', 'remove', '--force', str(work)], cwd=dxmt, capture_output=True)
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Wine Linux engine, written by @twentyrru (github.com/User-8753102/madeira-linux). See THIRD-PARTY-NOTICES.md.
 import SwiftUI
 import UIKit
 import QuartzCore
@@ -25,7 +27,7 @@ struct ObeliskLinuxDesktopView: View {
                     .disabled(!session.running)
             } label: {
                 Image(systemName: "line.3.horizontal.circle.fill")
-                    .font(.title2).foregroundStyle(.white.opacity(0.7)).padding(12)
+                    .font(.title2).foregroundColor(.white.opacity(0.7)).padding(12)
             }
         }
         .background(Color.black)
