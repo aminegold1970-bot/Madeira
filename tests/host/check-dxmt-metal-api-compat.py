@@ -25,13 +25,20 @@ assert "[device release]" in added
 # iOS 16.5 dyld aborted launch on the strong MTLResidencySetDescriptor class
 # import even though the @available guard never reaches that branch there.
 added, removed = added_removed("0003-ios16-residency-set-class.patch")
-assert 'objc_lookUpClass("MTLResidencySetDescriptor")' in added
-assert "[[MTLResidencySetDescriptor alloc] init]" in removed
+patch_text = (ROOT / "build/dxmt-patches-ios/0003-ios16-residency-set-class.patch").read_text()
+assert added.count('objc_lookUpClass("MTLResidencySetDescriptor")') == 2
+assert removed.count("[[MTLResidencySetDescriptor alloc] init]") == 2
 assert "[[MTLResidencySetDescriptor alloc] init]" not in added
-assert "[[descriptorClass alloc] init]" in added
+assert added.count("[[descriptorClass alloc] init]") == 2
+# Both winemetal residency-set entry points must be covered: the legacy
+# Madeira slot and the newer Unix-call CREATES wrapper. The dxmt update added
+# the second one while patch 0003 only matched the first, which brought the
+# strong import back into Madeira.debug.dylib.
+assert "CREATES(_MTLDevice_newResidencySet)" in patch_text
+assert "_MadeiraMTLDevice_newResidencySet" in patch_text
 # The guard itself stays as upstream wrote it; only the class reference moves
 # behind a runtime lookup.
-assert "iOS 18.0" in (ROOT / "build/dxmt-patches-ios/0003-ios16-residency-set-class.patch").read_text()
+assert "iOS 18.0" in patch_text
 
 script = (ROOT / "build/dxmt-patches/apply.sh").read_text()
 ios_build = (ROOT / "build/dxmt-ios/build.sh").read_text()

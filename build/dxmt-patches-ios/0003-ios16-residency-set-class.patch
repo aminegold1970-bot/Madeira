@@ -1,8 +1,35 @@
 diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_unix.c
-index 8592f89..8f39548 100644
+index 26abe0d..1bc3648 100644
 --- a/src/winemetal/unix/winemetal_unix.c
 +++ b/src/winemetal/unix/winemetal_unix.c
-@@ -7558,11 +7558,18 @@ _MTLDevice_newResidencySet(void *obj) {
+@@ -7286,11 +7286,22 @@ CREATES(_MTLDevice_newResidencySet)(void *obj) {
+     return STATUS_SUCCESS;
+   }
+   NSError *err = NULL;
+-  MTLResidencySetDescriptor *descriptor = [[MTLResidencySetDescriptor alloc] init];
+-  descriptor.initialCapacity = params->init_capacity;
+-  params->ret_set = (obj_handle_t)[(id<MTLDevice>)params->device newResidencySetWithDescriptor:descriptor error:&err];
++  params->ret_error = 0;
++  params->ret_set = 0;
++  /* MTLResidencySetDescriptor is iOS 18 / macOS 15. Naming the class in a
++   * message send makes it a strong Objective-C class import, which aborts app
++   * launch on older supported iOS releases even though this branch is not
++   * reached there. Look the class up at runtime instead. */
++  if (@available(iOS 18.0, macOS 15.0, *)) {
++    Class descriptorClass = objc_lookUpClass("MTLResidencySetDescriptor");
++    if (descriptorClass) {
++      id descriptor = [[descriptorClass alloc] init];
++      ((void (*)(id, SEL, NSUInteger))objc_msgSend)(descriptor, @selector(setInitialCapacity:), (NSUInteger)params->init_capacity);
++      params->ret_set = (obj_handle_t)[(id<MTLDevice>)params->device newResidencySetWithDescriptor:descriptor error:&err];
++      [descriptor release];
++    }
++  }
+   params->ret_error = (obj_handle_t)[err retain];
+-  [descriptor release];
+   return STATUS_SUCCESS;
+ }
+ 
+@@ -9100,11 +9111,18 @@ _MadeiraMTLDevice_newResidencySet(void *obj) {
      return STATUS_SUCCESS;
    }
    params->ret = 0;
