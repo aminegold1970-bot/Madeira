@@ -36,6 +36,15 @@ fi
 rm -rf "$DERIVED" "$DIST/Payload"
 mkdir -p "$DIST"
 
+# The iOS 27 external-display scene accessory API only exists in the iOS 27
+# SDK. This fork builds the app with the Intel runner's Xcode 26 SDK, so only
+# enable that code when the active SDK actually provides the symbols.
+SDK_MAJOR="$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)"
+SWIFT_FLAG=""
+if [[ "${SDK_MAJOR:-0}" -ge 27 ]]; then
+  SWIFT_FLAG="OTHER_SWIFT_FLAGS=-DIOS27_SDK"
+fi
+
 xcodebuild \
   -project "$ROOT/app/Madeira.xcodeproj" \
   -scheme Madeira \
@@ -44,6 +53,7 @@ xcodebuild \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$DERIVED" \
   IPHONEOS_DEPLOYMENT_TARGET=16.4 \
+  ${SWIFT_FLAG} \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY='' \

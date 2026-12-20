@@ -1152,6 +1152,7 @@ final class MetalBackedView: UIView {
 
 /// Apple Pencil Pro squeeze (see "Apple Pencil as a mouse" in MetalBackedView).
 extension MetalBackedView: UIPencilInteractionDelegate {
+    @available(iOS 17.5, *)
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
         // One right click per squeeze, on release.
         guard squeeze.phase == .ended else { return }
@@ -6262,7 +6263,7 @@ struct MappingPanel: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Button options")
                     .font(hig ? .footnote.weight(.semibold) : .system(size: 10, weight: .semibold))
-                    .foregroundColor(captionStyle)
+                    .foregroundStyle(captionStyle)
                 if ButtonStyleOptions.enabled, control.action.stickKeys == nil, !control.action.isPadStick {
                     HStack {
                         Text("Opacity").font(hig ? .subheadline : .system(size: 12))
@@ -6413,14 +6414,14 @@ struct MappingPanel: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("This game's mouse settings")
                 .font(hig ? .footnote.weight(.semibold) : .system(size: 10, weight: .semibold))
-                .foregroundColor(captionStyle)
+                .foregroundStyle(captionStyle)
             speedRow("Mouse speed", $speedDraft) { v in store { $0.mouseSpeed = v } }
             speedRow("Stick speed", $stickSpeedDraft) { v in store { $0.stickMouseSpeed = v } }
             toggleRow("Invert Y", game.mouseInvertY ?? false) { v in store { $0.mouseInvertY = v ? true : nil } }
             toggleRow("Swap left and right", game.mouseSwapButtons ?? false) { v in store { $0.mouseSwapButtons = v ? true : nil } }
             Text("Applies next time the game starts.")
                 .font(hig ? .footnote : .system(size: 10))
-                .foregroundColor(captionStyle)
+                .foregroundStyle(captionStyle)
         }
         .foregroundColor(.white)
         .onAppear {
@@ -6458,7 +6459,7 @@ struct MappingPanel: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text("Controller button for this action (keyboard & mouse mode)")
                 .font(hig ? .footnote.weight(.semibold) : .system(size: 10, weight: .semibold))
-                .foregroundColor(captionStyle)
+                .foregroundStyle(captionStyle)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: hig ? 56 : 48), spacing: 6)], spacing: 6) {
                 ForEach(names, id: \.self) { name in
                     let on = control.padBinding == name
@@ -6482,7 +6483,7 @@ struct MappingPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(hig ? .footnote.weight(.semibold) : .system(size: 10, weight: .semibold))
-                .foregroundColor(captionStyle)
+                .foregroundStyle(captionStyle)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: hig ? 56 : 48), spacing: 6)], spacing: 6) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                     chip(it.0, it.1)

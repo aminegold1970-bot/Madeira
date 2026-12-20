@@ -175,6 +175,7 @@ enum ExternalDisplay {
 
     @MainActor static func registerAccessory(in scene: UIWindowScene) {
         guard enabled, registration == nil else { return }
+#if IOS27_SDK
         guard #available(iOS 27.0, *) else {
             LogStore.shared.log("[display] TV accessory not registered: iOS below 27")
             return
@@ -187,6 +188,9 @@ enum ExternalDisplay {
         cfg.delegateClass = ExternalDisplaySceneDelegate.self
         registration = vc.registerSceneAccessory(UISceneAccessory.externalNonInteractive(sceneConfiguration: cfg))
         LogStore.shared.log("[display] TV accessory registered (iOS 27)")
+#else
+        LogStore.shared.log("[display] TV accessory not registered: built with an SDK below iOS 27")
+#endif
     }
 
     /// An external-display scene that connected before the delegate handled it.
