@@ -134,10 +134,21 @@ with tempfile.TemporaryDirectory(prefix='madeira-app-link-') as folder:
     #include <stdint.h>
     #define WINAPI
     typedef void *HANDLE;
+    typedef unsigned int DWORD;
     typedef struct { int value; } PEB;
     typedef struct { PEB *Peb; struct { HANDLE UniqueProcess, UniqueThread; } ClientId; } TEB;
     static _Thread_local TEB *active_teb;
     static TEB *NtCurrentTeb(void) { return active_teb; }
+    #define ULongToHandle(x) ((HANDLE)(uintptr_t)(x))
+    static PEB *peb;
+    static DWORD pid;
+    struct thread_data { HANDLE tid; };
+    static struct thread_data *get_thread_data(void)
+    {
+        static _Thread_local struct thread_data data;
+        data.tid = active_teb ? active_teb->ClientId.UniqueThread : NULL;
+        return &data;
+    }
     ''' + '\n'.join(function(env_source, head) for head in heads) + '''
     static void *check_guest(void *arg)
     {
