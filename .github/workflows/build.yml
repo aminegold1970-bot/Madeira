@@ -367,6 +367,11 @@ jobs:
         run: bash tools/build/ci-input-key.sh
       - id: pins
         run: echo "wine=$(git rev-parse HEAD:wine)" >> "$GITHUB_OUTPUT"
+      # The wine-host cache restores wine/build-macos and wine/build-arm64ec.
+      # Clone the wine submodule first: a populated wine/ directory makes
+      # `git submodule update --init wine` fail on a cache hit.
+      - name: Fetch the Wine submodule source
+        run: git submodule update --init --depth 1 wine
       - uses: actions/cache@v4
         with:
           key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
@@ -380,7 +385,6 @@ jobs:
       - name: Build Wine host headers and tools
         run: |
           source tools/build/ci-host-env.bash
-          git submodule update --init --depth 1 wine
           tools/build/setup-llvm-mingw.sh
           tools/build/build-wine.sh
       - name: Stage Wine host outputs
