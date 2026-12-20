@@ -195,6 +195,8 @@ with tempfile.TemporaryDirectory(prefix='madeira-app-link-') as folder:
     }
     static BOOL madeira_d3d12_vkd3d_wanted(void) { return wants_d3d; }
     static BOOL madeira_d3d11_dxvk_wanted(void) { return wants_d3d; }
+    void *madeira_vkbc_wrap_sym(const char *name, void *ptr) { (void)name; return ptr; }
+    void *madeira_vkgpu_wrap_sym(const char *name, void *ptr) { (void)name; return ptr; }
     #if MADEIRA_MOLTENVK
     void *madeira_vulkan_symbol(const char *name) { assert(!strcmp(name, "probe")); return (void *)42; }
     #endif
