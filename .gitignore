@@ -236,3 +236,6 @@ __pycache__/
 .local/
 app/Madeira/obelisk-guestfiles/
 app/Madeira/obelisk-guestfiles.stage/
+
+# OpenAL Soft: built by build/openal-soft/build.sh
+app/Madeira/openal/
