@@ -20,9 +20,12 @@ def targets(arch, names=None):
     modules = {}
     for category in ('dlls', 'programs'):
         for makefile in (ROOT / 'wine' / category).glob('*/Makefile.in'):
-            match = re.search(r'^MODULE\s*=\s*(\S+)', makefile.read_text(), re.M)
+            text = makefile.read_text()
+            match = re.search(r'^MODULE\s*=\s*(\S+)', text, re.M)
             if match:
-                modules[match[1].lower()] = (makefile.parent.name, category, match[1])
+                enabled = re.search(r'^ENABLE_ARCHS\s*=\s*(.*)$', text, re.M)
+                archs = enabled[1].split() if enabled else None
+                modules[match[1].lower()] = (makefile.parent.name, category, match[1], archs)
     result = []
     farm = ROOT / f'app/Madeira/{arch}-windows'
     if names is None:
@@ -40,7 +43,9 @@ def targets(arch, names=None):
             if dest.suffix.lower() in {'.exe', '.tlb', '.source'} or name.startswith('.'):
                 continue  # versioned test programs, type libraries and binary provenance sidecars
             raise ValueError(f'No source owner for {dest.relative_to(ROOT)}')
-        directory, category, module = modules[source]
+        directory, category, module, archs = modules[source]
+        if archs is not None and arch not in archs:
+            continue  # Wine builds this module only for the listed architectures (crtdll is i386-only)
         result.append((f'{category}/{directory}/{arch}-windows/{module}', dest.name, directory))
     if not result:
         raise ValueError(f'No Wine targets selected for {arch}')
