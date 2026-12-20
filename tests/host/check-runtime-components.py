@@ -176,6 +176,7 @@ class RuntimeTests(unittest.TestCase):
         for name in ['ntdll', 'kernelbase', 'explorerframe', 'wow64', 'wow64win']:
             self.write(f'wine/dlls/{name}/Makefile.in', f'MODULE = {name}.dll\n'.encode())
         (self.root / 'app/Madeira/arm64ec-windows/explorerframe.dll').unlink()
+        self.write('app/Madeira/arm64ec-windows/madeira_d3d12.dll.source', b'78ca5bd72121ed5b\n')
         self.assertIn(('dlls/explorerframe/arm64ec-windows/explorerframe.dll',
                        'explorerframe.dll', 'explorerframe'), targets.targets('arm64ec'))
         selected = targets.targets('arm64ec', {'kernelbase.dll'})

@@ -37,8 +37,8 @@ def targets(arch, names=None):
         # farm files installed under another name than their Wine module's (build-modules.sh)
         source = {'d3d9-wined3d.dll': 'd3d9.dll', 'dbgcore-optin.dll': 'dbgcore.dll'}.get(name, name)
         if source not in modules:
-            if dest.suffix.lower() in {'.exe', '.tlb'} or name.startswith('.'):
-                continue  # versioned test programs and type libraries
+            if dest.suffix.lower() in {'.exe', '.tlb', '.source'} or name.startswith('.'):
+                continue  # versioned test programs, type libraries and binary provenance sidecars
             raise ValueError(f'No source owner for {dest.relative_to(ROOT)}')
         directory, category, module = modules[source]
         result.append((f'{category}/{directory}/{arch}-windows/{module}', dest.name, directory))

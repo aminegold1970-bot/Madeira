@@ -248,7 +248,13 @@ jobs:
   runtime:
     needs: [plan, llvm]
     if: needs.plan.outputs.reuse != 'true'
-    runs-on: macos-26-intel
+    # KosmicKrisp's host toolchain needs LLVM 21 and SPIRV-Tools. Homebrew no
+    # longer ships Intel bottles for those formulae, so building them on the
+    # Intel runner would compile LLVM from source and fail on Tier 3 downloads.
+    # Run only that component on the arm64 macOS 26 image, where bottles exist;
+    # its cross-compiled output is cached and reused on Intel like every other
+    # runtime component.
+    runs-on: ${{ matrix.component == 'kosmickrisp' && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -288,7 +294,23 @@ jobs:
           name: native-llvm-${{ needs.plan.outputs.sdk }}
           path: toolchains
       - name: Build or verify runtime component
-        run: python3 tools/build/runtime-components.py build '${{ matrix.component }}'
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/runtime-${{ matrix.component }}.log"
+          for attempt in 1 2 3; do
+            set +e
+            python3 tools/build/runtime-components.py build '${{ matrix.component }}' 2>&1 | tee "$log"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -qiE 'RPC failed|curl 56|early EOF|Operation timed out|Failed to download|Could not resolve host|Connection reset|unexpected disconnect|remote end hung up unexpectedly|The requested URL returned error|TLS handshake timeout' "$log"; then
+              exit "$status"
+            fi
+            echo "runtime ${{ matrix.component }}: transient network failure; retrying (attempt $((attempt + 1))/3)" >&2
+            sleep $((attempt * 10))
+          done
       # Each completed component survives a failure in another component or app.
       - uses: actions/upload-artifact@v4
         with:
