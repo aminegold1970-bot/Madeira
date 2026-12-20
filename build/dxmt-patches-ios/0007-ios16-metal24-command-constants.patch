@@ -1,0 +1,12 @@
+diff --git a/src/dxmt/dxmt_command_constants.hpp b/src/dxmt/dxmt_command_constants.hpp
+--- a/src/dxmt/dxmt_command_constants.hpp
++++ b/src/dxmt/dxmt_command_constants.hpp
+@@ -1,7 +1,7 @@
+ #pragma once
+ 
+-#ifdef __METAL__
++#if defined(__METAL_VERSION__) || defined(__METAL__)
+ #define CONSTANT constant
+ #else
+ #define CONSTANT
+ #endif
