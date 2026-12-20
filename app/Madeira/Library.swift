@@ -6017,7 +6017,7 @@ struct LibraryHUD: View {
                     if let subtitle { Text(LocalizedStringKey(subtitle)).font(.caption).foregroundColor(.secondary) }
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(.tertiary)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 14).padding(.vertical, 9).contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -6310,7 +6310,7 @@ struct LibraryHUD: View {
                         HStack {
                             Label("Gyro aim & turbo", systemImage: "gyroscope")
                             Spacer()
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(.tertiary)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }

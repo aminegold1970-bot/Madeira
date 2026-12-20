@@ -1473,27 +1473,29 @@ struct NewLookLibraryPage: View {
                 }
             } else if all.isEmpty {
                 // Apple's empty screen, with the next steps (Apple rulebook 16.16).
-                if #available(iOS 17.0, *) {
-                    ContentUnavailableView {
-                        Label(L("Nothing installed yet"), systemImage: "square.grid.2x2")
-                    } description: {
-                        Text("Sign in to a store and install a game, or add a game you copied in.")
-                    } actions: {
-                        NewLookSheetButton(id: "first-stores", title: L("Go to Stores"), symbol: nil, filled: true, action: stores)
-                            .frame(maxWidth: 320)
-                        NewLookSheetButton(id: "add-game", title: L("Add a Game"), symbol: "plus", action: add)
-                            .frame(maxWidth: 320)
+                Group {
+                    if #available(iOS 17.0, *) {
+                        ContentUnavailableView {
+                            Label(L("Nothing installed yet"), systemImage: "square.grid.2x2")
+                        } description: {
+                            Text("Sign in to a store and install a game, or add a game you copied in.")
+                        } actions: {
+                            NewLookSheetButton(id: "first-stores", title: L("Go to Stores"), symbol: nil, filled: true, action: stores)
+                                .frame(maxWidth: 320)
+                            NewLookSheetButton(id: "add-game", title: L("Add a Game"), symbol: "plus", action: add)
+                                .frame(maxWidth: 320)
+                        }
+                    } else {
+                        VStack(spacing: 12) {
+                            Image(systemName: "square.grid.2x2").font(.system(size: 44)).foregroundColor(.secondary)
+                            Text(L("Nothing installed yet")).font(.headline)
+                            Text("Sign in to a store and install a game, or add a game you copied in.").font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
+                            NewLookSheetButton(id: "first-stores", title: L("Go to Stores"), symbol: nil, filled: true, action: stores)
+                                .frame(maxWidth: 320)
+                            NewLookSheetButton(id: "add-game", title: L("Add a Game"), symbol: "plus", action: add)
+                                .frame(maxWidth: 320)
+                        }.frame(maxWidth: .infinity, maxHeight: .infinity).padding()
                     }
-                } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: "square.grid.2x2").font(.system(size: 44)).foregroundColor(.secondary)
-                        Text(L("Nothing installed yet")).font(.headline)
-                        Text("Sign in to a store and install a game, or add a game you copied in.").font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
-                        NewLookSheetButton(id: "first-stores", title: L("Go to Stores"), symbol: nil, filled: true, action: stores)
-                            .frame(maxWidth: 320)
-                        NewLookSheetButton(id: "add-game", title: L("Add a Game"), symbol: "plus", action: add)
-                            .frame(maxWidth: 320)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity).padding()
                 }
                 .padding(.vertical, 12)
             } else {
@@ -2569,7 +2571,7 @@ struct NewLookStepTile: View {
             case .active:
                 ProgressView().accessibilityLabel(L("In progress"))
             case .waiting:
-                Image(systemName: "circle").font(.title3).foregroundColor(.tertiary)
+                Image(systemName: "circle").font(.title3).foregroundStyle(.tertiary)
                     .accessibilityLabel(L("Waiting"))
             case .failed:
                 Image(systemName: "xmark.circle.fill").font(.title3).foregroundColor(.red)
