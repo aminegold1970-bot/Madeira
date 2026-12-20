@@ -35,18 +35,21 @@ for arch in arm64ec aarch64; do
     bash "$R/tools/build/write-macos-native-meson-file.sh" "$N"
     # ntdll/winecrt0/dbghelp import libraries are produced by the Wine targets.
     if [ ! -f "$B/build.ninja" ]; then
-        setup_args=()
         if [ "$arch" = arm64ec ]; then
             # llvm-mingw 20260421's chpe.o and Wine's libwinecrt0.a both define
             # __icall_helper_arm64ec. DXMT's ARM64EC DLLs link the MinGW CRT and
             # libwinecrt0 together, so lld sees both identical thunks.
-            setup_args+=(-Dc_link_args=-Wl,--allow-multiple-definition
-                         -Dcpp_link_args=-Wl,--allow-multiple-definition)
+            # (Avoid empty-array expansion: macOS bash 3.2 rejects it under set -u.)
+            SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson setup "$B" "$R/dxmt" \
+                --cross-file "$X" --native-file "$N" --buildtype release \
+                -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false \
+                -Dc_link_args=-Wl,--allow-multiple-definition \
+                -Dcpp_link_args=-Wl,--allow-multiple-definition
+        else
+            SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson setup "$B" "$R/dxmt" \
+                --cross-file "$X" --native-file "$N" --buildtype release \
+                -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false
         fi
-        SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson setup "$B" "$R/dxmt" \
-            --cross-file "$X" --native-file "$N" --buildtype release \
-            -Dwine_build_path="$W" -Dwine_builtin_dll=true -Denable_nvapi=true -Dbuild_macos_bridge=false \
-            "${setup_args[@]}"
     fi
     SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson compile -C "$B" -j "$JOBS"
     DEST="$R/app/Madeira/$arch-windows"
