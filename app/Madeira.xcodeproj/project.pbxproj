@@ -150,6 +150,8 @@
 		B1000060 /* SigningRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000060 /* SigningRefresh.swift */; };
 		B1000061 /* AppleSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000061 /* AppleSignIn.swift */; };
 		32A5CC0084BB40D3A86FA15B /* Compatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1C7EE8B0804CBA9A68A517 /* Compatibility.swift */; };
+		A1F0C0F1 /* GlassSkin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F0C0F1 /* GlassSkin.swift */; };
+		A1F0C0F2 /* ForkCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F0C0F2 /* ForkCompat.swift */; };
 		B1000041 /* libmadeira_rppairing.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B2000041 /* libmadeira_rppairing.a */; };
 		B1000004 /* madeira-jit.js in Resources */ = {isa = PBXBuildFile; fileRef = B2000004 /* madeira-jit.js */; };
 		B100CA02 /* Give-to-Claude-with-log-and-cfg.txt in Resources */ = {isa = PBXBuildFile; fileRef = B200CA02 /* Give-to-Claude-with-log-and-cfg.txt */; };
@@ -498,6 +500,8 @@
 		B2000060 /* SigningRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SigningRefresh.swift; sourceTree = "<group>"; };
 		B2000061 /* AppleSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSignIn.swift; sourceTree = "<group>"; };
 		7F1C7EE8B0804CBA9A68A517 /* Compatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Compatibility.swift; sourceTree = "<group>"; };
+		A2F0C0F1 /* GlassSkin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassSkin.swift; sourceTree = "<group>"; };
+		A2F0C0F2 /* ForkCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForkCompat.swift; sourceTree = "<group>"; };
 		B2000041 /* libmadeira_rppairing.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libmadeira_rppairing.a; sourceTree = "<group>"; };
 		B2000042 /* MadeiraRPPairing.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MadeiraRPPairing.h; sourceTree = "<group>"; };
 		B2000004 /* madeira-jit.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "madeira-jit.js"; sourceTree = "<group>"; };
@@ -940,6 +944,8 @@
 				B2000060 /* SigningRefresh.swift */,
 				B2000061 /* AppleSignIn.swift */,
 				7F1C7EE8B0804CBA9A68A517 /* Compatibility.swift */,
+				A2F0C0F1 /* GlassSkin.swift */,
+				A2F0C0F2 /* ForkCompat.swift */,
 				B2000042 /* MadeiraRPPairing.h */,
 				B2000004 /* madeira-jit.js */,
 				B200CA02 /* Give-to-Claude-with-log-and-cfg.txt */,
@@ -1485,6 +1491,8 @@
 				B1000060 /* SigningRefresh.swift in Sources */,
 				B1000061 /* AppleSignIn.swift in Sources */,
 				32A5CC0084BB40D3A86FA15B /* Compatibility.swift in Sources */,
+				A1F0C0F1 /* GlassSkin.swift in Sources */,
+				A1F0C0F2 /* ForkCompat.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

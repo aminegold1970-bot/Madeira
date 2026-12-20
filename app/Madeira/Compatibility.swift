@@ -106,6 +106,34 @@ struct OnChangeCompatModifier<V: Equatable>: ViewModifier {
 }
 
 extension View {
+    /// `navigationDestination(item:destination:)` is iOS 17. On iOS 16 the destination
+    /// is pushed with `navigationDestination(isPresented:)` driven by the optional item,
+    /// and popping clears the item.
+    func compatNavigationDestination<Item: Hashable, Destination: View>(item: Binding<Item?>, @ViewBuilder destination: @escaping (Item) -> Destination) -> some View {
+        modifier(NavigationDestinationItemCompat(item: item, destination: destination))
+    }
+}
+
+struct NavigationDestinationItemCompat<Item: Hashable, Destination: View>: ViewModifier {
+    @Binding var item: Item?
+    let destination: (Item) -> Destination
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.navigationDestination(item: $item) { value in destination(value) }
+        } else {
+            content.navigationDestination(isPresented: Binding(
+                get: { item != nil },
+                set: { presented in if !presented { item = nil } }
+            )) {
+                if let item { destination(item) } else { EmptyView() }
+            }
+        }
+    }
+}
+
+extension View {
     /// `ScrollView.contentMargins(.top, …)` is iOS 17. On iOS 16 the default top
     /// margin stays as it is.
     @ViewBuilder

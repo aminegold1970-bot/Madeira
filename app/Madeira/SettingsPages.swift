@@ -201,6 +201,7 @@ struct SettingsPageView: View {
     @State private var sheet: SettingsSheet?
     @State private var refresh = 0
     @ObservedObject private var input = InputSettings.shared
+    @ObservedObject private var liquidMetal = LiquidMetalSetting.shared
     @AppStorage(NewLook.zoomHapticsKey) private var zoomHaptics = true
     /// Appearance › Console look (FluxLook.swift).
     @AppStorage(FluxLook.key) private var consoleLook = true
@@ -226,7 +227,7 @@ struct SettingsPageView: View {
             // B goes back.
             .modifier(NewLookSettingsChrome(embedded: embedded))
             .navigationDestination(isPresented: $padLogs) { deepLogs }
-            .navigationDestination(item: $padLog) { LogViewer(item: $0).padSettingsSubpage() }
+            .compatNavigationDestination(item: $padLog) { LogViewer(item: $0).padSettingsSubpage() }
             .navigationDestination(isPresented: $padTestRun) { AutoTestSettingsView().padSettingsSubpage() }
             .alert("Restart Madeira", isPresented: $restartNotice) {
                 Button("OK", role: .cancel) {}
@@ -326,11 +327,16 @@ struct SettingsPageView: View {
     private var deepLogs: some View {
         Form { LogsSection(padOpen: PadSettingsRows.on ? $padDeepLog : nil) }
             .navigationTitle("Logs")
-            .navigationDestination(item: $padDeepLog) { LogViewer(item: $0).padSettingsSubpage() }
+            .compatNavigationDestination(item: $padDeepLog) { LogViewer(item: $0).padSettingsSubpage() }
             .padSettingsSubpage()
     }
 
     @ViewBuilder private var appearance: some View {
+        Section {
+            Toggle("Liquid metal", isOn: $liquidMetal.on)
+        } footer: {
+            Text("Flowing chrome on the bars and the Desktop button. Off, they use the system's Liquid Glass.")
+        }
         // The Library as a rail of covers and the picked game over the whole page (FluxLook.swift).
         // env.MADEIRA_FLUX_LOOK = 0 takes the look and this row away.
         // ml2260: the Stores tab's Steam Big Picture row; off by default (experimental).

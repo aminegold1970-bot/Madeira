@@ -1194,7 +1194,7 @@ struct PadPushHost: ViewModifier {
             content
                 .environment(\.padPush, box)
                 .onAppear { if box == nil { let page = $page; box = PadPushBox { page.wrappedValue = PadPushPage(view: $0) } } }
-                .navigationDestination(item: $page) { $0.view }
+                .compatNavigationDestination(item: $page) { $0.view }
         } else {
             content
         }
