@@ -641,6 +641,11 @@ struct ItchSettingsSection: View {
         .confirmationDialog("Sign out of itch.io?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { itch.signOut() }
         }
+        // A library refresh that failed after sign-in (or on pull to refresh) must say so;
+        // without this the key is saved, no games arrive and nothing explains why.
+        .alert("itch.io", isPresented: Binding(get: { itch.error != nil }, set: { if !$0 { itch.error = nil } })) {
+            Button("OK", role: .cancel) { itch.error = nil }
+        } message: { Text(itch.error ?? "") }
     }
 }
 
@@ -684,7 +689,15 @@ struct ItchSignInView: View {
             do {
                 try await itch.signIn(key: key)
                 busy = false
-                dismiss()
+                // Sign-in itself only checks /profile; the library fetch after it can fail
+                // (rate limit, HTTP error, network). Show that here instead of dismissing
+                // to an empty library with no explanation.
+                if let problem = itch.error {
+                    itch.error = nil
+                    failure = problem
+                } else {
+                    dismiss()
+                }
             } catch {
                 busy = false
                 failure = error.localizedDescription

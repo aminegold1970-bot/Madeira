@@ -313,6 +313,12 @@ actor ItchAPI {
     static let keysPage = URL(string: "https://itch.io/user/settings/api-keys")!
 
     private var key: String? = ItchKeyStore.load()
+    /// itch.io's API allows about 8 requests a second; past that it answers 503 and
+    /// the library comes back empty. go-itchio (the itch app's own client) paces
+    /// requests and retries 503 with this backoff (1, 2, 4, 8, 16 s).
+    private static let minimumInterval: TimeInterval = 0.14
+    private static let retryDelays: [TimeInterval] = [1, 2, 4, 8, 16]
+    private var lastRequest = Date.distantPast
 
     var signedIn: Bool { key != nil }
 
@@ -408,6 +414,7 @@ actor ItchAPI {
             let object = try await get("profile/owned-keys", query: [URLQueryItem(name: "page", value: String(page)),
                                                                      URLQueryItem(name: "per_page", value: "50")], key: key)
             let (games, count) = ItchFormat.ownedKeys(object)
+            if page == 1 { ItchLog.event("[itch] owned-keys keys=\(count) windows=\(games.count)") }
             for game in games where seen.insert(game.id).inserted { all.append(game) }
             if count < 50 { break }
         }
@@ -443,15 +450,57 @@ actor ItchAPI {
         request.setValue(key, forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.itch.v2", forHTTPHeaderField: "Accept")
         request.setValue("Madeira", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 || status == 403 { throw ItchAPIError.badKey }
-        guard (200..<300).contains(status) else {
-            // itch.io's errors come as {"errors": [...]} with a 4xx status; a refused key says so.
-            do { _ = try ItchFormat.json(data) } catch ItchAPIError.badKey { throw ItchAPIError.badKey } catch {}
-            throw ItchAPIError.http(status)
+
+        var attempt = 0
+        while true {
+            try Task.checkCancellation()
+            let since = Date().timeIntervalSince(lastRequest)
+            if since < Self.minimumInterval {
+                try await Task.sleep(nanoseconds: UInt64((Self.minimumInterval - since) * 1_000_000_000))
+            }
+            lastRequest = Date()
+            var data = Data()
+            var status = 0
+            do {
+                let (body, response) = try await URLSession.shared.data(for: request)
+                data = body
+                status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            } catch {
+                // Transient network errors get the same backoff as go-itchio; a cancelled task does not.
+                let transient = (error as? URLError).map {
+                    [.timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains($0.code)
+                } ?? false
+                guard transient, attempt < Self.retryDelays.count else { throw error }
+                let delay = Self.retryDelays[attempt]
+                ItchLog.event("[itch] \(path) network error=\((error as? URLError)?.code.rawValue ?? 0) retry=\(attempt + 1) wait=\(Int(delay))s")
+                attempt += 1
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                continue
+            }
+            if (status == 429 || status == 503), attempt < Self.retryDelays.count {
+                let delay = Self.retryDelays[attempt]
+                ItchLog.event("[itch] \(path) busy status=\(status) retry=\(attempt + 1) wait=\(Int(delay))s")
+                attempt += 1
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                continue
+            }
+            if status == 401 || status == 403 { throw ItchAPIError.badKey }
+            guard (200..<300).contains(status) else {
+                // itch.io's errors come as {"errors": [...]} with a 4xx status; a refused key says so.
+                do { _ = try ItchFormat.json(data) } catch ItchAPIError.badKey { throw ItchAPIError.badKey } catch {}
+                let reason = Self.errorText(data)
+                ItchLog.event("[itch] \(path) failed status=\(status)" + (reason.isEmpty ? "" : " error=\(reason)"))
+                throw ItchAPIError.http(status)
+            }
+            return try ItchFormat.json(data)
         }
-        return try ItchFormat.json(data)
+    }
+
+    /// itch.io's own "errors" text, short and on one line, for the log (never the key).
+    private static func errorText(_ data: Data) -> String {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "" }
+        let errors = (object["errors"] as? [Any] ?? []).compactMap { $0 as? String }.joined(separator: "; ")
+        return String(errors.replacingOccurrences(of: "\n", with: " ").prefix(120))
     }
 }
 

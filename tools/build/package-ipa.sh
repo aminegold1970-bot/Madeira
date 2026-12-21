@@ -82,8 +82,21 @@ done
 # The bundled ntdll must have the loader's TLS index sync (wine 694442e4); without
 # it a DLL with TLS loaded after start reads the main program's TLS block.
 python3 "$ROOT/tests/host/check-ntdll-tls-sync.py" "$APP/arm64ec-windows/ntdll.dll"
-codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q 'com.apple.security.cs.allow-jit' || {
+ents="$(codesign -d --entitlements :- "$APP" 2>/dev/null)"
+grep -q 'com.apple.security.cs.allow-jit' <<<"$ents" || {
   echo "ERROR: packaged app is missing the allow-jit entitlement" >&2
+  exit 1
+}
+# Without an application-identifier and keychain-access-groups (TrollStore/ldid
+# installs keep the app's own entitlements) SecItemAdd fails with -34018 and no
+# store can keep its sign-in tokens. com.willfaust.madeora must match
+# MADEIRA_BUNDLE_IDENTIFIER in app/Madeira.xcodeproj/project.pbxproj.
+grep -q '<key>application-identifier</key>' <<<"$ents" && grep -q '<string>com.willfaust.madeora</string>' <<<"$ents" || {
+  echo "ERROR: packaged app is missing the application-identifier entitlement" >&2
+  exit 1
+}
+grep -q '<key>keychain-access-groups</key>' <<<"$ents" || {
+  echo "ERROR: packaged app is missing the keychain-access-groups entitlement" >&2
   exit 1
 }
 

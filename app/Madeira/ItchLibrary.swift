@@ -524,6 +524,7 @@ final class ItchTransfer: NSObject, URLSessionDownloadDelegate, @unchecked Senda
         guard Self.enabled, signedIn, !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
+        ItchLog.event("[itch-library] refresh start")
         do {
             let bought = try await api.ownedGames()
             // Collections are extra: one that fails leaves the owned games.
