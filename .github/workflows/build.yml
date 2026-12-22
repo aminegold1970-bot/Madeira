@@ -198,13 +198,27 @@ jobs:
       # The i386 farm is cross-compiled Windows binaries. Reuse the warm arm64
       # cache key after validating the runner's real SDK above.
       MADEIRA_CACHE_SDK: f4d1acaa8ca6770ebfa7
-      JOBS: '2'
-      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+      # Keep the 32-bit build within the Intel runner's memory budget. The
+      # previous -j2 run lost the runner after ~50 minutes during compilation.
+      JOBS: '1'
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
     timeout-minutes: 360
     outputs:
       key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          df -h /
+          for app in /Applications/Xcode_2*.app; do
+            [ -e "$app" ] || continue
+            case "$app" in
+              /Applications/Xcode_26.6.app|/Applications/Xcode_26.6.0.app) ;;
+              *) echo "Removing unused $app"; sudo rm -rf "$app" ;;
+            esac
+          done
+          sudo rm -rf /Library/Developer/CoreSimulator/Volumes/* 2>/dev/null || true
+          df -h /
       - id: sdk
         run: bash tools/build/ci-input-key.sh
       - id: key
@@ -231,7 +245,7 @@ jobs:
         with:
           key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
           path: toolchains/llvm-mingw-*
-      - name: Build the 32-bit (i386) Windows DLLs
+      - name: Prepare 32-bit build tools
         if: steps.cache.outputs.cache-hit != 'true' && steps.cache-legacy.outputs.cache-hit != 'true'
         run: |
           source tools/build/ci-host-env.bash
@@ -242,6 +256,40 @@ jobs:
           # and the atomic fix that build-shader-headers.sh applies.
           xcodebuild -downloadComponent MetalToolchain
           tools/build/build-shader-headers.sh
+      # Build the Wine farm first, then DXMT. Saving the Wine tree separately
+      # keeps a DXMT/routes failure from throwing away the long Wine build.
+      - id: cache-wine
+        if: steps.cache.outputs.cache-hit != 'true' && steps.cache-legacy.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          key: plan20-${{ steps.sdk.outputs.key }}-i386-wine-${{ steps.key.outputs.key }}
+          path: |
+            wine/build-i386
+            app/Madeira/i386-windows
+      - name: Refresh restored Wine build timestamps
+        if: steps.cache-wine.outputs.cache-hit == 'true'
+        run: |
+          # Patches update source mtimes; touch the restored tree so make stays incremental.
+          bash build/wine-patches/apply.sh
+          find wine/build-i386 -exec touch -c {} +
+      - name: Build i386 Wine farm
+        if: steps.cache.outputs.cache-hit != 'true' && steps.cache-legacy.outputs.cache-hit != 'true' && steps.cache-wine.outputs.cache-hit != 'true'
+        run: |
+          source tools/build/ci-host-env.bash
+          SKIP_DXMT=1 MADEIRA_WOW_ROUTES=0 build/wine-i386/build.sh
+      - name: Save i386 Wine build cache
+        if: steps.cache.outputs.cache-hit != 'true' && steps.cache-legacy.outputs.cache-hit != 'true' && steps.cache-wine.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          key: plan20-${{ steps.sdk.outputs.key }}-i386-wine-${{ steps.key.outputs.key }}
+          path: |
+            wine/build-i386
+            app/Madeira/i386-windows
+      - name: Build i386 DXMT and WoW routes
+        if: steps.cache.outputs.cache-hit != 'true' && steps.cache-legacy.outputs.cache-hit != 'true'
+        run: |
+          source tools/build/ci-host-env.bash
           build/wine-i386/build.sh
       - if: failure()
         run: tail -150 wine/build-i386/madeira-i386-build.log || true
