@@ -198,6 +198,8 @@ jobs:
       # The i386 farm is cross-compiled Windows binaries. Reuse the warm arm64
       # cache key after validating the runner's real SDK above.
       MADEIRA_CACHE_SDK: f4d1acaa8ca6770ebfa7
+      JOBS: '2'
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
     timeout-minutes: 360
     outputs:
       key: ${{ steps.key.outputs.key }}

@@ -9,12 +9,19 @@ export JOBS="${JOBS:-$(sysctl -n hw.ncpu)}"
 # Madeira's own Wine changes (build/wine-patches/README.md), before any PE module is compiled.
 bash "$R/build/wine-patches/apply.sh"
 bash "$R/tools/build/build-wine.sh"
-modules=()
+modules=(); programs=()
 while IFS= read -r name; do
-    [ "$name" = ntdll ] || modules+=("$name")
+    case "$name" in
+        ntdll) ;;
+        program:*) programs+=("${name#program:}") ;;
+        *) modules+=("$name") ;;
+    esac
 done < <(python3 "$R/build/windows-runtime/targets.py" arm64ec list)
 [ ${#modules[@]} -gt 0 ] || { echo 'No ARM64EC Wine modules selected' >&2; exit 1; }
 bash "$R/build/wine-pe/build-modules.sh" "${modules[@]}"
+if [ ${#programs[@]} -gt 0 ]; then
+    python3 "$R/build/windows-runtime/targets.py" arm64ec install-programs
+fi
 bash "$R/build/wine-pe/build-ntdll.sh"
 python3 "$R/build/windows-runtime/targets.py" aarch64 install
 # Vulkan Wine DLLs are isolated from the default Metal farm.

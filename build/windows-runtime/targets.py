@@ -53,10 +53,10 @@ def targets(arch, names=None):
 
 
 def install(arch, selected):
-    build = ROOT / 'wine/build-macos'
+    build = ROOT / ('wine/build-arm64ec' if arch == 'arm64ec' else 'wine/build-macos')
     subprocess.run(['make', '-C', str(build), '-j' + os.environ.get('JOBS', '8'),
                     *(target for target, _, _ in selected)], check=True)
-    strip = ROOT / 'toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin/aarch64-w64-mingw32-strip'
+    strip = ROOT / f'toolchains/llvm-mingw-20260421-ucrt-macos-universal/bin/{arch}-w64-mingw32-strip'
     for target, name, _ in selected:
         dest = ROOT / f'app/Madeira/{arch}-windows' / name
         shutil.copyfile(build / target, str(dest) + '.tmp')
@@ -96,8 +96,15 @@ def main():
     arch, action = sys.argv[1:]
     selected = targets(arch)
     if action == 'list':
-        print('\n'.join(directory if name != 'd3d9-wined3d.dll' else 'd3d9-wined3d'
-                        for _, name, directory in selected))
+        for target, name, directory in selected:
+            # build/wine-pe/build-modules.sh builds DLLs only. Programs from
+            # programs/<dir> (e.g. chcp.com) are built in their own pass.
+            prefix = 'program:' if target.startswith('programs/') else ''
+            print(prefix + (directory if name != 'd3d9-wined3d.dll' else 'd3d9-wined3d'))
+    elif action == 'install-programs':
+        programs = [item for item in selected if item[0].startswith('programs/')]
+        if programs:
+            install(arch, programs)
     else:
         install(arch, selected)
 

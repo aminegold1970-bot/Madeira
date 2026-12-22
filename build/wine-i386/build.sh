@@ -36,6 +36,7 @@ export PATH="$TC:$PATH"
 B="$R/wine/build-i386"
 DEST="$R/app/Madeira/i386-windows"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 8)}"
+export JOBS
 STRIP="$TC/i686-w64-mingw32-strip"
 OBJDUMP="$TC/llvm-objdump"
 LOG="$B/madeira-i386-build.log"
@@ -163,7 +164,7 @@ EOF
         meson setup --cross-file "$X" --native-file "$NATIVE" --buildtype release \
             -Dwine_build_path="$B" -Dwine_builtin_dll=true -Dbuild_macos_bridge=false build-pe-i386
     fi
-    SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson compile -C build-pe-i386
+    SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" meson compile -C build-pe-i386 -j "$JOBS"
     for m in d3d11/d3d11.dll dxgi/dxgi.dll d3d10/d3d10core.dll winemetal/winemetal.dll; do
         "$STRIP" -o "$DEST/$(basename "$m")" "build-pe-i386/src/$m"
     done
