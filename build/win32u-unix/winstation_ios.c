@@ -920,6 +920,45 @@ static unsigned int ios_request_desktop_window( struct user_thread_info *thread_
  * once more. The desktop window is detached from its creator at once (the
  * server releases the class), so it outlives this process.
  * MADEIRA_CHILD_DESKTOP=0 turns this off. Logs [child-desktop]. */
+static HDESK ios_child_desktop_reopen( char *why, size_t why_size );
+
+/* child-desktop-class: whether the fixup below really registers the desktop
+ * class in this process. Its register_desktop_class() call returns at the
+ * atom the session cached in the shared builtin_classes[] and registers
+ * nothing, so the retry failed in every log that has the [child-desktop] line
+ * (Unreal's Game.exe -> Game-Win64-Shipping.exe: no window, CreateSwapChain
+ * DXGI_ERROR_INVALID_CALL).
+ * MADEIRA_CHILD_DESKTOP_CLASS: 1 = every process, 0 = none; unset = Unreal
+ * Engine programs (*-Shipping.exe) and the games named here. */
+extern void register_desktop_class_child(void);
+
+static BOOL ios_child_desktop_class_wanted(void)
+{
+    static const char * const games[] = { "fifa.exe", "graveyard keeper.exe" };
+    static const char shipping[] = "-shipping.exe";
+    const char *env = getenv( "MADEIRA_CHILD_DESKTOP_CLASS" );
+    PEB *peb = RtlGetCurrentPeb();
+    const WCHAR *path, *base;
+    unsigned int i, len, end;
+    char name[128];
+
+    if (env && env[0]) return !(env[0] == '0' && !env[1]);
+    if (!peb || !peb->ProcessParameters || !(path = peb->ProcessParameters->ImagePathName.Buffer)) return FALSE;
+
+    end = peb->ProcessParameters->ImagePathName.Length / sizeof(WCHAR);
+    for (i = 0, base = path; i < end && path[i]; i++)
+        if (path[i] == '\\' || path[i] == '/') base = path + i + 1;
+    len = path + i - base;
+    if (!len || len >= sizeof(name)) return FALSE;
+    for (i = 0; i < len; i++)
+        name[i] = base[i] >= 'A' && base[i] <= 'Z' ? base[i] + 32 : base[i] < 0x80 ? base[i] : '?';
+    name[len] = 0;
+
+    if (len >= sizeof(shipping) && !strcmp( name + len - (sizeof(shipping) - 1), shipping )) return TRUE;
+    for (i = 0; i < ARRAY_SIZE(games); i++) if (!strcmp( name, games[i] )) return TRUE;
+    return FALSE;
+}
+
 static BOOL ios_child_desktop_fixup( struct user_thread_info *thread_info, BOOL force,
                                      unsigned int first_status )
 {
@@ -958,8 +997,8 @@ static BOOL ios_child_desktop_fixup( struct user_thread_info *thread_info, BOOL 
         done[done_count].peb = peb;
         done_count++;
     }
-    register_desktop_class();
-    registered = TRUE;
+    if ((registered = ios_child_desktop_class_wanted())) register_desktop_class_child();
+    else register_desktop_class();
 
     desk_before = NtUserGetThreadDesktop( GetCurrentThreadId() );
     status = ios_request_desktop_window( thread_info, force );
@@ -969,6 +1008,30 @@ static BOOL ios_child_desktop_fixup( struct user_thread_info *thread_info, BOOL 
         connected = TRUE;
         desk_after = NtUserGetThreadDesktop( GetCurrentThreadId() );
         status2 = ios_request_desktop_window( thread_info, force );
+    }
+    /* MADEIRA (child-desktop-reopen): the thread HAS a desktop handle, but the server
+     * calls it invalid for this process (FIFA 12's fut12go.exe -> fifa.exe on 0.2.181:
+     * "[child-desktop] ... no desktop window (status 0xc0000008, thread desktop 0x8) ...
+     * retry 0xc0000008 -> top_window=0", then wined3d "Failed to create a window" and
+     * Direct3DCreate9 fails). winstation_init() above only runs when the thread has no
+     * desktop at all. With MADEIRA_CHILD_DESKTOP_REOPEN=1 this process opens WinSta0 and
+     * the default desktop itself, makes that the thread's desktop and asks once more.
+     * Off by default (unset or 0: unchanged). Logs [child-desktop-reopen]. */
+    if (!thread_info->top_window && !connected &&
+        (status == STATUS_INVALID_HANDLE || first_status == STATUS_INVALID_HANDLE))
+    {
+        const char *env = getenv( "MADEIRA_CHILD_DESKTOP_REOPEN" );
+        if (env && env[0] && !(env[0] == '0' && !env[1]))
+        {
+            char why[192] = "";
+            HDESK reopened = ios_child_desktop_reopen( why, sizeof(why) );
+            unsigned int status3 = reopened ? ios_request_desktop_window( thread_info, force ) : 0;
+            ERR_(win)( "[child-desktop-reopen] pid=%04x tid=%04x: desktop %p -> %p (%s), request %#x -> "
+                       "top_window=%#x msg_window=%#x (off: env.MADEIRA_CHILD_DESKTOP_REOPEN = 0)\n",
+                       (int)pid, (int)GetCurrentThreadId(), desk_before, reopened, why, status3,
+                       (unsigned int)HandleToULong( thread_info->top_window ),
+                       (unsigned int)HandleToULong( thread_info->msg_window ) );
+        }
     }
     pthread_mutex_unlock( &lock );
 
@@ -984,7 +1047,8 @@ static BOOL ios_child_desktop_fixup( struct user_thread_info *thread_info, BOOL 
         ERR_(win)( "[child-desktop] pid=%04x peb=%p tid=%04x: no desktop window (status %#x, "
                    "thread desktop %p)%s; %s -> top_window=%#x msg_window=%#x\n",
                    (int)pid, peb, (int)GetCurrentThreadId(), first_status, desk_before,
-                   registered ? "; registered the desktop/message classes for this process" : "",
+                   registered ? "; registered the desktop/message classes for this process" :
+                                "; desktop class not registered (env.MADEIRA_CHILD_DESKTOP_CLASS = 1 does it)",
                    how, (unsigned int)HandleToULong( thread_info->top_window ),
                    (unsigned int)HandleToULong( thread_info->msg_window ) );
     }
@@ -1200,6 +1264,64 @@ static const WCHAR *get_default_desktop( void *buf, size_t buf_size )
  *
  * Connect to the process window station and desktop.
  */
+#ifdef WINE_IOS
+/* child-desktop-reopen (see ios_child_desktop_fixup): open WinSta0 and the default
+ * desktop for this process, the way winstation_init does for a process with none, but
+ * also when the thread's current desktop handle is not valid here. Returns the new
+ * thread desktop, or 0 when a step failed (nothing else is changed then). */
+static HDESK ios_child_desktop_reopen( char *why, size_t why_size )
+{
+    static const WCHAR winsta0[] = {'W','i','n','S','t','a','0',0};
+    char buffer[4096];
+    OBJECT_ATTRIBUTES attr;
+    UNICODE_STRING str;
+    HANDLE dir, winsta, old_winsta = NtUserGetProcessWindowStation();
+    HDESK desk;
+
+    /* child-desktop-reopen-steps: every step's result goes into the [child-desktop-reopen]
+     * line (Win32 last error after a failed NtUser call), so a failed reopen says where. */
+    str.Buffer = (WCHAR *)winsta0;
+    str.Length = str.MaximumLength = lstrlenW( str.Buffer ) * sizeof(WCHAR);
+    dir = get_winstations_dir_handle();
+    InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE | OBJ_OPENIF, dir, NULL );
+    winsta = NtUserCreateWindowStation( &attr, STANDARD_RIGHTS_REQUIRED | WINSTA_ALL_ACCESS, 0, 0, 0, 0, 0 );
+    NtClose( dir );
+    if (!winsta)
+    {
+        snprintf( why, why_size, "winstation dir %p, open WinSta0 failed, error %u; process winstation was %p",
+                  dir, (unsigned int)RtlGetLastWin32Error(), old_winsta );
+        return 0;
+    }
+    if (!NtUserSetProcessWindowStation( winsta ))
+    {
+        snprintf( why, why_size, "WinSta0 %p (was %p), set process winstation failed, error %u",
+                  winsta, old_winsta, (unsigned int)RtlGetLastWin32Error() );
+        return 0;
+    }
+
+    str.Buffer = (WCHAR *)get_default_desktop( buffer, sizeof(buffer) );
+    str.Length = str.MaximumLength = lstrlenW( str.Buffer ) * sizeof(WCHAR);
+    InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE | OBJ_OPENIF, winsta, NULL );
+    desk = NtUserCreateDesktopEx( &attr, NULL, NULL, 0, STANDARD_RIGHTS_REQUIRED | DESKTOP_ALL_ACCESS, 0 );
+    if (!desk)
+    {
+        snprintf( why, why_size, "WinSta0 %p (was %p), open desktop %s failed, error %u",
+                  winsta, old_winsta, debugstr_w( str.Buffer ), (unsigned int)RtlGetLastWin32Error() );
+        return 0;
+    }
+    if (!NtUserSetThreadDesktop( desk ))
+    {
+        snprintf( why, why_size, "WinSta0 %p (was %p), desktop %s %p, set thread desktop failed, error %u",
+                  winsta, old_winsta, debugstr_w( str.Buffer ), desk, (unsigned int)RtlGetLastWin32Error() );
+        NtUserCloseDesktop( desk );
+        return 0;
+    }
+    snprintf( why, why_size, "WinSta0 %p (was %p), desktop %s %p set for the thread",
+              winsta, old_winsta, debugstr_w( str.Buffer ), desk );
+    return desk;
+}
+#endif
+
 void winstation_init(void)
 {
     RTL_USER_PROCESS_PARAMETERS *params = RtlGetCurrentPeb()->ProcessParameters;

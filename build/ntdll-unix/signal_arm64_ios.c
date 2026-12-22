@@ -9284,6 +9284,22 @@ static void syscall_frame_fixup_for_fastpath( struct syscall_frame *frame )
     frame->x[17] = frame->sp;
 }
 
+/* wine-emu-dispatch-gap: bytes left alone below the program's stack pointer when a resume goes through
+ * KiUserEmulationDispatcher (see signal_set_full_context). Read once; logs its state once. */
+static ULONG_PTR ios_emu_dispatch_gap(void)
+{
+    static int state = -1;
+    int v = state;
+    if (v < 0)
+    {
+        const char *e = getenv( "MADEIRA_EMU_DISPATCH_GAP" );
+        v = (e && e[0] == '1' && !e[1]) ? 16 : 0;
+        if (__sync_bool_compare_and_swap( &state, -1, v ) && v)
+            dprintf( 2, "[emu-dispatch-gap] on (MADEIRA_EMU_DISPATCH_GAP=1)\n" );
+    }
+    return v;
+}
+
 /* madeira fix-marker: bcd-emu-ret-fastpath-1 (switch for the Upstream Madeira #658 port in
  * signal_set_full_context). Read once per process; logs its state once. */
 static int ios_emu_ret_fastpath_on(void)
@@ -9564,7 +9580,11 @@ NTSTATUS signal_set_full_context( CONTEXT *context )
         }
         else
         {
-            CONTEXT *user_context = (CONTEXT *)((frame->sp - sizeof(CONTEXT)) & ~15);
+            /* wine-emu-dispatch-gap: Wine commit fede0b891ad5 (Jacek Caban for CodeWeavers, Dec 20 2026, LGPL-2.1+):
+             * Windows leaves the 16 bytes below the stack pointer alone here. Mono's Boehm GC may suspend a thread in a
+             * thunk that pops its stack and then jumps to an address still stored below it; the context record
+             * written there destroyed that address. env.MADEIRA_EMU_DISPATCH_GAP = 1 in a game's own config. */
+            CONTEXT *user_context = (CONTEXT *)((frame->sp - sizeof(CONTEXT) - ios_emu_dispatch_gap()) & ~15);
 
             user_context->ContextFlags = CONTEXT_FULL;
             NtGetContextThread( GetCurrentThread(), user_context );
@@ -11560,6 +11580,34 @@ dispatch:
                             if (uqn[k] >= 4)
                                 dprintf( 2, "[stack-ovf]   w%d density: %llx x%d\n",
                                          w, (unsigned long long)uq[k], uqn[k] );
+                    }
+                    /* recursion-words (LOG ONLY): one return address filling the window is a
+                     * function calling itself. Print the freshest frames' raw words (the saved
+                     * arguments: the same pointer again = a loop in the game's data, always new
+                     * ones = a list that never ends) and the code before that return address.
+                     * The first two overflows of a run only. */
+                    if (ovf_logs <= 2 && w < 2 && nw >= 48)
+                    {
+                        int k, best = -1;
+                        for (k = 0; k < nuq; k++) if (uqn[k] >= 16 && (best < 0 || uqn[k] > uqn[best])) best = k;
+                        if (best >= 0)
+                        {
+                            static unsigned char code[64];
+                            mach_vm_size_t cgot = 0;
+                            for (k = 0; k < 48; k += 4)
+                                dprintf( 2, "[stack-ovf]   w%d words +%03x: %llx %llx %llx %llx\n", w, k * 8,
+                                         (unsigned long long)ovf_buf[k], (unsigned long long)ovf_buf[k + 1],
+                                         (unsigned long long)ovf_buf[k + 2], (unsigned long long)ovf_buf[k + 3] );
+                            if (w == 0 && mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(uq[best] - 48),
+                                    sizeof(code), (mach_vm_address_t)(uintptr_t)code, &cgot ) == KERN_SUCCESS)
+                            {
+                                char hex[sizeof(code) * 2 + 1];
+                                for (k = 0; k < (int)cgot && k < (int)sizeof(code); k++)
+                                    snprintf( hex + k * 2, 3, "%02x", code[k] );
+                                hex[k * 2] = 0;
+                                dprintf( 2, "[stack-ovf]   code at %llx-48: %s\n", (unsigned long long)uq[best], hex );
+                            }
+                        }
                     }
                 }
             }
@@ -17263,6 +17311,33 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
                                 "(healed=%lu) rev=ml552\n", hwant, hp, wr_healed);
                             ios_fixup_x18_for_return( bus_ctx );
                             return;
+                        }
+                        /* madeira wr-strip-noexec (FINAL FANTASY XIII bink2w32.dll, 216 player log):
+                         * a 32-bit x86 image with 4 KB sections puts a code page (vprot 0x25) and a
+                         * write-copy data page (0x29) in one 16 KB host page, so the host-page union
+                         * above asks for RWX. The region's max protection has no EXECUTE (log:
+                         * "prot=1 max=3"), so iOS refuses with EACCES and the first write to bink's
+                         * data kills the DLL init. x86 guest code runs from FEX's JIT, never from this
+                         * page, so retry once without EXECUTE, only when the host never allowed it
+                         * there. Off by default; env.MADEIRA_WR_STRIP_NOEXEC = 1 turns it on. */
+                        if (hwant >= 0 && (hwant & PROT_WRITE) && (hwant & PROT_EXEC) && errno == EACCES &&
+                            host_prot >= 0 && !(rbi.max_protection & VM_PROT_EXECUTE))
+                        {
+                            static int wr_noexec = -1;
+                            if (wr_noexec < 0)
+                            {
+                                const char *e = getenv( "MADEIRA_WR_STRIP_NOEXEC" );
+                                wr_noexec = (e && e[0] == '1' && !e[1]) ? 1 : 0;
+                            }
+                            if (wr_noexec && !mprotect( hp, WR_HPAGE, hwant & ~PROT_EXEC ))
+                            {
+                                ++wr_healed;
+                                ERR("[wr-strip-noexec] restored prot=%d (asked %d, max=%d has no exec) on %p — resuming "
+                                    "(healed=%lu) off: env.MADEIRA_WR_STRIP_NOEXEC = 0\n",
+                                    hwant & ~PROT_EXEC, hwant, (int)rbi.max_protection, hp, wr_healed);
+                                ios_fixup_x18_for_return( bus_ctx );
+                                return;
+                            }
                         }
                         ERR("[wr-strip] mprotect(%p, %d) FAILED errno=%d — falling to AV rev=ml552\n",
                             (void *)hp, hwant, (hwant >= 0 && (hwant & PROT_WRITE)) ? errno : 0);   /* ml-erE251: errno 0 = host page not writable, not tried */

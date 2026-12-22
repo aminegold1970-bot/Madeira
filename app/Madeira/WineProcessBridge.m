@@ -44,6 +44,7 @@ void wine_session_quit_asked(void) { __atomic_store_n(&g_madeira_quit_asked, 1, 
 #include "WineServerBridge.h"
 #include "PrefixExtractor.h"
 #include "FEXBridge.h"  // fex_get_jit_write_offset()
+#include "MemBreakdown.inc"   /* mem-breakdown: [mem-bd] trace, off unless env.MADEIRA_MEM_BREAKDOWN = 1 */
 
 /* Write end of the pipe on fd 0, or -1 when stdin was left alone. The app's
  * host writes the guest's keystrokes here. */
@@ -1212,7 +1213,12 @@ static void madeira_overlay_xaudio2(NSFileManager *fm, NSString *prefix, BOOL x8
             if ([fm createSymbolicLinkAtPath:dst withDestinationPath:src error:nil]) linked++;
         } else {
             NSString *old = [fm destinationOfSymbolicLinkAtPath:dst error:nil];
-            if (old && [old containsString:@"/xaudio2"]) [fm removeItemAtPath:dst error:nil];   /* removed in Settings */
+            /* xaudio2-keep-builtin: Wine's own link ends in "/xaudio2_7.dll", so the "/xaudio2" test below also
+             * takes away the builtin the farm linked a moment ago, and a game that creates XAudio2 2.7 by class id gets
+             * c0000135 and no sound. MADEIRA_XAUDIO2_KEEP_BUILTIN = 1: only a link into Documents/xaudio2* goes. */
+            const char *keep = getenv("MADEIRA_XAUDIO2_KEEP_BUILTIN");
+            BOOL ours = keep && keep[0] == '1' ? [old containsString:@"/Documents/xaudio2"] : [old containsString:@"/xaudio2"];
+            if (old && ours) [fm removeItemAtPath:dst error:nil];   /* removed in Settings */
         }
     }
     if (!linked) return;
@@ -1661,6 +1667,81 @@ static void madeira_link_syswow64(NSFileManager *fm, NSString *prefix, NSString 
             linked++;
     }
     dprintf(STDERR_FILENO, "[WineProc] Farm syswow64: %d links -> i386-windows\n", linked);
+
+    /* i386-farm-check: the build writes i386-windows/.madeira-files.txt (one name per line). Names in it
+     * that this install does not have are logged, so an incomplete install shows as itself. Pure logging. */
+    NSString *list = [NSString stringWithContentsOfFile:[source stringByAppendingPathComponent:@".madeira-files.txt"]
+                                               encoding:NSUTF8StringEncoding error:nil];
+    if (list) {
+        NSMutableArray<NSString *> *missing = [NSMutableArray array];
+        int expected = 0;
+        for (NSString *n in [list componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+            if (!n.length) continue;
+            expected++;
+            if (access([source stringByAppendingPathComponent:n].fileSystemRepresentation, R_OK) != 0)
+                [missing addObject:n];
+        }
+        if (missing.count)
+            dprintf(STDERR_FILENO, "[farm-check] i386-windows: %d of %d files MISSING in this install (not a Wine bug; "
+                    "reinstall the IPA): %s\n", (int)missing.count, expected,
+                    [missing componentsJoinedByString:@", "].UTF8String);
+        else
+            dprintf(STDERR_FILENO, "[farm-check] i386-windows: all %d files present\n", expected);
+    }
+}
+
+/* Direct3D 8 and DirectDraw for 32-bit games: two opt-in replacements for Wine's d3d8.dll and ddraw.dll.
+ *
+ *   env.MADEIRA_D3D8 = d3d9   syswow64\d3d8.dll  -> d3d8to9.dll    crosire's d3d8to9 (BSD-2-Clause): Direct3D 8 on the
+ *                                                                 session's Direct3D 9 (DXMT's in a 32-bit session)
+ *   env.MADEIRA_DDRAW = cnc   syswow64\ddraw.dll -> cnc-ddraw.dll  FunkyFr3sh's cnc-ddraw (MIT): DirectDraw drawn through
+ *                                                                 Direct3D 9 or GDI, with scaling and full screen
+ *
+ * Both DLLs are built by build/wine-i386/build.sh into the i386 farm next to Wine's, which stay the default. Runs after
+ * madeira_link_syswow64 relinked the farm, so a session without the line has Wine's DLLs again. Any other value links
+ * nothing; a DLL missing from the bundle leaves Wine's in place and says so.
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Copyright 2026 thebcd69 (BCD). BCD Material: additional terms under GPL-3.0 section 7 apply; see LICENSE-BCD.md.
+ * Ported from BCD (https://github.com/thebcd69/bcd-games, BCD 0.1.1014, app/Madeira/BCDGraphicsRoutes.c, round 602).
+ * Modified by MrBouza, 2026-12-22, for Madeira: a static function here instead of BCDGraphicsRoutes.c/.h; BCD's
+ * default of MADEIRA_D3D8 = d3d9 for the plain desktop session is left out. */
+static void madeira_link_wow_routes(NSString *prefix, NSString *bundle)
+{
+    static const struct { const char *env, *value, *target, *source, *what; } routes[] = {
+        { "MADEIRA_D3D8", "d3d9", "d3d8.dll", "d3d8to9.dll", "Direct3D 8 on Direct3D 9" },
+        { "MADEIRA_DDRAW", "cnc", "ddraw.dll", "cnc-ddraw.dll", "cnc-ddraw, DirectDraw drawn through Direct3D 9" },
+    };
+    const char *values[] = {
+        getenv("MADEIRA_D3D8"),   /* d3d9: a 32-bit game's Direct3D 8 runs on Direct3D 9 (d3d8to9.dll for Wine's d3d8.dll); unset: Wine's */
+        getenv("MADEIRA_DDRAW"),   /* cnc: a 32-bit game's DirectDraw uses cnc-ddraw (scaling, full screen) instead of Wine's ddraw.dll; unset: Wine's */
+    };
+    NSString *farmDir = [prefix stringByAppendingPathComponent:@"drive_c/windows/syswow64"];
+    NSString *i386Dir = [bundle stringByAppendingPathComponent:@"i386-windows"];
+
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        const char *v = values[i];
+        if (!v || strcmp(v, routes[i].value) != 0) continue;
+        const char *source = [[i386Dir stringByAppendingPathComponent:@(routes[i].source)] fileSystemRepresentation];
+        const char *link = [[farmDir stringByAppendingPathComponent:@(routes[i].target)] fileSystemRepresentation];
+        char temp[PATH_MAX + 16];
+        if (access(source, R_OK) != 0) {
+            dprintf(STDERR_FILENO, "[WineProc] %s=%s but this build has no %s -- Wine's %s stays\n",
+                    routes[i].env, routes[i].value, routes[i].source, routes[i].target);
+            continue;
+        }
+        /* Made under a name of its own and renamed over the farm's link: if anything fails, Wine's DLL is still there. */
+        if (snprintf(temp, sizeof temp, "%s.wow-new", link) >= (int)sizeof temp) continue;
+        unlink(temp);
+        if (symlink(source, temp) != 0 || rename(temp, link) != 0) {
+            unlink(temp);
+            dprintf(STDERR_FILENO, "[WineProc] %s=%s: linking %s failed -- Wine's %s stays\n",
+                    routes[i].env, routes[i].value, routes[i].source, routes[i].target);
+            continue;
+        }
+        dprintf(STDERR_FILENO, "[WineProc] %s=%s: %s -> %s (%s; syswow64)\n",
+                routes[i].env, routes[i].value, routes[i].target, routes[i].source, routes[i].what);
+    }
 }
 
 /* <system_dir>\wbem: syswow64\wbem from the i386 farm for 32-bit targets,
@@ -1850,7 +1931,7 @@ static void madeira_link_dbgcore(NSFileManager *fm, NSString *prefix, NSString *
 /* Vulkan, and vkd3d-proton as a second Direct3D 12 route (docs/BUILDING.md,
  * "winevulkan and vkd3d-proton"). madeira.cfg, or the game's own lines:
  *
- *   vulkan = moltenvk | kosmickrisp | off | <path>.dylib
+ *   vulkan = moltenvk | kosmickrisp | metalvulkan | off | <path>.dylib
  *            the Vulkan library winevulkan loads: gl/libMoltenVK.dylib (the one
  *            Zink uses), gl/libvulkan_kosmickrisp.dylib, or a file named by path
  *            (absolute, or relative to the app bundle). Unset: MoltenVK whenever
@@ -1912,10 +1993,31 @@ static NSString *madeira_vulkan_library(NSString *bundle)
         return [bundle stringByAppendingPathComponent:@"gl/libMoltenVK.dylib"];
     if (!strcasecmp(v, "kosmickrisp"))
         return [bundle stringByAppendingPathComponent:@"gl/libvulkan_kosmickrisp.dylib"];
+    if (!strcasecmp(v, "metalvulkan")) {
+        /* metalvulkan-ios: MetalSharp's MoltenVK from BOR1NG's MetalVulkan 14.0
+         * (https://github.com/metalsharp/MetalVulkan, AGPL-3.0; MoltenVK
+         * Apache-2.0), gl/libvulkan_metalvulkan.dylib. env.MADEIRA_METALVULKAN = 0
+         * (or a build without the file) keeps stock MoltenVK. */
+        NSString *mv = [bundle stringByAppendingPathComponent:@"gl/libvulkan_metalvulkan.dylib"];
+        char off[8] = "";
+        const char *e = getenv("MADEIRA_METALVULKAN");   /* 0 = vulkan = metalvulkan uses stock MoltenVK */
+
+        if ((e && e[0] == '0') || (madeira_cfg_get("env.MADEIRA_METALVULKAN", off, sizeof off) && off[0] == '0')) {
+            dprintf(STDERR_FILENO, "[vulkan] vulkan = metalvulkan with MADEIRA_METALVULKAN = 0: using MoltenVK\n");
+            return [bundle stringByAppendingPathComponent:@"gl/libMoltenVK.dylib"];
+        }
+        if (access(mv.fileSystemRepresentation, R_OK) != 0) {
+            dprintf(STDERR_FILENO, "[vulkan] vulkan = metalvulkan, but this build has no gl/libvulkan_metalvulkan.dylib: "
+                    "using MoltenVK\n");
+            return [bundle stringByAppendingPathComponent:@"gl/libMoltenVK.dylib"];
+        }
+        dprintf(STDERR_FILENO, "[vulkan] rev=metalvulkan-ios-1 vulkan = metalvulkan (MetalVulkan 14.0 MoltenVK)\n");
+        return mv;
+    }
     if (strchr(v, '/'))
         return v[0] == '/' ? [NSString stringWithUTF8String:v]
                            : [bundle stringByAppendingPathComponent:[NSString stringWithUTF8String:v]];
-    dprintf(STDERR_FILENO, "[vulkan] unknown madeira.cfg vulkan = %s (moltenvk, kosmickrisp, off or a .dylib path); "
+    dprintf(STDERR_FILENO, "[vulkan] unknown madeira.cfg vulkan = %s (moltenvk, kosmickrisp, metalvulkan, off or a .dylib path); "
             "using MoltenVK\n", v);
     return [bundle stringByAppendingPathComponent:@"gl/libMoltenVK.dylib"];
 }
@@ -2051,6 +2153,52 @@ static void madeira_link_extra_modules(NSFileManager *fm, NSString *prefix, NSSt
                 "%d old links removed; Wine sees the 184 set\n", (unsigned long)names.count, removed);
 }
 
+/* vulkan-off-icd (Dec 22 2026). Since the Dec 10 Windows-runtime rebuild the default farm's
+ * arm64ec-windows/vulkan-1.dll is Wine's own loader (byte for byte the file in vulkan/arm64ec-windows),
+ * not the "no driver" stand-in of tools/build-stub-dlls.py that the 184 set carried. Every export of
+ * Wine's loader is a forward to winevulkan.dll, and a session without Vulkan links no winevulkan.dll.
+ * So LoadLibrary("vulkan-1.dll") works, GetProcAddress("vkGetInstanceProcAddr") gives NULL
+ * ("module not found for forward 'winevulkan.vkGetInstanceProcAddr' used by ...vulkan-1.dll"), and a
+ * program that trusts the loader, as it can on Windows, calls NULL: Godot 4 through volk (Buckshot
+ * Roulette, harem-colony, PurrCorrectional, Wild Cosmos Demo), Steam's vulkandriverquery64.exe and
+ * steamsysinfo.exe.
+ *
+ * With env.MADEIRA_VULKAN_OFF_ICD = 1 a session WITHOUT Vulkan links the bundle's winevulkan.dll next to
+ * each vulkan-1.dll the farm pass linked. The forwards then resolve, and winevulkan answers as Wine does
+ * on a machine with no Vulkan driver: its init fails (win32u has no MADEIRA_VULKAN_LIBRARY), so
+ * vkCreateInstance returns VK_ERROR_INITIALIZATION_FAILED, the instance extension list is empty and
+ * vkEnumerateInstanceVersion says 1.0 (wine/dlls/winevulkan/loader.c). The program sees "no Vulkan" and
+ * takes its own way out (Godot 4.3+: Direct3D 12). MADEIRA_VULKAN_LIBRARY stays unset: no Vulkan library
+ * is loaded and win32u still lists no Vulkan GPU. The link names the bundle's vulkan folder, so
+ * madeira_setup_vulkan's first loop removes it at the next session start, like a Vulkan session's links.
+ * Unset or 0: no link, as in 229. A session with Vulkan on is not touched. */
+static void madeira_vulkan_off_icd(NSFileManager *fm, NSString *win, NSString *stack, NSArray<NSString *> *dirs)
+{
+    const char *e = getenv("MADEIRA_VULKAN_OFF_ICD");   /* 1 = a session without Vulkan still gets winevulkan.dll, so vulkan-1.dll answers "no driver" */
+    char v[8] = "";
+    NSString *icd = [stack stringByAppendingPathComponent:@"winevulkan.dll"];
+    int linked = 0, loaders = 0;
+
+    if (!e && madeira_cfg_get("env.MADEIRA_VULKAN_OFF_ICD", v, sizeof v)) e = v;
+    if (!(e && e[0] == '1' && !e[1])) return;
+    if (access(icd.fileSystemRepresentation, R_OK) != 0) {
+        dprintf(STDERR_FILENO, "[vulkan] rev=vulkan-off-icd-1 MADEIRA_VULKAN_OFF_ICD = 1, but the bundle has no "
+                "vulkan/arm64ec-windows/winevulkan.dll: nothing linked\n");
+        return;
+    }
+    for (NSString *dir in dirs) {
+        NSString *folder = [win stringByAppendingPathComponent:dir];
+
+        /* Only beside a loader that is there (fileExistsAtPath follows the farm's link): a prefix
+         * without vulkan-1.dll keeps having no Vulkan files at all. */
+        if (![fm fileExistsAtPath:[folder stringByAppendingPathComponent:@"vulkan-1.dll"]]) continue;
+        loaders++;
+        linked += madeira_link_vulkan_file(fm, folder, @"winevulkan.dll", icd);
+    }
+    dprintf(STDERR_FILENO, "[vulkan] rev=vulkan-off-icd-1 Vulkan is off: winevulkan.dll linked beside %d vulkan-1.dll (%d links), "
+            "so the loader answers \"no Vulkan driver\" (MADEIRA_VULKAN_OFF_ICD = 0 turns this off)\n", loaders, linked);
+}
+
 static void madeira_setup_vulkan(NSFileManager *fm, NSString *prefix, NSString *bundle, BOOL use_arm64ec)
 {
     NSString *win = [prefix stringByAppendingPathComponent:@"drive_c/windows"];
@@ -2081,6 +2229,7 @@ static void madeira_setup_vulkan(NSFileManager *fm, NSString *prefix, NSString *
             dprintf(STDERR_FILENO, "[vulkan] d3d12 = vkd3d with vulkan = off: madeira-d3d12 stays this session's D3D12\n");
         if (dxvk)
             dprintf(STDERR_FILENO, "[vulkan] d3d11 = dxvk with vulkan = off: DXMT stays this session's D3D10/11 and DXGI\n");
+        madeira_vulkan_off_icd(fm, win, stack, dirs);   /* vulkan-off-icd */
         return;
     }
     if ((![lib isEqualToString:@"madeira-static-moltenvk"] && access(lib.fileSystemRepresentation, R_OK) != 0) ||
@@ -2090,6 +2239,7 @@ static void madeira_setup_vulkan(NSFileManager *fm, NSString *prefix, NSString *
         dprintf(STDERR_FILENO, "[vulkan] Vulkan stays off: %s or the bundle's vulkan/arm64ec-windows/{winevulkan,vulkan-1}.dll "
                 "is missing%s%s\n", lib.UTF8String, vkd3d ? " (d3d12 = vkd3d ignored: madeira-d3d12 stays)" : "",
                 dxvk ? " (d3d11 = dxvk ignored: DXMT stays)" : "");
+        madeira_vulkan_off_icd(fm, win, stack, dirs);   /* vulkan-off-icd: does nothing when winevulkan.dll is the missing file */
         return;
     }
     setenv("MADEIRA_VULKAN_LIBRARY", lib.UTF8String, 1);   /* read by build/win32u-unix/vulkan_ios.c */
@@ -2178,6 +2328,66 @@ static void madeira_setup_vulkan(NSFileManager *fm, NSString *prefix, NSString *
             lib.UTF8String, linked, use_arm64ec ? "system32 + sysx64" : "sysx64",
             vkd3d_linked ? "vkd3d-proton" : "madeira-d3d12", vkd3d_linked,
             dxvk_linked ? "DXVK" : "DXMT", dxvk_linked);
+}
+
+/* metalcl-ios: OpenCL 3.1 on Metal through MetalCL (BOR1NG / Avery Felts,
+ * https://github.com/metalsharp/MetalCL 1.4.0, LGPL-3.0-or-later). Off unless
+ * the game's own config says
+ *
+ *   opencl = metalcl
+ *
+ * Then system32 (x64 session) and sysx64 get links to the bundle's
+ * opencl/arm64ec-windows/opencl.dll (MetalCL's forwarder) and metalcl.dll, and
+ * MADEIRA_METALCL_LIBRARY names gl/libMetalCL.dylib for the unix side
+ * (build/ntdll-unix/metalcl_ios_bind.c). env.MADEIRA_METALCL = 0 is the off
+ * line. x64 programs only. Off (the default) removes this file's links from a
+ * previous session, so the farms' own opencl.dll (if any) comes back on the
+ * next relink. */
+static BOOL madeira_metalcl_wanted(void)
+{
+    char v[32] = "";
+    const char *e = getenv("MADEIRA_METALCL");   /* 0 = MetalCL off even where a game's config sets opencl = metalcl */
+
+    if ((e && e[0] == '0') || (madeira_cfg_get("env.MADEIRA_METALCL", v, sizeof v) && v[0] == '0')) return NO;
+    v[0] = 0;
+    return madeira_cfg_get("opencl", v, sizeof v) && !strcasecmp(v, "metalcl");
+}
+
+static void madeira_setup_metalcl(NSFileManager *fm, NSString *prefix, NSString *bundle, BOOL use_arm64ec)
+{
+    NSString *win = [prefix stringByAppendingPathComponent:@"drive_c/windows"];
+    NSString *stack = [bundle stringByAppendingPathComponent:@"opencl/arm64ec-windows"];
+    NSString *lib = [bundle stringByAppendingPathComponent:@"gl/libMetalCL.dylib"];
+    NSString *compiler = [bundle stringByAppendingPathComponent:@"gl/libMetalCLCompiler.dylib"];
+    NSArray<NSString *> *dlls = @[@"opencl.dll", @"metalcl.dll"];
+    NSArray<NSString *> *dirs = use_arm64ec ? @[@"system32", @"sysx64"] : @[@"sysx64"];
+    int linked = 0;
+
+    for (NSString *dir in @[@"system32", @"sysx64"])
+        for (NSString *dll in dlls) {
+            NSString *path = [[win stringByAppendingPathComponent:dir] stringByAppendingPathComponent:dll];
+            NSString *dest = [fm destinationOfSymbolicLinkAtPath:path error:nil];
+            if (dest && [dest rangeOfString:@"/opencl/arm64ec-windows/"].location != NSNotFound)
+                [fm removeItemAtPath:path error:nil];
+        }
+    unsetenv("MADEIRA_METALCL_LIBRARY");
+    if (!madeira_metalcl_wanted()) return;
+    if (access(lib.fileSystemRepresentation, R_OK) != 0 || access(compiler.fileSystemRepresentation, R_OK) != 0 ||
+        access([stack stringByAppendingPathComponent:@"opencl.dll"].fileSystemRepresentation, R_OK) != 0 ||
+        access([stack stringByAppendingPathComponent:@"metalcl.dll"].fileSystemRepresentation, R_OK) != 0) {
+        dprintf(STDERR_FILENO, "[metalcl] opencl = metalcl, but this build has no gl/libMetalCL.dylib + "
+                "gl/libMetalCLCompiler.dylib + opencl/arm64ec-windows/{opencl,metalcl}.dll: OpenCL stays off\n");
+        return;
+    }
+    if (!use_arm64ec)
+        dprintf(STDERR_FILENO, "[metalcl] note: MetalCL is for x64 programs; a 32-bit program finds no OpenCL\n");
+    setenv("MADEIRA_METALCL_LIBRARY", lib.UTF8String, 1);   /* read by build/ntdll-unix/metalcl_ios_bind.c */
+    for (NSString *dir in dirs)
+        for (NSString *dll in dlls)
+            linked += madeira_link_vulkan_file(fm, [win stringByAppendingPathComponent:dir], dll,
+                                               [stack stringByAppendingPathComponent:dll]);
+    dprintf(STDERR_FILENO, "[metalcl] rev=metalcl-ios-1 on: MetalCL 1.4.0 (OpenCL 3.1 on Metal); %d DLL links in %s\n",
+            linked, use_arm64ec ? "system32 + sysx64" : "sysx64");
 }
 
 /* bcd-optin-dlls: env.MADEIRA_OPTIN_DLLS = name,name,... gives ONE game extra Wine DLLs that this build
@@ -2820,6 +3030,15 @@ static void *wine_process_thread(void *arg) {
          * so the next log proves it arrived rather than leaving us to infer it. */
         setenv("FNA3D_FORCE_DRIVER", "D3D11", 0);
 
+        /* sdl-pad-xinput: SDL 2.0.14 and later (and early SDL3) prefer their RAWINPUT joystick
+         * driver on Windows. While it is on, SDL adds no XInput pad (SDL_xinputjoystick.c,
+         * AddXInputDevice returns when RAWINPUT_IsEnabled), and the driver itself takes only
+         * raw input devices named "IG_". Madeira's XInput pads have no such device, so the
+         * game saw no controller (Hades). SDL reads its hints from the
+         * environment; with 0 it uses XInput. overwrite=0: a config line still wins
+         * (env.SDL_JOYSTICK_RAWINPUT = 1 gives SDL its own default back). */
+        setenv("SDL_JOYSTICK_RAWINPUT", "0", 0);
+
         /* OpenGL backend for the winios GL driver (build/win32u-unix/opengl_ios.c):
          *   zink - desktop OpenGL 3.3-4.x: Mesa OSMesa + Zink on MoltenVK, from the
          *          bundle's gl/ folder (build/mesa-ios, build/moltenvk-ios)
@@ -3243,6 +3462,7 @@ static void *wine_process_thread(void *arg) {
                     LOG("game config env: %{public}s=%{public}s", k.UTF8String, v.UTF8String);
                     fprintf(stderr, "[madeira-env] game %s=%s\n", k.UTF8String, v.UTF8String);
                 }
+                madeira_mem_breakdown_start();   /* mem-breakdown: after the game's own lines, so its env line counts */
                 /* Japanese locale (madeira_japanese_prefix above): Wine's system and user
                  * locale ja-JP (ANSI/OEM code page 932) and the extra code page tables. A
                  * Japanese LC_ALL the config already chose (ja_JP.SJIS, ...) is kept. */
@@ -3553,8 +3773,21 @@ static void *wine_process_thread(void *arg) {
             // system32 kept an arm64ec link and the load failed c000007b. The aarch64 copy is linked only for a
             // native ARM64 target (not WoW64 i386 ones). env.MADEIRA_AARCH64_D3DCOMPILER = 0 (or off/no) leaves
             // it out and clears the system32 link so the cross-link pass below relinks the arm64ec file (old behaviour).
+            /* [aa64-d3dc-wow] BeamNG.drive's launcher (BeamNG.drive.exe) is i386, so its session has
+             * is_i386_target = 1 and the i386 skip removed the link: build 221 log "[WineProc] Symlinked 152
+             * DLLs from aarch64-windows -> sys32" vs "Farm sysaa64: 153 links", then "Library D3DCOMPILER_47.dll
+             * (which is needed by ...\BinArm64\BeamNG.drive.arm64.exe) not found" (c0000135). The 64-bit child
+             * resolves system32, not sysaa64. env.MADEIRA_AARCH64_D3DCOMPILER_WOW = 1 (BeamNG's own list only,
+             * off by default) keeps the aarch64 link for a 32-bit target too; 32-bit code still loads
+             * syswow64's own copy. env.MADEIRA_AARCH64_D3DCOMPILER = 0 still wins. */
+            const char *aa64_d3dc_wow_env = getenv("MADEIRA_AARCH64_D3DCOMPILER_WOW");
+            const BOOL aa64_d3dc_wow = aa64_d3dc_wow_env && aa64_d3dc_wow_env[0] == '1';
             const BOOL skip_aa64_d3dc = !use_arm64ec &&
-                (is_i386_target || madeira_cfg_off_word(getenv("MADEIRA_AARCH64_D3DCOMPILER")));
+                ((is_i386_target && !aa64_d3dc_wow) ||
+                 madeira_cfg_off_word(getenv("MADEIRA_AARCH64_D3DCOMPILER")));
+            if (!use_arm64ec && is_i386_target && aa64_d3dc_wow && !skip_aa64_d3dc)
+                dprintf(STDERR_FILENO, "[aa64-d3dc-wow] 32-bit target: aarch64 d3dcompiler_47.dll linked into system32 "
+                        "for its native ARM64 children (env.MADEIRA_AARCH64_D3DCOMPILER_WOW = 0 leaves it out)\n");
             for (NSString *dll in dlls) {
                 if ([dll isEqualToString:@"extra-modules"]) continue;   /* extra-modules: own pass below */
                 if (skip_aa64_d3dc && [dll caseInsensitiveCompare:@"d3dcompiler_47.dll"] == NSOrderedSame) {
@@ -3678,6 +3911,7 @@ static void *wine_process_thread(void *arg) {
                 madeira_overlay_xaudio2(fm, prefix, YES);   /* VCRedist.swift's XAudio2 2.7 */
                 madeira_overlay_dxnatives(fm, prefix, YES);   /* (dx-natives) only with env.MADEIRA_DX_NATIVES = 1 */
                 madeira_overlay_d3dcompiler47(fm, prefix, YES);   /* (d3dcompiler-47) only with env.MADEIRA_D3DCOMPILER_47 = 1 */
+                madeira_link_wow_routes(prefix, bundlePath);   /* BCD: env.MADEIRA_D3D8 = d3d9, env.MADEIRA_DDRAW = cnc */
             }
             madeira_seed_winsxs_arm64_comctl(fm, prefix, bundlePath, use_arm64ec);   /* hoi4-comctl-v6-x64 */
             madeira_overlay_openal(fm, prefix, bundlePath, has_i386_set, use_arm64ec);   /* OpenAL Soft, only where the prefix has none */
@@ -3688,6 +3922,7 @@ static void *wine_process_thread(void *arg) {
                 madeira_link_d3d9_wined3d(fm, prefix, bundlePath, has_i386_set);
             madeira_link_dbgcore(fm, prefix, bundlePath, use_arm64ec);   /* dbgcore-optin: dbgcore = stub, else removes our old links */
             madeira_setup_vulkan(fm, prefix, bundlePath, use_arm64ec);
+            madeira_setup_metalcl(fm, prefix, bundlePath, use_arm64ec);
             if (use_arm64ec) madeira_overlay_xaudio2(fm, prefix, NO);
             if (use_arm64ec) madeira_overlay_dxnatives(fm, prefix, NO);   /* (dx-natives) */
             if (use_arm64ec) madeira_overlay_d3dcompiler47(fm, prefix, NO);   /* (d3dcompiler-47) */
@@ -4132,6 +4367,7 @@ static void *wine_process_thread(void *arg) {
         unsetenv("FEX_X87REDUCEDPRECISION");   /* ml1184 */
         unsetenv("MADEIRA_VDCFG_PATH");        /* unity-vdcfg */
         unsetenv("MADEIRA_DINPUT_PAD");        /* ml1240 */
+        unsetenv("MADEIRA_APC_BUSY_QUEUE");    /* a shared launcher's session line (DockInstallers.sharedLauncherInstallers) */
         madeira_bepinex_restore();             /* [bepinex-auto] WINEDLLOVERRIDES as it was before this launch */
         unsetenv("MADEIRA_BEPINEX_AUTO");      /* a game's own off line must not reach the next game */
         unsetenv("MADEIRA_DESKTOP");           /* each launch chooses its own presentation mode */
@@ -4142,6 +4378,7 @@ static void *wine_process_thread(void *arg) {
         unsetenv("MADEIRA_SRV_FGETPATH");
         g_madeira_srv_fgetpath = 0;
         unsetenv("MADEIRA_FEX_AVX"); unsetenv("MADEIRA_FRAMEGEN");   /* ml1184 */
+        unsetenv("MADEIRA_X64_HOOK_ZONE"); unsetenv("MADEIRA_SELF_WRITE"); unsetenv("MADEIRA_SELF_WRITE_PRIVATE");   /* ubisoft-self-write: per game */
         unsetenv("DXMT_ENABLE_NVEXT"); unsetenv("DXMT_WSI_MONITOR_IDENTITY"); unsetenv("DXMT_WSI_MODE_TABLE");
         unsetenv("MADEIRA_GPU_VENDOR"); unsetenv("MADEIRA_GPU_DEVICE"); unsetenv("MADEIRA_GPU_NAME");
         /* madeira-bcd: the server's per-launch switches end with the session */

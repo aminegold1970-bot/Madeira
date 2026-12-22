@@ -9030,6 +9030,10 @@ struct reserved_area
      * only heads placed by ios_thin_reserve may map here. Same exclusions as
      * fex_only, and generic placement never searches it. */
     unsigned int thin_only;
+    /* x64-hook-zone: FIXED_ONLY. A 64-bit process's hook zone (see ios_hook_zone_map_image):
+     * nothing generic places here, a request for a fixed address inside it maps, as free memory does on
+     * Windows. Never merged, never released by virtual_release_address_space, kept across a split. */
+    unsigned int fixed_only;
 };
 
 static struct list reserved_areas = LIST_INIT(reserved_areas);
@@ -9510,6 +9514,49 @@ static ULONG_PTR ios_short_map_wow_hold_base(void)
         __atomic_store_n( &done, 1, __ATOMIC_RELEASE );
     }
     return base;
+}
+
+/* short-map-slot-arena: the size of FEX's arena when it has to share the space above the held slot.
+ * hole is the largest free run there; 448 MB of it stays for Wine's own maps (the idle slot is handed
+ * back when less than 256 MB is free, ios_wow_pressure_tick). Whole 64 MB steps, 512 MB to 1536 MB;
+ * 0 = no room. */
+static unsigned long long ios_short_map_arena_size( unsigned long long hole )
+{
+    unsigned long long size;
+
+    if (hole < (448ull + 512ull) << 20) return 0;
+    size = (hole - (448ull << 20)) & ~((64ull << 20) - 1);
+    return size > (1536ull << 20) ? 1536ull << 20 : size;
+}
+
+/* The largest free run in [lo, hi): its size, and its start in *at. */
+static unsigned long long ios_short_map_largest_hole( mach_vm_address_t lo, mach_vm_address_t hi, mach_vm_address_t *at )
+{
+    unsigned long long best = 0;
+
+    while (lo < hi)
+    {
+        vm_region_basic_info_data_64_t info;
+        mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
+        mach_port_t obj = MACH_PORT_NULL;
+        mach_vm_address_t next = lo;
+        mach_vm_size_t len = 0;
+
+        if (mach_vm_region( mach_task_self(), &next, &len, VM_REGION_BASIC_INFO_64,
+                            (vm_region_info_t)&info, &cnt, &obj ) != KERN_SUCCESS || next >= hi)
+        {
+            next = hi;
+            len = 0;
+        }
+        if (next > lo && next - lo > best)
+        {
+            best = next - lo;
+            *at = lo;
+        }
+        if (!len) break;
+        lo = next + len;
+    }
+    return best;
 }
 
 /* The floor as on a 512 GB map (ios_wow_band uses it to detect a small map). */
@@ -10749,6 +10796,7 @@ static void mmap_add_reserved_area( void *addr, SIZE_T size )
     struct reserved_area *area;
     struct list *ptr, *next;
     void *end, *area_end;
+    int merge_guard;
 
     assert( !((UINT_PTR)addr & host_page_mask) );
     assert( !(size & host_page_mask) );
@@ -10766,7 +10814,7 @@ static void mmap_add_reserved_area( void *addr, SIZE_T size )
          * enough for the merge below to swallow it, and the type would vanish
          * with no diagnostic -- after which generic placement could allocate
          * inside the arena. Skipping keeps the insert position correct. */
-        if (area->fex_only || area->thin_only) continue;
+        if (area->fex_only || area->thin_only || area->fixed_only) continue;
         if (area_end < addr) continue;
         if (area->base > addr)
         {
@@ -10782,6 +10830,20 @@ static void mmap_add_reserved_area( void *addr, SIZE_T size )
             void *next_end = (char *)area_next->base + area_next->size;
 
             if (area_next->base > end) break;
+            /* nor swallow a FEX, thin or fixed-only area that follows (ml799's rule one step on): the generic area
+             * stops at it, and any part of the new range above it is added on its own.
+             * Off by default (ubisoft-self-write's own games turn it on): env.MADEIRA_RESERVED_MERGE_GUARD = 1 stops at a FEX
+             * or thin area; unset or 0 swallows it as before. A fixed-only area (the X64_HOOK_ZONE one) always stops it. */
+            {
+                const char *gv = getenv( "MADEIRA_RESERVED_MERGE_GUARD" );
+                merge_guard = (gv && gv[0] == '1' && !gv[1]);
+            }
+            if (area_next->fixed_only || ((area_next->fex_only || area_next->thin_only) && merge_guard))
+            {
+                area->size = (char *)area_next->base - (char *)area->base;
+                if ((char *)end > (char *)next_end) mmap_add_reserved_area( next_end, (char *)end - (char *)next_end );
+                return;
+            }
             list_remove( next );
             free( area_next );
             if (next_end >= end)
@@ -10800,6 +10862,7 @@ static void mmap_add_reserved_area( void *addr, SIZE_T size )
         area->size = size;
         area->fex_only = 0;
         area->thin_only = 0;
+        area->fixed_only = 0;
         list_add_before( ptr, &area->entry );
     }
 }
@@ -10842,10 +10905,33 @@ static int mmap_add_fex_reserved_area( void *addr, SIZE_T size )
     area->size = size;
     area->fex_only = 1;
     area->thin_only = 0;
+    area->fixed_only = 0;
     list_add_before( ptr, &area->entry );
     ERR( "[fex-arena] ml799 registered FEX_ONLY reserved area %p..%p (%llu MB) -- generic "
          "placement cannot allocate here\n", addr, (char *)addr + size,
          (unsigned long long)(size >> 20) );
+    return 1;
+}
+
+/* x64-hook-zone: like mmap_add_fex_reserved_area (never merged, an overlap is refused), for a FIXED_ONLY zone. */
+static int mmap_add_fixed_only_area( void *addr, SIZE_T size )
+{
+    struct reserved_area *area;
+    struct list *ptr;
+
+    LIST_FOR_EACH( ptr, &reserved_areas )
+    {
+        area = LIST_ENTRY( ptr, struct reserved_area, entry );
+        if (area->base >= (void *)((char *)addr + size)) break;
+        if ((char *)area->base + area->size > (char *)addr) return 0;
+    }
+    if (!(area = malloc( sizeof(*area) ))) return 0;
+    area->base = addr;
+    area->size = size;
+    area->fex_only = 0;
+    area->thin_only = 0;
+    area->fixed_only = 1;
+    list_add_before( ptr, &area->entry );
     return 1;
 }
 
@@ -10900,6 +10986,7 @@ static void mmap_remove_reserved_area( void *addr, SIZE_T size )
                          * generic would quietly open the arena to everything. */
                         new_area->fex_only = area->fex_only;
                         new_area->thin_only = area->thin_only;
+                        new_area->fixed_only = area->fixed_only;
                         list_add_after( ptr, &new_area->entry );
                     }
                     area->size = (char *)addr - (char *)area->base;
@@ -13256,18 +13343,55 @@ static void ios_wow_reserve_placeholders( unsigned max )
     pthread_mutex_unlock( &ios_wow_mutex );
 }
 
-/* short-map-wow-slot: is [base, +4 GB) still the app's untouched PROT_NONE hold? */
+/* short-map-wow-slot: is [base, +4 GB) still the app's untouched PROT_NONE hold?
+ *
+ * short-map-hold-walk (Dec 21 2026): the kernel keeps a big anonymous vm_allocate as several
+ * map entries of at most 128 MB each (XNU vm_map_enter, ANON_CHUNK_SIZE), so one mach_vm_region
+ * call sees only the first 128 MB of the 4 GB hold and the old single-region test always failed
+ * (Hotline Miami / Hotline Miami 2 on 216, iPad16,3: "[slot#0] blocker 0x7000000000+0x8000000
+ * (128 MB) prot=0/7" then "[short-map-wow] the app's hold at 0x7000000000 is not an untouched 4 GB
+ * PROT_NONE range"). Walk the entries instead: every byte of [base, +4 GB) must be mapped,
+ * back to back, with current protection NONE. env.MADEIRA_SHORT_MAP_HOLD_WALK = 1: this walk (off by default,
+ * on in the config of the games short-map-wow-slot is for); without it the old single-region test. */
 static int ios_short_map_hold_intact( ULONG_PTR base )
 {
-    mach_vm_address_t a = base;
+    mach_vm_address_t a = base, end = (mach_vm_address_t)base + IOS_WOW_WINDOW_SIZE;
     mach_vm_size_t size = 0;
     vm_region_basic_info_data_64_t info;
     mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
     mach_port_t obj = MACH_PORT_NULL;
+    const char *walk = getenv( "MADEIRA_SHORT_MAP_HOLD_WALK" );
+    unsigned entries = 0;
 
-    if (mach_vm_region( mach_task_self(), &a, &size, VM_REGION_BASIC_INFO_64,
-                        (vm_region_info_t)&info, &cnt, &obj ) != KERN_SUCCESS) return 0;
-    return a == base && size >= IOS_WOW_WINDOW_SIZE && info.protection == VM_PROT_NONE;
+    if (!(walk && walk[0] == '1'))
+    {
+        if (mach_vm_region( mach_task_self(), &a, &size, VM_REGION_BASIC_INFO_64,
+                            (vm_region_info_t)&info, &cnt, &obj ) != KERN_SUCCESS) return 0;
+        return a == base && size >= IOS_WOW_WINDOW_SIZE && info.protection == VM_PROT_NONE;
+    }
+    while (a < end)
+    {
+        mach_vm_address_t want = a;
+        cnt = VM_REGION_BASIC_INFO_COUNT_64;
+        size = 0;
+        if (mach_vm_region( mach_task_self(), &a, &size, VM_REGION_BASIC_INFO_64,
+                            (vm_region_info_t)&info, &cnt, &obj ) != KERN_SUCCESS || !size)
+        {
+            dprintf( 2, "[short-map-wow] hold walk: nothing mapped at %p (entry %u)\n", (void *)want, entries );
+            return 0;
+        }
+        if (a > want || info.protection != VM_PROT_NONE)   /* a gap, or a live page */
+        {
+            dprintf( 2, "[short-map-wow] hold walk: entry %u at %p+0x%llx prot=%d/%d (wanted %p, PROT_NONE)\n",
+                     entries, (void *)a, (unsigned long long)size, info.protection, info.max_protection, (void *)want );
+            return 0;
+        }
+        entries++;
+        a += size;
+    }
+    dprintf( 2, "[short-map-wow] hold walk: %p..%p is PROT_NONE in %u map entries "
+                "(env.MADEIRA_SHORT_MAP_HOLD_WALK = 0 turns the walk off)\n", (void *)base, (void *)end, entries );
+    return 1;
 }
 
 /* short-map-wow-slot: turn the app's hold into this session's placeholder (want > 0), or give it
@@ -14099,6 +14223,13 @@ extern const void *opengl32_unix_call_wow64_funcs[];
  * guest pointers (see the build.sh comment). */
 extern const void *winevulkan_unix_call_funcs[];
 
+/* metalcl-ios: MetalCL's unix side (build/metalcl-ios, BOR1NG's MetalCL 1.4.0,
+ * LGPL-3.0-or-later), for metalcl.dll in a game whose config has
+ * opencl = metalcl. 64-bit callers only. env.MADEIRA_METALCL = 0 is the off
+ * line (metalcl_ios_bind.c). */
+extern const void *metalcl_unix_call_funcs[];
+extern int madeira_metalcl_enabled(void);
+
 /* win32u's unix init, statically linked via libwin32u_unix.a. Renamed
  * from __wine_unix_lib_init in build/win32u-unix/build.sh so future
  * statically-linked unix libs can keep their own init without colliding.
@@ -14447,6 +14578,12 @@ static NTSTATUS load_builtin_unixlib( void *module, BOOL wow, const void **funcs
              * of winevulkan.so. No wow64 table: a 32-bit caller is refused. */
             libname = "winevulkan (Vulkan through win32u, MADEIRA_VULKAN_LIBRARY)";
             funcs64 = (const void *)winevulkan_unix_call_funcs;
+            funcs_wow64 = NULL;
+        } else if (!wow && match && strstr(match, "metalcl") && madeira_metalcl_enabled()) {
+            /* "metalcl" matches the export name metalcl.dll and a unix_path of
+             * metalcl.so. No wow64 table: a 32-bit caller is refused. */
+            libname = "metalcl (MetalCL 1.4.0, MADEIRA_METALCL_LIBRARY)";
+            funcs64 = (const void *)metalcl_unix_call_funcs;
             funcs_wow64 = NULL;
         } else if (match && strstr(match, "opengl32")) {
             /* Real opengl32 unix side (OpenGL ES / desktop GL through the winios
@@ -14992,6 +15129,7 @@ static void clear_arm64ec_range( const void *addr, size_t size );
  * aliases (FEX CodeBuffers) in freed ranges are cleared; EC bitmap bits
  * are cleared so a reused range starts with a clean call-routing slate. */
 static void ios_sc_grants_owner_died( void *peb );
+static void ios_hook_zone_owner_died( void *peb );   /* x64-hook-zone */
 
 void ios_jit_reclaim_process( void *peb )
 {
@@ -15002,6 +15140,7 @@ void ios_jit_reclaim_process( void *peb )
 
     /* madeira-bcd: its Social Club reservations go when the next helper asks */
     ios_sc_grants_owner_died( peb );
+    ios_hook_zone_owner_died( peb );   /* x64-hook-zone: its zone goes too */
     if (!peb || !rx_base) return;
 
     /* The alias-push callback lives in the emulator of the LAST process that
@@ -16460,6 +16599,9 @@ struct ios_vh_site
     uint64_t image_returns[8];
     unsigned int nr_returns, valid;
     char *base;
+    /* [free-origin32]: a 32-bit (WoW64) caller's own i386 Eip/Esp, read from the
+     * WOW64_CPURESERVED area at the time of the free; 0 when not captured. */
+    unsigned int wow_valid, wow_eip, wow_esp;
 };
 struct ios_vh_rec
 {
@@ -16480,6 +16622,53 @@ static unsigned int ios_vh_ms( void )
     struct timespec ts;
     clock_gettime( CLOCK_MONOTONIC, &ts );
     return (unsigned int)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+/* [free-origin32] rev=free-origin32-1 (BioShock 2007, Dec 19 scan): the free-origin scan
+ * above reads FEX's saved x64 context and x64 stack, which a 32-bit (WoW64) program never
+ * fills (emmysdaddy 216: "[free-origin] ... state-rip=0 ec-ctx-rip=0 ec-ctx-rsp=0 ...
+ * candidates=0" for the 4 MB view Bioshock.exe read 1.8 s after its own thread freed it).
+ * With env.MADEIRA_FREE_ORIGIN32 = 1 this also reads the caller's i386 context from
+ * TlsSlots[WOW64_TLS_CPURESERVED] (Machine 0x14c, I386_CONTEXT at +4: Eip 0xb8, Esp 0xc4)
+ * and scans 128 32-bit stack slots for return addresses inside the main image. Guest
+ * addresses are host - ios_wow_base(). Passive: reads only, prints only at a fault.
+ * Off (default): unset or env.MADEIRA_FREE_ORIGIN32 = 0. */
+static int ios_free_origin32_on = -1;
+static void ios_vh_capture_free_site32( struct ios_vh_site *site, uintptr_t image_lo, uintptr_t image_hi )
+{
+    TEB *teb = NtCurrentTeb();
+    ULONG_PTR wb;
+    const unsigned char *cpu, *ctx;
+    struct file_view *sv;
+    uintptr_t host_sp, sv_end;
+    unsigned int i;
+
+    if (ios_free_origin32_on < 0)
+    {
+        const char *e = getenv( "MADEIRA_FREE_ORIGIN32" );
+        ios_free_origin32_on = e && !strcmp( e, "1" );
+        if (ios_free_origin32_on)
+            dprintf( 2, "[free-origin32] rev=free-origin32-1 on: 32-bit callers' Eip/Esp are kept for "
+                     "freed views of 1 MB+ (env.MADEIRA_FREE_ORIGIN32 = 0 turns this off)\n" );
+    }
+    if (!ios_free_origin32_on || !teb || !(wb = ios_wow_base())) return;
+    if (!(cpu = teb->TlsSlots[WOW64_TLS_CPURESERVED])) return;
+    if (*(const USHORT *)(cpu + 2) != IMAGE_FILE_MACHINE_I386) return;
+    ctx = cpu + 4;   /* sizeof(WOW64_CPURESERVED), I386_CONTEXT alignment 4 */
+    site->wow_eip = *(const DWORD *)(ctx + 0xb8);
+    site->wow_esp = *(const DWORD *)(ctx + 0xc4);
+    site->wow_valid = 1;
+    if (!image_lo || site->nr_returns || (site->wow_esp & 3)) return;
+    host_sp = wb + site->wow_esp;
+    if (!(sv = find_view( (void *)host_sp, 0 ))) return;
+    sv_end = (uintptr_t)sv->base + sv->size;
+    if (!(sv->protect & VPROT_COMMITTED) || !(sv->protect & VPROT_READ)) return;
+    for (i = 0; i < 128 && sv_end - host_sp >= (i + 1) * sizeof(DWORD) &&
+                site->nr_returns < ARRAY_SIZE(site->image_returns); i++)
+    {
+        uintptr_t candidate = wb + ((const DWORD *)host_sp)[i];
+        if (candidate >= image_lo && candidate < image_hi)
+            site->image_returns[site->nr_returns++] = candidate;
+    }
 }
 static void ios_vh_capture_free_site( const struct file_view *view, void *native_return )
 {
@@ -16526,6 +16715,8 @@ static void ios_vh_capture_free_site( const struct file_view *view, void *native
                 site->image_returns[site->nr_returns++] = candidate;
         }
     }
+    site->wow_valid = 0;
+    ios_vh_capture_free_site32( site, image_lo, image_hi );
     site->valid = 1;
 }
 static void ios_vh_note( char kind, const struct file_view *view )
@@ -16559,6 +16750,12 @@ static void ios_vh_dump( const void *addr )
                      r->base, r->site.native_return, (unsigned long long)r->site.state_rip,
                      (unsigned long long)r->site.ctx_rip, (unsigned long long)r->site.ctx_rsp,
                      (unsigned long long)r->site.image_base, r->site.nr_returns );
+            if (r->site.wow_valid)
+                dprintf( 2, "[free-origin32] view=%p i386 eip=%#x esp=%#x main-image(guest)=%#llx "
+                         "eip exe+rva=%#llx (rev=free-origin32-1)\n", r->base, r->site.wow_eip,
+                         r->site.wow_esp, (unsigned long long)(r->site.image_base - ios_wow_base()),
+                         (unsigned long long)(r->site.image_base && r->site.wow_eip >= r->site.image_base - ios_wow_base()
+                             ? r->site.wow_eip - (r->site.image_base - ios_wow_base()) : 0) );
             for (j = 0; j < r->site.nr_returns; j++)
                 dprintf( 2, "[free-origin]   candidate[%u]=%#llx exe+rva=%#llx\n", j,
                          (unsigned long long)r->site.image_returns[j],
@@ -20866,11 +21063,25 @@ static int ios_guest_anon_rwx_view_ok( const struct file_view *view )
  * never turns it on, =1 turns it on for every 32-bit window. */
 static int ios_wow_rwx_plain_mode(void)
 {
-    static int cached = -2;
-    if (cached == -2)
+    /* henry-stickmin-rwx-plain: read again on every call, as MADEIRA_X64_RWX_PLAIN is (the app exports each game's lines
+     * before its session, but this image lives as long as the app: read once, the first game's value stayed for every
+     * later one). Off by default (a test row turns it on for The Henry Stickmin Collection):
+     * MADEIRA_WOW_RWX_PLAIN_REREAD=1 reads on every call; unset or 0 reads once, as before. */
+    static int cached = -2, reread = -1;
+    const char *s;
+    int v;
+
+    if (reread < 0)
     {
-        const char *s = getenv( "MADEIRA_WOW_RWX_PLAIN" );
-        cached = !s || !*s ? -1 : (*s == '1') ? 1 : 0;
+        const char *r = getenv( "MADEIRA_WOW_RWX_PLAIN_REREAD" );
+        reread = (r && r[0] == '1' && !r[1]);
+    }
+    if (cached != -2 && !reread) return cached;
+    s = getenv( "MADEIRA_WOW_RWX_PLAIN" );
+    v = !s || !*s ? -1 : (*s == '1') ? 1 : 0;
+    if (v != cached)
+    {
+        cached = v;
         dprintf( 2, "[wow-rwx] ml1279 MADEIRA_WOW_RWX_PLAIN=%s -> 32-bit guest RWX memory is %s\n",
                  s ? s : "(unset)",
                  cached == 1 ? "plain read/write in every 32-bit window" :
@@ -24488,6 +24699,7 @@ static void *map_reserved_area_once( void *limit_low, void *limit_high, void *ct
                 continue;
             }
             if (area->thin_only) continue;   /* Madeira: thin heads are placed at fixed slots */
+            if (area->fixed_only) continue;   /* x64-hook-zone: fixed requests only */
             if (!ios_wow_reserved_area_open( start, end, limit_low, limit_high )) continue;   /* ml2020: a window is its process's */
             if (start >= limit_high) continue;
             if (end <= limit_low) return NULL;
@@ -24529,6 +24741,7 @@ static void *map_reserved_area_once( void *limit_low, void *limit_high, void *ct
                 continue;
             }
             if (area->thin_only) continue;   /* Madeira: thin heads are placed at fixed slots */
+            if (area->fixed_only) continue;   /* x64-hook-zone: fixed requests only */
             if (!ios_wow_reserved_area_open( start, end, limit_low, limit_high )) continue;   /* ml2020: a window is its process's */
             if (start >= limit_high) return NULL;
             if (end <= limit_low) continue;
@@ -26125,6 +26338,35 @@ static void ios_swap_config( void )
         ios_swap_resv_max = ios_swap_env_size( "MADEIRA_SWAP_RESERVE_MAX_MB", 256u << 20, 20, 1u << 20, (size_t)1 << 32 );
 }
 
+/* swap-small-map: where the swap tier looks for guest data. On a 512 GB map that is the band
+ * [0x7000000000, 0x7c00000000): FEX's own band starts at 0x7c00000000. A map that ends at or below
+ * 0x7000000000 (iOS 26 without the extended-virtual-addressing entitlement, see ios_small_map) has
+ * no such band: Wine places guest memory between the usable floor and the end of the map. The fixed
+ * band refused every range there ("band" in the census), so the tier backed nothing whatever
+ * swap-mb and the coverage said. On a big map nothing changes. On by itself on a small map;
+ * env.MADEIRA_SWAP_SMALL_MAP = 0 turns it off. */
+/* swap-small-map is ported from VertXcorporation's "Meowmeow" mods (credit VertXcorporation).
+ * Madeira change: on by itself only where it is needed, a device whose map is small (ios_small_map,
+ * set at startup from the real map end); env.MADEIRA_SWAP_SMALL_MAP = 0 in a game's config turns it off.
+ * The swap tier itself only runs when the game uses swap, so nothing else is affected. */
+static int ios_swap_small_map( void )
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_SWAP_SMALL_MAP" );
+        on = !(e && e[0] == '0');
+    }
+    return on && ios_small_map;
+}
+static inline uintptr_t ios_swap_band_lo( void )
+{
+    return ios_swap_small_map() ? (uintptr_t)ios_small_map_floor : (uintptr_t)0x7000000000ULL;
+}
+static inline uintptr_t ios_swap_band_hi( void )
+{
+    return ios_swap_small_map() ? (uintptr_t)host_addr_space_limit : (uintptr_t)0x7c00000000ULL;
+}
 static int ios_swap_donor_only;   /* ml2200: the tier maps the donor pool only, no file */
 static void ios_swap_init( void )
 {
@@ -26163,6 +26405,10 @@ static void ios_swap_init( void )
     }
     if (ios_swap_logical == ios_swap_cap && ftruncate( ios_swap_fd, (off_t)ios_swap_cap )) { dprintf( 2, "[swap] ml1077 ftruncate failed (errno %d): tier OFF\n", errno ); close( ios_swap_fd ); ios_swap_fd = -1; return; }
     dprintf( 2, "[swap] ml1077 file-backed guest data tier ON: %s, cap %llu MB\n", f, (unsigned long long)(ios_swap_cap >> 20) );
+    if (ios_small_map)
+        dprintf( 2, "[swap] swap-small-map: small map, guest band for the tier [%p, %p) (%s)\n",
+                 (void *)ios_swap_band_lo(), (void *)ios_swap_band_hi(),
+                 ios_swap_small_map() ? "on by itself; off: env.MADEIRA_SWAP_SMALL_MAP = 0" : "off by env.MADEIRA_SWAP_SMALL_MAP = 0: the fixed band backs nothing here" );
     if (ios_swap_v2)
         dprintf( 2, "[swap] coverage=%s min=%zuKB reserve-max=%zuMB (MADEIRA_SWAP_COVERAGE=classic|blocks|wide|broad, "
                     "MADEIRA_SWAP_MIN_KB, MADEIRA_SWAP_RESERVE_MAX_MB; madeira.cfg swap-mode, swap-min-mb)%s\n",
@@ -26721,13 +26967,15 @@ static void ios_swap_churn_note( size_t size, uint64_t lived_ns )
                  (unsigned long long)(lived_ns / 1000000), ios_swap_nchurny );
     }
 }
+static int ios_swap_is_fexjit( uintptr_t b, size_t size );
 static int ios_swap_eligible( const void *base, size_t size, unsigned int vprot, struct file_view *view )
 {
     uintptr_t b = (uintptr_t)base;
     if (ios_swap_fd < 0) return 0;
     if (!(vprot & VPROT_WRITE) || (vprot & (VPROT_EXEC | VPROT_WRITECOPY | VPROT_GUARD | VPROT_WRITEWATCH))) return 0;
     if (!view || !is_view_valloc( view ) || (view->protect & (SEC_FILE | SEC_IMAGE | SEC_RESERVE | VPROT_SYSTEM))) return 0;
-    if (b < 0x7000000000ULL || b >= 0x7c00000000ULL) return 0;   /* the guest band only */
+    if (b < ios_swap_band_lo() || b >= ios_swap_band_hi()) return 0;   /* the guest band only (swap-small-map: its own on a small map) */
+    if (ios_swap_small_map() && ios_swap_is_fexjit( b, size )) return 0;   /* the FEX arena and the JIT pool share a small map's band */
     if (size < ios_swap_min) return 0;   /* 8 MB unless madeira.cfg swap-min-mb (ml1257) */
     return 1;
 }
@@ -26895,8 +27143,8 @@ static int ios_swap_why( const void *base, size_t size, unsigned int vprot, stru
         (view->protect & (SEC_FILE | SEC_IMAGE | SEC_RESERVE | VPROT_SYSTEM | VPROT_PLACEHOLDER |
                           VPROT_FREE_PLACEHOLDER | VPROT_ARM64EC | VPROT_WRITEWATCH))) return IOS_SW_VIEW;
     if (ios_swap_is_fexjit( b, size )) return IOS_SW_FEXJIT;
-    if (ios_swap_broad) { if (b + size > 0x7c00000000ULL) return IOS_SW_BAND; }   /* ml1257: FEX's band and above */
-    else if (!ios_swap_wide && (b < 0x7000000000ULL || b >= 0x7c00000000ULL)) return IOS_SW_BAND;
+    if (ios_swap_broad) { if (b + size > ios_swap_band_hi()) return IOS_SW_BAND; }   /* ml1257: FEX's band and above (swap-small-map: the map's end) */
+    else if (!ios_swap_wide && (b < ios_swap_band_lo() || b >= ios_swap_band_hi())) return IOS_SW_BAND;
     if (size < ios_swap_min) return IOS_SW_SMALL;
     if (ios_swap_churny( size ) && !ios_swap_churn_exempt( b, size )) { ios_swap_churn_skips++; return IOS_SW_CHURN; }   /* ml1258 */
     return IOS_SW_BACKED;
@@ -27382,7 +27630,7 @@ static int ios_swap_whole_resv( struct file_view *view, unsigned int vprot )
     { ios_swap_skip_bytes[IOS_SWK_VIEW] += view->size; return 0; }
     if (view->size < ios_swap_min) { ios_swap_skip_bytes[IOS_SWK_SMALL] += view->size; return 0; }
     if (view->size > ios_swap_resv_max) { ios_swap_skip_bytes[IOS_SWK_BIG] += view->size; return 0; }
-    if (ios_swap_is_fexjit( b, view->size ) || b + view->size > 0x7c00000000ULL)
+    if (ios_swap_is_fexjit( b, view->size ) || b + view->size > ios_swap_band_hi())
     { ios_swap_skip_bytes[IOS_SWK_FEXJIT] += view->size; return 0; }
     if (ios_swap_n && ios_swap_overlaps( view->base, view->size )) { ios_swap_skip_bytes[IOS_SWK_OVERLAP] += view->size; return 0; }
     if (ios_swap_churny( view->size ) && !ios_swap_churn_exempt( b, view->size ))   /* ml1258; ml2021: not beside/inside a 32-bit program */
@@ -27640,6 +27888,16 @@ static unsigned long long ios_swap_disk_used( void )
     struct stat st;
     if (ios_swap_fd < 0 || fstat( ios_swap_fd, &st )) return 0;
     return (unsigned long long)st.st_blocks * 512;
+}
+/* swap-disk-overlay: the performance overlay's "SWAP" cell (Library.swift): MB the swap
+ * file really occupies on storage (st_blocks, the figure swap-mb caps), as task managers
+ * show swap used. The overlay's "SWAP A/S" cell keeps madeira_swap_overlay_stats'
+ * file_mb, the address space backed by the file (broad coverage backs whole reservations,
+ * committed or not). Dirty pages not yet written back are not counted yet. 0 with the
+ * tier off. One fstat, no lock: the fd is set once at tier start. */
+unsigned long long madeira_swap_disk_mb( void )
+{
+    return ios_swap_disk_used() >> 20;
 }
 
 /* ml1257: madeira.cfg swap-mode = 2 selects broad coverage (when
@@ -29302,9 +29560,14 @@ static int ios_image_file_is( const UNICODE_STRING *nt_name, const char *want )
 /* pukey-binned3-layout (port of Horoshik/Madeira-Pukey 81ee053, see the header).
  * PUKEY GODDESS SHOT TRICK's Binned3 allocator reserves 48 x 1 GiB at start-up
  * and the 48 GiB MEM_RESERVE fails on iOS (willfaust/Madeira issue 667). With
- * pukey-binned3-mb = 32 (or 16) in the game's own config, change the slot size
- * in the PRIVATE mapped image only, before protection, pool copy and x64
- * translation. The file on disk is never touched. Default 0 = off. */
+ * the fix on, change the slot size in the PRIVATE mapped image only, before
+ * protection, pool copy and x64 translation. The file on disk is never touched.
+ * pukey-binned3-auto (Dec 22 2026): on by itself for this one exe, because the
+ * key never reached a player (no built-in list names it, and game-fixes-auto
+ * carries env switches only) while 7 players' stock copies kept failing the
+ * 48 GB reserve on 216-225. No key = 512 MiB per slot (24 GB, what every run
+ * with frames reserved), 32 on a short address map. A copy whose exe a player
+ * already edited has no match and is left alone. pukey-binned3-mb = 0 turns it off. */
 static void ios_pukey_binned3( char *base, const IMAGE_NT_HEADERS *nt, const IMAGE_SECTION_HEADER *sec,
                                SIZE_T total_size, const UNICODE_STRING *nt_name )
 {
@@ -29313,12 +29576,32 @@ static void ios_pukey_binned3( char *base, const IMAGE_NT_HEADERS *nt, const IMA
     size_t len, where = 0;
     unsigned int found;
     long long mb;
+    const char *auto_env;
+    int auto_on;
     int i;
 
     if (!ios_image_file_is( nt_name, "pukey_goddess_shot_trick-win64-shipping.exe" )) return;
-    mb = madeira_cfg_int( "pukey-binned3-mb", 0 );   /* pukey-binned3-layout: 0 off (default), 32 or 16 MiB per slot */
+    /* Off by default (a test row turns it on for this game): env.MADEIRA_PUKEY_BINNED3_AUTO = 1 picks the slot size by itself;
+     * unset or 0 is the 229 behaviour (no change unless pukey-binned3-mb names a size). */
+    auto_env = getenv( "MADEIRA_PUKEY_BINNED3_AUTO" );
+    auto_on = (auto_env && auto_env[0] == '1' && !auto_env[1]);
+    mb = madeira_cfg_int( "pukey-binned3-mb", -1 );
+    if (!auto_on && mb < 0) mb = 0;   /* pukey-binned3-auto: -1 picks the slot size for this game (default), 0 off, 16 to 512 MiB per slot */
     if (!mb) return;
-    if ((mb != 16 && mb != 32) || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+    if (mb < 0)
+    {
+        task_vm_info_data_t vmi;
+        mach_msg_type_number_t cnt = TASK_VM_INFO_COUNT;
+        unsigned long long task_max = 0;
+
+        memset( &vmi, 0, sizeof(vmi) );
+        if (task_info( mach_task_self(), TASK_VM_INFO, (task_info_t)&vmi, &cnt ) == KERN_SUCCESS)
+            task_max = (unsigned long long)vmi.max_address;
+        mb = pukey_auto_slot( task_max );
+        dprintf( 2, "[pukey-va] pukey-binned3-auto: %lld MiB slots for an address map ending at 0x%llx "
+                    "(pukey-binned3-mb = 0 turns this off)\n", mb, task_max );
+    }
+    if (!pukey_slot_ok( mb ) || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
         nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC || !nt->FileHeader.NumberOfSections ||
         memcmp( sec[0].Name, ".text\0\0\0", 8 ) || !(sec[0].Characteristics & IMAGE_SCN_MEM_EXECUTE) ||
         (SIZE_T)sec[0].VirtualAddress + sec[0].Misc.VirtualSize > total_size)
@@ -30117,6 +30400,167 @@ static unsigned int get_mapping_info( HANDLE handle, ACCESS_MASK access, unsigne
  *
  * Map a view for a PE image at an appropriate address.
  */
+#ifdef WINE_IOS
+/* x64-hook-zone: free address space above a 64-bit process's ntdll, for hook code
+ * (env.MADEIRA_X64_HOOK_ZONE = 1; default off).
+ *
+ * A hook's jmp rel32 needs its trampoline within 2 GB of the hooked function, and hook libraries look for free memory next
+ * to it (Far Cry 4's FC64.dll asks for fixed 4 KB pages upward from ntdll!NtProtectVirtualMemory). On Windows each process
+ * has its own address space; here every pseudo-process shares one and 64-bit images pack top-down, so above a process's
+ * ntdll lie only other processes' views. With the switch, a 64-bit process's ntdll (load_ntdll; an x64 child's,
+ * ios_load_child_ec_ntdll) is placed with a 16 MB FIXED_ONLY reserved area directly above it: generic placement never uses
+ * it, a fixed request inside it maps, VirtualQuery calls it free. The process's later images go below it while there is
+ * room there (ios_hook_zone_ceiling), so an upward search from any of its modules meets it. It is released when the
+ * process ends (ios_hook_zone_owner_died). */
+#define IOS_HOOK_ZONE_SIZE (16u << 20)
+
+/* x64-hook-zone-test:begin (tests/host/check-x64-hook-zone.py compiles this region) */
+#define IOS_HOOK_ZONES 64
+struct ios_hook_zone
+{
+    int used;
+    const void *owner;       /* the process's PEB; NULL: the session's own process (its PEB does not exist yet) */
+    ULONG_PTR base, size;    /* the zone, directly above that process's ntdll */
+};
+
+/* owner's zone: the entry registered with its PEB, else (owner being the session's own process) the entry registered
+ * before that PEB existed. The exact entry wins, so a child is never given the session's zone. */
+static struct ios_hook_zone *ios_hook_zone_find( struct ios_hook_zone *t, const void *owner, const void *session_peb )
+{
+    unsigned i;
+
+    if (!owner) return NULL;   /* no process: no zone (NULL in the table is the session's own process) */
+    for (i = 0; i < IOS_HOOK_ZONES; i++)
+        if (t[i].used && t[i].owner == owner) return &t[i];
+    if (owner != session_peb) return NULL;
+    for (i = 0; i < IOS_HOOK_ZONES; i++)
+        if (t[i].used && !t[i].owner) return &t[i];
+    return NULL;
+}
+
+static int ios_hook_zone_add( struct ios_hook_zone *t, const void *owner, ULONG_PTR base, ULONG_PTR size )
+{
+    unsigned i;
+
+    for (i = 0; i < IOS_HOOK_ZONES; i++)
+        if (!t[i].used)
+        {
+            t[i].used = 1;
+            t[i].owner = owner;
+            t[i].base = base;
+            t[i].size = size;
+            return 1;
+        }
+    return 0;
+}
+
+/* The highest address (inclusive) an image of the zone's process may use: below its zone, unless that leaves nothing. */
+static ULONG_PTR ios_hook_zone_limit( const struct ios_hook_zone *z, ULONG_PTR limit_low, ULONG_PTR limit_high )
+{
+    if (!z || z->base - 1 >= limit_high || z->base - 1 <= limit_low) return limit_high;
+    return z->base - 1;
+}
+/* x64-hook-zone-test:end */
+
+static struct ios_hook_zone ios_hook_zones[IOS_HOOK_ZONES];
+static __thread int ios_hook_zone_pending;            /* the next image this thread maps is a 64-bit process's ntdll */
+static __thread const void *ios_hook_zone_pending_owner;
+
+/* The zone's size for the ntdll being mapped now: read at each 64-bit process start, so the switch is the session's own. */
+static SIZE_T ios_hook_zone_bytes(void)
+{
+    const char *e = getenv( "MADEIRA_X64_HOOK_ZONE" );
+
+    return (e && e[0] == '1' && !e[1]) ? IOS_HOOK_ZONE_SIZE : 0;
+}
+
+/* loader_ios.c, around the ntdll load: on = 1 for the next image this thread maps; child_peb NULL: the session's own process. */
+void ios_hook_zone_request( int on, const void *child_peb )
+{
+    ios_hook_zone_pending = on;
+    ios_hook_zone_pending_owner = child_peb;
+}
+
+/* map_image_view, virtual_mutex held: the calling process's images go below its zone. */
+static ULONG_PTR ios_hook_zone_ceiling( ULONG_PTR limit_low, ULONG_PTR limit_high )
+{
+    const void *cur = ios_jit_current_peb();
+
+    if (!cur) return limit_high;
+    return ios_hook_zone_limit( ios_hook_zone_find( ios_hook_zones, cur, ios_session_peb ), limit_low, limit_high );
+}
+
+/* ios_self_write: whether [addr, addr + size) lies inside the calling process's own zone (its trampolines). */
+static int ios_hook_zone_holds( const char *addr, SIZE_T size )
+{
+    const struct ios_hook_zone *z = ios_hook_zone_find( ios_hook_zones, ios_jit_current_peb(), ios_session_peb );
+
+    return z && (ULONG_PTR)addr >= z->base && (ULONG_PTR)addr + size <= z->base + z->size;
+}
+
+/* map_image_view, virtual_mutex held: map a 64-bit process's ntdll (size bytes) top-down in [limit_low, limit_high]
+ * with the zone directly above it. STATUS_SUCCESS: mapped, with its zone unless registering the zone failed; anything
+ * else: nothing changed, the caller places the image the usual way. */
+static NTSTATUS ios_hook_zone_map_image( struct file_view **view_ret, SIZE_T size, unsigned int vprot,
+                                         ULONG_PTR limit_low, ULONG_PTR limit_high, const void *owner )
+{
+    static unsigned log_n;
+    SIZE_T zone = ios_hook_zone_bytes(), image = ROUND_SIZE( 0, size, granularity_mask );
+    char *start = (char *)max( limit_low, (ULONG_PTR)address_space_start ), *end = (char *)limit_high + 1;
+    char *ptr, *zone_base;
+    NTSTATUS status;
+
+    if (!zone || !limit_high) return STATUS_NOT_SUPPORTED;
+    if (owner) ios_hook_zone_owner_died( (void *)owner );   /* a zone left by an earlier process with this PEB */
+    if (!(ptr = map_free_area( start, end, image + zone, 1, PROT_NONE, granularity_mask )))
+    {
+        if (log_n++ < 16)
+            dprintf( 2, "[hook-zone] no room for ntdll (0x%lx) plus %lu MB in %p..%p; ntdll is placed as "
+                        "before, without a hook zone\n", (unsigned long)size, (unsigned long)(zone >> 20), start, end );
+        return STATUS_NO_MEMORY;
+    }
+    zone_base = ptr + image;
+    munmap( ptr, image );   /* the image part: map_view maps it fixed next (virtual_mutex is held; a race loses only the zone) */
+    status = map_view( view_ret, ptr, size, 0, vprot, limit_low, limit_high, 0 );
+    if (status || !mmap_add_fixed_only_area( zone_base, zone ) ||
+        !ios_hook_zone_add( ios_hook_zones, owner, (ULONG_PTR)zone_base, zone ))
+    {
+        struct reserved_area *area;
+
+        LIST_FOR_EACH_ENTRY( area, &reserved_areas, struct reserved_area, entry )
+            if (area->fixed_only && area->base == zone_base) { mmap_remove_reserved_area( zone_base, zone ); break; }
+        munmap( zone_base, zone );
+        if (log_n++ < 16)
+            dprintf( 2, "[hook-zone] ntdll at %p %s; no hook zone\n", ptr,
+                     status ? "could not be mapped below the zone, placed as before" : "mapped, but the zone was not registered" );
+        return status ? status : STATUS_SUCCESS;
+    }
+    if (log_n++ < 32)
+        dprintf( 2, "[hook-zone] ntdll at %p+0x%lx (%s), %lu MB free above it for hook code: %p..%p\n",
+                 ptr, (unsigned long)size,
+                 owner ? "a 64-bit child" : "the session's process", (unsigned long)(zone >> 20), zone_base, zone_base + zone );
+    return STATUS_SUCCESS;
+}
+
+/* ios_jit_reclaim_process: the dead process's zone goes; a view still inside it (a trampoline) stays mapped. */
+static void ios_hook_zone_owner_died( void *dead_peb )
+{
+    struct ios_hook_zone *z;
+    sigset_t sigset;
+
+    if (!dead_peb) return;
+    server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+    if ((z = ios_hook_zone_find( ios_hook_zones, dead_peb, NULL )) && z->owner == dead_peb)
+    {
+        dprintf( 2, "[hook-zone] process %p ended, its hook zone %p..%p is released\n",
+                 dead_peb, (void *)z->base, (void *)(z->base + z->size) );
+        remove_reserved_area( (void *)z->base, z->size );
+        z->used = 0;
+    }
+    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+}
+#endif
+
 static NTSTATUS map_image_view( struct file_view **view_ret, struct pe_image_info *image_info, SIZE_T size,
                                 ULONG_PTR limit_low, ULONG_PTR limit_high, ULONG alloc_type,
                                 BOOL is_builtin )
@@ -30136,11 +30580,18 @@ static NTSTATUS map_image_view( struct file_view **view_ret, struct pe_image_inf
      * delta there. */
     ULONG_PTR wow_base = ios_wow_base();
     BOOL wow_image = wow_base && !is_machine_64bit( image_info->machine );
+    /* x64-hook-zone: this image is a 64-bit process's ntdll (loader_ios.c asked); the request is used up here */
+    int hook_zone = ios_hook_zone_pending && !wow_image;
+    const void *hook_zone_owner = ios_hook_zone_pending_owner;
+    ULONG_PTR zone_high;
 #else
     const ULONG_PTR wow_base = 0;
     const BOOL wow_image = FALSE;
 #endif
 
+#ifdef WINE_IOS
+    ios_hook_zone_pending = 0;
+#endif
     if (wow_image)
     {
 #ifdef WINE_IOS
@@ -30284,6 +30735,15 @@ static NTSTATUS map_image_view( struct file_view **view_ret, struct pe_image_inf
         }
     }
 
+#ifdef WINE_IOS
+    /* x64-hook-zone: a 64-bit process's ntdll, with free room above it for hook code; the process's other
+     * images below its zone while there is room there (the preferred base above was tried as it was) */
+    zone_high = limit_high;
+    if (!wow_image) limit_high = ios_hook_zone_ceiling( limit_low, limit_high );
+    if (hook_zone && !ios_hook_zone_map_image( view_ret, size, vprot, limit_low, limit_high, hook_zone_owner ))
+        return STATUS_SUCCESS;
+#endif
+
     /* then some appropriate address range */
 
     if (wow_image)
@@ -30309,7 +30769,14 @@ static NTSTATUS map_image_view( struct file_view **view_ret, struct pe_image_inf
 
     /* then any suitable address */
 
+#ifdef WINE_IOS
+    status = map_view( view_ret, NULL, size, top_down ? MEM_TOP_DOWN : 0, vprot, limit_low, limit_high, 0 );
+    if (status && limit_high != zone_high)   /* x64-hook-zone: no room below the zone: anywhere, as before */
+        status = map_view( view_ret, NULL, size, top_down ? MEM_TOP_DOWN : 0, vprot, limit_low, zone_high, 0 );
+    return status;
+#else
     return map_view( view_ret, NULL, size, top_down ? MEM_TOP_DOWN : 0, vprot, limit_low, limit_high, 0 );
+#endif
 }
 
 
@@ -30666,7 +31133,7 @@ static void *alloc_virtual_heap( SIZE_T size )
          * must not widen address_space_limit to the arena's top: that number
          * feeds placement decisions elsewhere, and stretching it to cover a
          * range nothing generic may use would misreport the usable space. */
-        if (area->fex_only || area->thin_only) continue;
+        if (area->fex_only || area->thin_only || area->fixed_only) continue;
         if (is_beyond_limit( base, area->size, address_space_limit ))
             address_space_limit = host_addr_space_limit = end;
         if (is_win64 && base < (void *)0x80000000) break;
@@ -30997,6 +31464,31 @@ unsigned long long ios_avail_phys( unsigned long long host_free )
                      "(madeira.cfg avail-phys-cef-mb)\n", cef >> 20, value >> 20 );
         value = cef;
     }
+    /* madeira-digimon: avail-phys-floor-mb = N (madeira.cfg or the game's own
+     * file, MB, 0 = off): report at least N MB as available physical memory, and
+     * so as available page file (GlobalMemoryStatusEx derives both from it), for
+     * a game that checks them before it starts (Digimon Story Time Stranger:
+     * "Insufficient memory or disk space"). Held below hw.memsize, the commit
+     * limit get_performance_info reports, so committed pages never go negative. */
+    {
+        static int floor_read, floor_said;
+        static unsigned long long floor_bytes;
+        if (!floor_read)
+        {
+            long long fmb = madeira_cfg_int( "avail-phys-floor-mb", 0 );
+            floor_read = 1;
+            floor_bytes = fmb > 0 && fmb <= 65536 ? (unsigned long long)fmb << 20 : 0;
+            if (floor_bytes && memsize && floor_bytes > memsize - (512ull << 20))
+                floor_bytes = memsize - (512ull << 20);
+        }
+        if (floor_bytes && value < floor_bytes)
+        {
+            if (floor_said++ < 4)
+                dprintf( 2, "[avail-phys] %llu MB reported as available instead of %llu MB "
+                         "(madeira.cfg avail-phys-floor-mb)\n", floor_bytes >> 20, value >> 20 );
+            value = floor_bytes;
+        }
+    }
     return value;
 }
 
@@ -31240,6 +31732,28 @@ void virtual_get_system_info( SYSTEM_BASIC_INFORMATION *info, BOOL wow64 )
                 dprintf( 2, "ml993: no usable memory limit from any source -- reporting "
                          "hw.memsize (%llu MB) unchanged\n",
                          (unsigned long long)memsize >> 20 );
+        }
+        /* madeira-digimon: an explicit totalphys (or MADEIRA_TOTAL_PHYS_MB) is
+         * reported as given, above hw.memsize too: Digimon Story Time Stranger
+         * stops at start with "Insufficient memory or disk space" on an 8 GB
+         * iPad that reports 7642 MB, and the clamp below only ever lowers. */
+        {
+            static int raise_said;
+            unsigned long long want = 0;
+            const char *env = getenv( "MADEIRA_TOTAL_PHYS_MB" );
+            if (env && *env) want = strtoull( env, NULL, 10 ) * 1024ull * 1024ull;
+            else
+            {
+                long long mb = madeira_cfg_int( "totalphys", 0 );   /* ml1095: madeira.cfg totalphys = N */
+                if (mb > 0) want = (unsigned long long)mb * 1024ull * 1024ull;
+            }
+            if (want && want / page_size > (unsigned long long)info->MmHighestPhysicalPage)
+            {
+                if (!raise_said++)
+                    dprintf( 2, "[totalphys] reporting %llu MB of physical memory as configured (hw.memsize %llu MB)\n",
+                             want >> 20, ((unsigned long long)info->MmHighestPhysicalPage * page_size) >> 20 );
+                info->MmHighestPhysicalPage = want / page_size;
+            }
         }
         if (cached_limit && cached_limit / page_size < (unsigned long long)info->MmHighestPhysicalPage)
         {
@@ -34328,6 +34842,167 @@ NTSTATUS virtual_uninterrupted_write_memory( void *addr, const void *buffer, SIZ
 }
 
 
+#ifdef WINE_IOS
+/***********************************************************************
+ *           ios_self_write   (env.MADEIRA_SELF_WRITE = 1; off by default)
+ *
+ * Port of willfaust/Madeira PR #615 (Russell Barton), ubisoft-self-write, Dec 22 2026. Changed here: off unless a game's
+ * own setting turns it on, and env.MADEIRA_SELF_WRITE_PRIVATE below.
+ *
+ * NtWriteVirtualMemory of a program into its own memory (the pseudo-handle), done here: the server writes with the target's
+ * task port, which iOS pseudo-processes do not have (mach_ios.c get_process_port), and refuses with STATUS_ACCESS_DENIED.
+ * Programs that hook themselves need it (Ubisoft Connect's 32-bit upc.exe hooks its own ntdll, user32 and kernelbase;
+ * Far Cry 4's 64-bit FC64.dll writes its jump into ntdll and its trampoline next to it; both exit with 0xdeadc0de when the
+ * write fails). As on Windows, writable pages are
+ * written and the write stops at the first one that is not; WriteProcessMemory itself makes a code page writable first,
+ * writes, flushes the instruction cache (which is what tells the emulator) and restores the protection.
+ *
+ * What may be written (ios_self_write_in_reach): by a 32-bit program, its own window; by a 64-bit program, one image view (the
+ * hooked code) or its own hook zone (env.MADEIRA_X64_HOOK_ZONE, the trampoline). Other 64-bit memory has no owner here (every
+ * pseudo-process shares one address space), so a write there still goes to the server, unless env.MADEIRA_SELF_WRITE_PRIVATE = 1.
+ *
+ * Page by page (4 KB, so a piece lies in one host page), the source read first with no lock held and without faulting, then
+ * under virtual_mutex:
+ *  - a page Wine records as writable is written as a guest store would be: directly when the host page is writable now
+ *    (mach_vm_write reports a page it cannot write instead of faulting; write watches as in
+ *    virtual_uninterrupted_write_memory), else through the pool's RW view of an anonymous page aliased to the JIT pool (ml638
+ *    keeps those RX at the guest address);
+ *  - a page recorded PAGE_EXECUTE_READ only when this thread's last writable NtProtectVirtualMemory covers it and this thread
+ *    has made no NtWriteVirtualMemory since (ios_self_write_grant). That protect is WriteProcessMemory's own: the emulator can
+ *    re-arm its code-change trap on a page it translates, recording PAGE_EXECUTE_READ, between that protect and the write. The
+ *    host page is made writable for the copy and put back to what Wine records; the recorded protection is not changed;
+ *  - anything else stops the write.
+ * A write that stops at its first page goes to the server request. Returns the bytes written; *paths gets 1 direct, 2 RW view,
+ * 4 temporarily writable. */
+static __thread struct { ULONG_PTR begin, end; } ios_self_write_grant;
+
+/* env.MADEIRA_SELF_WRITE = 1 turns this on. Read at each write into the program's own memory, so it is the session's own. */
+static int ios_self_write_enabled(void)
+{
+    const char *s = getenv( "MADEIRA_SELF_WRITE" );
+
+    return s && s[0] == '1' && !s[1];
+}
+
+/* env.MADEIRA_SELF_WRITE_PRIVATE = 1: a 64-bit program's write may also go into memory it allocated (a trampoline placed
+ * outside the hook zone; Combat Master finds a free page itself and still fails to hook). Such a view records no owner, so
+ * the program's own pointer is trusted, as it is for a plain store. Off: such a write goes to the server, as before. */
+static int ios_self_write_private(void)
+{
+    const char *s = getenv( "MADEIRA_SELF_WRITE_PRIVATE" );
+
+    return s && s[0] == '1' && !s[1];
+}
+
+/* NtProtectVirtualMemory, after a successful change in this process. Only a later writable
+ * request replaces the record: the emulator's re-arm is a PAGE_EXECUTE_READ request on the
+ * same thread and must not clear it. */
+static void ios_self_write_note_protect( const char *base, SIZE_T size, ULONG prot )
+{
+    switch (prot & 0xff)
+    {
+    case PAGE_READWRITE: case PAGE_WRITECOPY: case PAGE_EXECUTE_READWRITE: case PAGE_EXECUTE_WRITECOPY:
+        ios_self_write_grant.begin = (ULONG_PTR)base;
+        ios_self_write_grant.end = (ULONG_PTR)base + size;
+    }
+}
+
+static SIZE_T ios_self_write( char *dst, const char *src, SIZE_T size, unsigned *paths )
+{
+    ULONG_PTR grant_begin = ios_self_write_grant.begin, grant_end = ios_self_write_grant.end;
+    char stage[0x1000];   /* one page */
+    SIZE_T done = 0;
+
+    ios_self_write_grant.begin = ios_self_write_grant.end = 0;   /* one write call per protect */
+    *paths = 0;
+    while (done < size)
+    {
+        char *at = dst + done;
+        SIZE_T len = min( size - done, page_mask + 1 - ((ULONG_PTR)at & page_mask) );
+        mach_vm_size_t got = 0;
+        BOOL watch = FALSE;
+        sigset_t sigset;
+        void *rw;
+        BYTE vprot;
+        int writable, ok = 0;
+
+        if (mach_vm_read_overwrite( mach_task_self(), (mach_vm_address_t)(ULONG_PTR)(src + done), len,
+                                    (mach_vm_address_t)(ULONG_PTR)stage, &got ) || got != len) break;
+        server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+        vprot = get_page_vprot( at );
+        writable = (get_unix_prot( vprot & ~VPROT_WRITEWATCH ) & PROT_WRITE) != 0;
+        if (writable || ((vprot & 0x7f) == (VPROT_COMMITTED | VPROT_READ | VPROT_EXEC) &&
+                         (ULONG_PTR)at >= grant_begin && (ULONG_PTR)at + len <= grant_end))
+        {
+            if (!check_write_access( at, len, &watch ))
+            {
+                ok = !mach_vm_write( mach_task_self(), (mach_vm_address_t)(ULONG_PTR)at, (vm_offset_t)stage, len );
+                if (watch) update_write_watches( at, len, ok ? len : 0 );
+                if (ok) *paths |= 1;
+            }
+            if (!ok)
+            {
+                pthread_mutex_lock( &ios_pool_lock );   /* after virtual_mutex, as everywhere */
+                if ((ok = ios_jit_anon_alias_find_cover( at, len, &rw, NULL ))) memcpy( rw, stage, len );
+                pthread_mutex_unlock( &ios_pool_lock );
+                if (ok) *paths |= 2;
+            }
+            if (!ok && !writable && !mprotect_range( at, len, VPROT_WRITE, VPROT_EXEC ))
+            {
+                ok = !mach_vm_write( mach_task_self(), (mach_vm_address_t)(ULONG_PTR)at, (vm_offset_t)stage, len );
+                mprotect_range( at, len, 0, 0 );
+                if (ok) *paths |= 4;
+            }
+        }
+        server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+        if (!ok) break;
+        done += len;
+    }
+    return done;
+}
+
+/* One line for a process's first self-write; at most 16 in all for a write that stopped or
+ * used the protect record. */
+static void ios_self_write_log( const char *dst, SIZE_T size, SIZE_T done, unsigned paths )
+{
+    static ULONG seen[16];
+    static unsigned n_seen, n_noted;
+    ULONG pid = HandleToULong( NtCurrentTeb()->ClientId.UniqueProcess );
+    char stop[96] = "";
+    unsigned i;
+
+    for (i = 0; i < n_seen && seen[i] != pid; i++);
+    if (i == n_seen && n_seen < 16) seen[n_seen++] = pid;
+    else if (done == size && !(paths & 4)) return;
+    else if (n_noted++ >= 16) return;
+    if (done < size)   /* an unlocked read, for the log only */
+        snprintf( stop, sizeof(stop), ", stopped at %p (page vprot %#x): %s", dst + done, get_page_vprot( dst + done ),
+                  done ? "STATUS_PARTIAL_COPY" : "server request, as before" );
+    dprintf( 2, "[self-write] pid %04x: %p+%#lx, %#lx written (%s%s%s )%s\n", (unsigned)pid, dst, (unsigned long)size,
+             (unsigned long)done, (paths & 1) ? " direct" : "", (paths & 2) ? " rw-view" : "",
+             (paths & 4) ? " protect-record" : "", stop );
+}
+
+/* Whether [addr, addr + size) may be written by the calling program here (see ios_self_write). A window is 4 GB and
+ * contiguous, so a range of at most that size whose two ends lie outside every window misses every window. */
+static int ios_self_write_in_reach( const char *addr, SIZE_T size )
+{
+    struct file_view *view;
+    sigset_t sigset;
+    int own;
+
+    if (ios_wow_base()) return ios_wow_in_window( addr ) && ios_wow_in_window( addr + size - 1 );
+    if (size > IOS_WOW_WINDOW_SIZE || ios_wow_addr_in_any_window( addr ) || ios_wow_addr_in_any_window( addr + size - 1 ))
+        return 0;
+    server_enter_uninterrupted_section( &virtual_mutex, &sigset );
+    own = ios_hook_zone_holds( addr, size ) || ((view = find_view( addr, size )) &&
+                                              ((view->protect & SEC_IMAGE) || (is_view_valloc( view ) && ios_self_write_private())));
+    server_leave_uninterrupted_section( &virtual_mutex, &sigset );
+    return own;
+}
+#endif
+
+
 /***********************************************************************
  *           virtual_set_force_exec
  *
@@ -34422,7 +35097,7 @@ static void free_reserved_memory( char *base, char *limit )
              * lifetime, and the 0x80000000..address_space_limit call below
              * spans it -- releasing it here would hand the emulator's address
              * space back to general use mid-run, silently. */
-            if (area->fex_only || area->thin_only) continue;
+            if (area->fex_only || area->thin_only || area->fixed_only) continue;
             if (area_end <= base) continue;
             if (area_base >= limit) return;
             if (area_base < base) area_base = base;
@@ -34626,6 +35301,7 @@ static int mmap_add_thin_reserved_area( void *addr, SIZE_T size )
     area->size = size;
     area->fex_only = 0;
     area->thin_only = 1;
+    area->fixed_only = 0;
     list_add_before( ptr, &area->entry );
     return 1;
 }
@@ -38273,6 +38949,14 @@ void ios_reserve_fex_arena(void)
         { 0x0400000000ull, 0x07ffffffffull, 0x100000000ull, "4GB @16-32G"              },
         { 0x0200000000ull, 0x03ffffffffull, 0x100000000ull, "4GB @8-16G"               },
         { 0x0200000000ull, 0x0fbfffffffull, 0x080000000ull, "2GB anywhere low"         },
+        /* short-map-slot-arena (Dec 22 2026): with the only 32-bit slot of a 454 GB map held
+         * (MADEIRA_SHORT_MAP_WOW_SLOT), 2 GB less the RW alias is left above it, so every step
+         * above fails and the start dies (Isaac, 225, iPhone18,1: "[window] ... free=1236 MB
+         * maxhole=1236 MB@0x7132bb4000", "[fex-arena] ml774 NO ARENA RESERVED after 11
+         * candidates", then "ml755 FATAL: no FEX host arena"). The last step takes a smaller
+         * arena from that run (size 0 here: worked out below); Isaac's own arena held 944 to
+         * 1133 MB on a 512 GB map. Skipped unless the slot is held. */
+        { 0x7100000000ull, 0x7fffffffffull, 0,              "beside the held 32-bit slot" },
     };
     unsigned i;
     unsigned long long arena_task_max = 0;
@@ -38454,6 +39138,24 @@ void ios_reserve_fex_arena(void)
         SIZE_T size = plan[i].size;
         void *base;
         kern_return_t kr;
+
+        if (!size)   /* short-map-slot-arena */
+        {
+            const char *sa = getenv( "MADEIRA_SHORT_MAP_SLOT_ARENA" );   /* smaller FEX arena when the held 32-bit slot of a 454 GB map leaves no room for 2 GB (on by default; 0 turns it off) */
+            ULONG_PTR hold = ios_short_map_wow_hold_base();
+            mach_vm_address_t at = 0;
+            unsigned long long hole;
+
+            if (!hold || !arena_task_max || (sa && sa[0] == '0')) continue;
+            hole = ios_short_map_largest_hole( hold + 0x100000000ull, arena_task_max, &at );
+            size = (SIZE_T)ios_short_map_arena_size( hole );
+            if (arena_size_cap && size > arena_size_cap) size = (SIZE_T)arena_size_cap & ~(SIZE_T)0xffff;
+            dprintf( 2, "[fex-arena] short-map-slot-arena: largest hole 0x%llx+%lluMB beside the held 32-bit slot, "
+                        "arena %llu MB (MADEIRA_SHORT_MAP_SLOT_ARENA=0 turns this off)\n",
+                     (unsigned long long)at, hole >> 20, (unsigned long long)size >> 20 );
+            if (!size) continue;
+            addr = (at + hole - size) & ~0xffffull;   /* the hole's top end: what stays free is one piece */
+        }
 
         /* short-map-arena: on a 454 GB map (task ceiling between 64 GB and 496 GB)
          * every step above 4 GB fails and the 4 GB step leaves only ~1 GB of the ~5 GB
@@ -40560,6 +41262,9 @@ NTSTATUS WINAPI NtProtectVirtualMemory( HANDLE process, PVOID *addr_ptr, SIZE_T 
     {
         __sync_fetch_and_add( &ios_vprotect_seq, 1 );
         VIRTUAL_DEBUG_DUMP_VIEW( view );
+#ifdef WINE_IOS
+        ios_self_write_note_protect( base, size, new_prot );   /* see ios_self_write */
+#endif
     }
 
 #ifdef WINE_IOS
@@ -43246,6 +43951,44 @@ NTSTATUS WINAPI NtResetWriteWatch( HANDLE process, PVOID base, SIZE_T size )
  *             NtReadVirtualMemory   (NTDLL.@)
  *             ZwReadVirtualMemory   (NTDLL.@)
  */
+/* self-vm-write (port of Vaiskl/Madeira 81f0aee7 "[self-vm]", Dec 21 2026).
+ * OFF unless the game's own config has env.MADEIRA_SELF_VM_WRITE = 1.
+ * A real handle to the calling process itself (OpenProcess(GetCurrentProcessId()),
+ * DuplicateHandle of the pseudo handle) is served in-process for
+ * NtReadVirtualMemory and NtWriteVirtualMemory, as the pseudo handle already
+ * is for reads. The server route has no way into an iOS process and answers
+ * c0000022, where Windows and Wine on Linux (/proc/pid/mem) succeed. Their
+ * Forza Horizon 5 run: the game writes 0x5c bytes into its own fresh page
+ * through a real handle to itself right after its TLS callbacks; the write
+ * failed with c0000022 and the game then ran into the bytes it meant to
+ * overwrite. (kernelbase's WriteProcessMemory makes the page writable through
+ * NtProtectVirtualMemory first and flushes the instruction cache after.)
+ * Off: every handle but the pseudo handle goes to the server, as before. */
+static int ios_self_vm_on( void )
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *e = getenv( "MADEIRA_SELF_VM_WRITE" );
+        on = e && e[0] == '1';
+        if (on) dprintf( 2, "[self-vm] self-vm-write on (env MADEIRA_SELF_VM_WRITE = 1): handles to this process read and write in-process\n" );
+    }
+    return on;
+}
+
+static BOOL ios_vm_handle_is_self( HANDLE process )
+{
+    PROCESS_BASIC_INFORMATION pbi;
+
+    if (process == GetCurrentProcess()) return TRUE;
+    if (!ios_self_vm_on()) return FALSE;
+    /* compare_objects needs no access right on the handle; a handle opened with
+     * PROCESS_VM_WRITE alone cannot be queried for its process id. */
+    if (NtCompareObjects( process, GetCurrentProcess() ) == STATUS_SUCCESS) return TRUE;
+    if (NtQueryInformationProcess( process, ProcessBasicInformation, &pbi, sizeof(pbi), NULL )) return FALSE;
+    return pbi.UniqueProcessId == (ULONG_PTR)NtCurrentTeb()->ClientId.UniqueProcess;
+}
+
 NTSTATUS WINAPI NtReadVirtualMemory( HANDLE process, const void *addr, void *buffer,
                                      SIZE_T size, SIZE_T *bytes_read )
 {
@@ -43256,7 +43999,7 @@ NTSTATUS WINAPI NtReadVirtualMemory( HANDLE process, const void *addr, void *buf
         status = STATUS_ACCESS_VIOLATION;
         size = 0;
     }
-    else if (process == GetCurrentProcess())
+    else if (ios_vm_handle_is_self( process ))   /* self-vm-write: off = the pseudo handle only, as before */
     {
         __TRY
         {
@@ -43294,8 +44037,46 @@ NTSTATUS WINAPI NtWriteVirtualMemory( HANDLE process, void *addr, const void *bu
                                       SIZE_T size, SIZE_T *bytes_written )
 {
     unsigned int status;
+#ifdef WINE_IOS
+    /* a program's write into its own memory (ios_self_write). The pseudo-handle only.
+     * A write that stops at its first page goes on below, as before. */
+    if (process == NtCurrentProcess() && size && ios_self_write_enabled() &&
+        (ULONG_PTR)addr + size - 1 >= (ULONG_PTR)addr && ios_self_write_in_reach( addr, size ))
+    {
+        unsigned paths;
+        SIZE_T done = ios_self_write( addr, buffer, size, &paths );
 
-    if (virtual_check_buffer_for_read( buffer, size ))
+        ios_self_write_log( addr, size, done, paths );
+        if (done)
+        {
+            if (bytes_written) *bytes_written = done;
+            return done == size ? STATUS_SUCCESS : STATUS_PARTIAL_COPY;
+        }
+    }
+#endif
+
+    if (virtual_check_buffer_for_read( buffer, size ) && ios_self_vm_on() && ios_vm_handle_is_self( process ))
+    {
+        /* self-vm-write: like the read side; a page that is not writable faults
+         * into the handler and gives STATUS_PARTIAL_COPY, as on Windows. Off:
+         * every write, the pseudo handle's too, goes to the server, as before. */
+        static LONG said;
+        __TRY
+        {
+            memmove( addr, buffer, size );
+            status = STATUS_SUCCESS;
+        }
+        __EXCEPT
+        {
+            status = STATUS_PARTIAL_COPY;
+            size = 0;
+        }
+        __ENDTRY
+        if (InterlockedIncrement( &said ) <= 16)
+            dprintf( 2, "[self-vm] NtWriteVirtualMemory own process handle=%p addr=%p size=0x%lx -> 0x%x (in-process)\n",
+                     process, addr, (unsigned long)size, status );
+    }
+    else if (virtual_check_buffer_for_read( buffer, size ))
     {
         SERVER_START_REQ( write_process_memory )
         {

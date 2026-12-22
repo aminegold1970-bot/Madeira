@@ -48,6 +48,8 @@ extension GameRecommendations {
             // [engine-presets] a game with no list of its own gets its engine's preset when its folder shows one, else the standard list.
             if parts.count > 1 { base = enginePreset(windowsPath: windowsPath, fileExists: driveFileExists) ?? standard }
         }
+        // (ported-lists) A ported list is as weak as the standard list: a remote list for the game's App ID wins.
+        if isPorted(base), let remote = RemoteRecs.replacement(base: standard, steamAppID: steamAppID) { return remote }
         // (remote-recs) A newer list for the game from the signed file the Get Help server serves (RemoteRecs.swift).
         return RemoteRecs.replacement(base: base, steamAppID: steamAppID) ?? base
     }
@@ -69,13 +71,39 @@ extension GameRecommendations {
         return enginePreset(engine)
     }
 
+    /// (epic-program-1) Fallout: New Vegas from Epic: the game program instead of Epic's launcher.
+    static let falloutNewVegasEpic = GameRecommendation(
+        id: "fallout-new-vegas-epic", title: "Fallout: New Vegas", version: 1,
+        config: """
+        # Madeira's recommended settings for Fallout: New Vegas (Epic).
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        env.MADEIRA_EPIC_PROGRAM = FalloutNV.exe
+        """,
+        olderNvidia: true)
+
+    /// (dead-space-pso-blob) Dead Space (2023): answer GetCachedBlob. Not device-tested.
+    static let deadSpace2023 = GameRecommendation(
+        id: "dead-space-2023", title: "Dead Space", version: 1,
+        config: """
+        # Madeira's recommended settings for Dead Space (2023).
+        # Reset to Recommended, at the bottom of the game's settings, brings them back.
+        env.MADEIRA_EC_HOOK_TRACE = 0
+        d3d12-pso-cached-blob = 1
+        """)
+
     /// A library entry's recommendation: the Desktop's is the standard list.
     static func recommendation(for entry: LibraryEntry) -> GameRecommendation? {
         if entry.desktop == true { return standard }
+        // (218) Internal test builds only, until a player or the owner has retested them.
+        if TestDefaults.isTestBuild {
+            if entry.epicAppName == "5daeb974a22a435988892319b3a4f476" { return falloutNewVegasEpic }
+            if entry.steamAppID == 1693980 { return deadSpace2023 }
+        }
         let rec = recommendation(windowsPath: entry.windowsPath, steamAppID: entry.steamAppID)
         // (shared-configs) A game with only the standard list takes the settings other players
         // said work for it, once approved (SharedConfigs.swift). A list of its own always wins.
-        if rec?.id == standard.id || rec?.id.hasPrefix("engine-") == true,
+        if rec?.id == standard.id || rec?.id.hasPrefix("engine-") == true || isPorted(rec),   // (ported-lists) a shared list wins over a ported one
            let shared = SharedConfigs.recommendation(title: entry.title) { return shared }
         return rec
     }
@@ -178,6 +206,9 @@ extension GameRecommendations {
         }
         let summary = rec.switchSummary
         let switches = summary.isEmpty ? "" : "; " + summary
+        if isPorted(rec) {   // (ported-lists)
+            return "Suggested settings for \(rec.title), not yet tested on Madeira: \(lines) config lines\(switches). Resetting replaces this game's config and these switches with them."
+        }
         return "Madeira's recommended settings for \(rec.title): \(lines) config lines\(switches). Resetting replaces this game's config and these switches with them."
     }
 
@@ -215,6 +246,11 @@ extension GameRecommendations {
                             title: String) -> (rec: GameRecommendation, kind: Write)? {
         let mark = marks[windowsPath.lowercased()]
         guard let rec = found else { return nil }
+        // (ported-lists) A ported list (not yet tested on Madeira) never replaces or adds to what a game has: a game
+        // Madeira wrote the standard list or an engine preset for keeps it, and a config of the player's is not
+        // merged into. Only a config a ported list itself wrote, unchanged, follows a newer version of that list.
+        // Reset to Recommended is how a player takes the list.
+        if isPorted(rec), let mark, !mark.hasPrefix(portedPrefix) { return nil }
         let text = GameProfile(windowsPath: windowsPath).text
         // (recommended-after-get-help) Get Help's and Madeira's own additions at the end do not count as the
         // player's config: the list is compared and written without them, and they are put back after it.
@@ -237,6 +273,7 @@ extension GameRecommendations {
             // Written before: a newer list replaces it while the file above the additions is exactly what was written.
             guard mark != stamp(rec), mark.hasSuffix("#" + fileHash(base)) else {
                 // (recommended-merge) The player changed the file (or it is this list version already): missing lines only.
+                if isPorted(rec) { return nil }   // (ported-lists) nothing is merged into a player's config
                 RecommendedMerge.merge(rec, windowsPath: windowsPath, title: title, ownLines: ownLines,
                                        alreadyAtThisVersion: mark == stamp(rec))
                 return nil
@@ -250,6 +287,7 @@ extension GameRecommendations {
             // First seen with a config of its own: it stays, now and later.
             setMark("", windowsPath)
             LogStore.shared.log("[recommended] \(title): keeps its own config; \(rec.id) v\(rec.version) is one Reset to Recommended away")
+            if isPorted(rec) { return nil }   // (ported-lists) nothing is merged into a player's config
             RecommendedMerge.merge(rec, windowsPath: windowsPath, title: title, ownLines: ownLines, alreadyAtThisVersion: false)   // (recommended-merge)
             return nil
         }

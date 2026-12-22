@@ -81,6 +81,7 @@
 		A1DN0001 /* DualNetworkDownload.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2DN0001 /* DualNetworkDownload.swift */; };
 		A1GP0001 /* GraphicsPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2GP0001 /* GraphicsPresets.swift */; };
 		A1TD0001 /* TestDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2TD0001 /* TestDefaults.swift */; };
+		A1FT0001 /* GameFixToggles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2FT0001 /* GameFixToggles.swift */; };
 		A100060A /* SwiftSteam/Content/DepotDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200060A /* DepotDownloader.swift */; };
 		A1000B01 /* SwiftSteam/Content/SteamDownloadRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000B01 /* SteamDownloadRegion.swift */; };
 		A1000660 /* SwiftSteam/Content/SteamLANPeer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000660 /* SteamLANPeer.swift */; };
@@ -420,6 +421,7 @@
 		A2DN0001 /* DualNetworkDownload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftSteam/Content/DualNetworkDownload.swift"; sourceTree = "<group>"; };
 		A2GP0001 /* GraphicsPresets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GraphicsPresets.swift"; sourceTree = "<group>"; };
 		A2TD0001 /* TestDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TestDefaults.swift"; sourceTree = "<group>"; };
+		A2FT0001 /* GameFixToggles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameFixToggles.swift"; sourceTree = "<group>"; };
 		A200060A /* DepotDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftSteam/Content/DepotDownloader.swift"; sourceTree = "<group>"; };
 		A2000B01 /* SteamDownloadRegion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftSteam/Content/SteamDownloadRegion.swift"; sourceTree = "<group>"; };
 		A2000660 /* SteamLANPeer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftSteam/Content/SteamLANPeer.swift"; sourceTree = "<group>"; };
@@ -807,6 +809,7 @@
 				A2DN0001 /* DualNetworkDownload.swift */,
 				A2GP0001 /* GraphicsPresets.swift */,
 				A2TD0001 /* TestDefaults.swift */,
+				A2FT0001 /* GameFixToggles.swift */,
 				A200060A /* DepotDownloader.swift */,
 				A2000660 /* SteamLANPeer.swift */,
 				A2000B01 /* SteamDownloadRegion.swift */,
@@ -1354,6 +1357,7 @@
 				A1DN0001 /* DualNetworkDownload.swift in Sources */,
 				A1GP0001 /* GraphicsPresets.swift in Sources */,
 				A1TD0001 /* TestDefaults.swift in Sources */,
+				A1FT0001 /* GameFixToggles.swift in Sources */,
 				A100060A /* SwiftSteam/Content/DepotDownloader.swift in Sources */,
 				A1000660 /* SwiftSteam/Content/SteamLANPeer.swift in Sources */,
 				A1000B01 /* SwiftSteam/Content/SteamDownloadRegion.swift in Sources */,
@@ -1601,7 +1605,7 @@
 				CODE_SIGN_ENTITLEMENTS = Madeira/Madeira.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = V8NU3FX3TL;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -1653,7 +1657,7 @@
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = ("$(inherited)", "$(MADEIRA_VULKAN_LDFLAGS)");
 				CODE_SIGN_ENTITLEMENTS = Madeira/Madeira.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = V8NU3FX3TL;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -1703,7 +1707,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = V8NU3FX3TL;
 				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/Frameworks/StikJIT.xcframework/ios-arm64";
 				GENERATE_INFOPLIST_FILE = NO;
@@ -1734,7 +1738,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = V8NU3FX3TL;
 				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/Frameworks/StikJIT.xcframework/ios-arm64";
 				GENERATE_INFOPLIST_FILE = NO;

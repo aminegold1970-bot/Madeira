@@ -436,6 +436,33 @@ struct LibraryEntry: Codable, Identifiable {
     /// which leaves out the launcher's .NET runtime: it crashed in Wine Mono once
     /// the game had quit, so the session never ended cleanly.
     static let epicAntiCheatOffProgram: [String: String] = ["Sugar": "RocketLeague.exe"]
+    /// (epic-program-1) Per game, off by default: `env.MADEIRA_EPIC_PROGRAM = FalloutNV.exe` in an Epic
+    /// game's own config starts that program (a file name, or a path below the folder of the program
+    /// Epic names, with no "..") instead of Epic's. Fallout: New Vegas (Epic, Dec 19 scan, build 216,
+    /// iPhone14,2): Epic names Launcher.exe, which starts FalloutNVLauncher.exe as a second, 32-bit
+    /// program; that one stopped in 15 s with 0xC00000FD ("[illegal-insn] c000001d ... words ...
+    /// 48c48b48 55205889" = an ARM64EC fast-forward sequence run as ARM64, then "[rtcs-where] ...
+    /// DIFFERENT ntdll instance from init"). Steam's FNV starts FalloutNV.exe and works. Unset, empty
+    /// or a name that fails the checks below: Epic's program, as before.
+    static func epicProgramOverride(_ config: String?) -> String? {
+        guard let config else { return nil }
+        var value: String?
+        for raw in config.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.hasPrefix("#"), let eq = line.firstIndex(of: "=") else { continue }
+            if line[..<eq].trimmingCharacters(in: .whitespaces) == "env.MADEIRA_EPIC_PROGRAM" {
+                value = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+            }
+        }
+        guard var program = value, !program.isEmpty else { return nil }
+        program = program.replacingOccurrences(of: "\\", with: "/")
+        guard program.lowercased().hasSuffix(".exe"), !program.hasPrefix("/"), !program.contains(":"),
+              !program.split(separator: "/").contains("..") else {
+            fputs("[epic-program] rev=epic-program-1 ignored env.MADEIRA_EPIC_PROGRAM=\(program): not a .exe below the game's folder\n", stderr)
+            return nil
+        }
+        return program
+    }
     /// The engine this game runs on (ADR-0036 in obelisk-ios): nil or "ios" is Wine iOS,
     /// "linux" is Wine Linux (ObeliskLinux.swift: LKD + FEX + Linux Wine, wsd, DXMT native),
     /// offered only in builds that bundle it. One engine per app run. Optional, so older files decode.
@@ -589,8 +616,49 @@ struct LibraryEntry: Codable, Identifiable {
             let mine = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
             if !mine.isEmpty { own = own.isEmpty ? mine : own + " " + mine }
         }
+        // unity-system-allocator: on a small address map Unity's own allocator runs out of room.
+        if unityUsesSystemAllocator.on, !own.lowercased().contains("-systemallocator") {
+            own = own.isEmpty ? "-systemallocator" : own + " -systemallocator"
+        }
         guard epicAppName != nil, let transient = Self.transientArguments(for: id), !transient.isEmpty else { return own }
         return own.isEmpty ? transient : transient + " " + own
+    }
+
+    /// unity-system-allocator (build 229): a Unity player keeps each of its heaps in a 256 MB region that it
+    /// reserves as 511 MB (0x1ffff000) and never gives back: working runs on a 512 GB map hold 17-18 of them,
+    /// about 9 GB of address space. A map that ends at 0x458000000 (17.4 GB, no extended VA) has about
+    /// 5 GB left after the system libraries, the FEX arena and the JIT pool, so the 3rd to 5th region finds
+    /// no gap (NO GAP FITS size=0x20000000, c0000017) and UnityPlayer.dll writes to address 0 (Unity issue
+    /// 14288). Unity's own -systemallocator argument makes it allocate through malloc instead; Husk PR 193
+    /// measured 16 regions (4 GB) -> 4 (1 GB) at the same memory use. A launch argument only: no game file
+    /// changes. On by itself for Cozy Grove, Touhou Fumo Racing and Sex Empire on a map that ends below 512 GB, and for
+    /// CarX Drift Racing Online and Make Way on every map;
+    /// a game's own env.MADEIRA_UNITY_SYSTEM_ALLOCATOR = 1 turns it on for another Unity game (any map), = 0 off.
+    /// unity-short-map (build 231): the 454 GB map (no extended VA, ends 0x7180000000) runs out as well: Sex
+    /// Empire on 221 got four regions, then NO GAP FITS size=0x20010000 (largest gap 73-164 MB in five runs).
+    var unityUsesSystemAllocator: (on: Bool, note: String) {
+        guard !isBatch, servicesScript == nil, desktop != true,
+              let url = Self.hostURL(ofWindowsPath: launchWindowsPath),
+              FileManager.default.fileExists(atPath: url.deletingLastPathComponent().appendingPathComponent("UnityPlayer.dll").path)
+        else { return (false, "") }
+        let key = "env.MADEIRA_UNITY_SYSTEM_ALLOCATOR"
+        let own = MadeiraConfig.parse((gameConfigText ?? "") + "\n" + GameProfile(windowsPath: windowsPath).text)[key]
+            ?? MadeiraConfig.get(key)
+        if let own = own?.trimmingCharacters(in: .whitespaces).lowercased(), !own.isEmpty {
+            let on = !["0", "off", "no", "false"].contains(own)
+            return (on, "\(key) = \(own) (this game's config)")
+        }
+        let exe = url.lastPathComponent.lowercased()
+        // The 512 GB map runs out as well: 17 regions (8.7 GB) leave no 25 MB hole for Steam's own library
+        // (CarX on 221: "SteamAPI_Init(): Sys_LoadModule failed to load ... steamclient64.dll", c0000017;
+        // Make Way on 225: the same refusal after 15 regions). These two get the argument on every map.
+        if ["drift racing online.exe", "make way.exe"].contains(exe) {
+            return (true, "Unity's heaps leave no room for steamclient64.dll")
+        }
+        guard ["cozygrove.exe", "touhoufumoracing.exe", "sex empire - episode 1.exe"].contains(exe) else { return (false, "") }
+        var low: UInt64 = 0, high: UInt64 = 0
+        guard jit_task_map_range(&low, &high), high > 0, high < 0x8000000000 else { return (false, "") }
+        return (true, String(format: "address map ends at 0x%llx", high))
     }
     /// Arguments for the launch being prepared only (an Epic game's one-use sign-in
     /// code): never part of the saved entry. ContentView sets them before the launch;
@@ -750,6 +818,12 @@ struct LibraryEntry: Codable, Identifiable {
     /// What a launch starts, relative to drive_c: "The game"'s program inside the
     /// install folder, else `relativePath`.
     var launchRelativePath: String {
+        if epicAppName != nil, let program = Self.epicProgramOverride((config ?? "") + "\n" + GameProfile(windowsPath: windowsPath).text) {
+            // (epic-program-1) The game's own config names the program to start instead of the one
+            // Epic names, from the same folder. See epicProgramOverride.
+            let folder = relativePath.split(separator: "/").dropLast().joined(separator: "/")
+            return folder.isEmpty ? program : folder + "/" + program
+        }
         if let app = epicAppName, epicAntiCheatOff != false, let program = Self.epicAntiCheatOffProgram[app] {
             // The program next to the one Epic names (Rocket League: Launcher.exe -> RocketLeague.exe).
             let folder = relativePath.split(separator: "/").dropLast().joined(separator: "/")
@@ -1045,6 +1119,11 @@ struct LibraryEntry: Codable, Identifiable {
         }
         // unity-vdcfg: set or unset, so one game's choice never stays for the next session.
         if unityNeedsVdcfgPath() { setenv("MADEIRA_VDCFG_PATH", "1", 1) } else { unsetenv("MADEIRA_VDCFG_PATH") }
+        // unity-system-allocator: the argument itself is added in programArguments; this only logs it.
+        let unityAlloc = unityUsesSystemAllocator
+        if unityAlloc.on {
+            LogStore.shared.log("[unity-system-allocator] \(Self.hostURL(ofWindowsPath: launchWindowsPath)?.lastPathComponent ?? "game") starts with -systemallocator: \(unityAlloc.note) (off: env.MADEIRA_UNITY_SYSTEM_ALLOCATOR = 0)")
+        }
         // Exported only when chosen: unset keeps the engine's own default (and any
         // madeira.cfg setting), as before these choices existed.
         // Unset otherwise, so a previous game's choice (a launch that died before the
@@ -1346,8 +1425,13 @@ final class LibraryModel: ObservableObject {
         var status: UInt32 = 0
         guard wine_crash_exit_status(&status) != 0 else { return nil }
         LogStore.shared.log("[exit-report] status=0x\(String(status, radix: 16))")
+        let code = "0x\(String(status, radix: 16, uppercase: true))"
+        // Plain words next to the code (CrashWords, LogSummary.swift); off: env.MADEIRA_CRASH_WORDS = 0.
+        if let plain = CrashWords.plain(status), let name = CrashWords.name(status) {
+            return "The game stopped with Windows error \(code) (\(name)).\n\n\(plain)\n\nExport the diagnostic log to report it."
+        }
         let kind = status == 0xC0000005 ? " (memory access violation)" : status == 0xC0000017 ? " (out of memory)" : ""
-        return "The game stopped with Windows error 0x\(String(status, radix: 16, uppercase: true))\(kind). Export the diagnostic log to report it."
+        return "The game stopped with Windows error \(code)\(kind). Export the diagnostic log to report it."
     }
     /// A game in a Madeira Dock session asked Steam to start another game (steam://run/<App ID>;
     /// ntdll refused steam.exe and reported it, WineProcessBridge.m): the next app run starts that
@@ -1887,6 +1971,18 @@ final class LibraryModel: ObservableObject {
         let url = drive.appendingPathComponent(relative).resolvingSymlinksInPath().standardizedFileURL
         guard relativeToDrive(url) != nil, programExtensions.contains(url.pathExtension.lowercased()),
               FileManager.default.fileExists(atPath: url.path) else {
+            // (play-drive-message) A game on a drive that did not open, or a program file that is
+            // gone, got the words for a wrong file type. Say what is wrong.
+            // env.MADEIRA_PLAY_DRIVE_MESSAGE = 0 keeps the old words for every case.
+            if MadeiraConfig.flag("MADEIRA_PLAY_DRIVE_MESSAGE"),
+               programExtensions.contains((relative as NSString).pathExtension.lowercased()) {
+                if let name = ExternalDrives.driveName(library: relative), !ExternalDrives.isConnected(name) {
+                    throw LibraryError.message(String(format: L("%@ isn't connected, or Madeira couldn't open it. Connect it, then close Madeira and open it again."), name))
+                }
+                if relativeToDrive(url) != nil {
+                    throw LibraryError.message(String(format: L("%@ wasn't found. It may have been moved or deleted."), (relative as NSString).lastPathComponent))
+                }
+            }
             throw LibraryError.message(L("Choose an executable (.exe, .bat or .cmd) inside drive_c."))
         }
         return url
@@ -2113,7 +2209,16 @@ final class LibraryModel: ObservableObject {
         savedLayout = controls.layoutID
         let zones = GestureZonesModel.shared
         savedZones = zones.zones
-        if let profile = entry.controls {
+        if ControlPresetsModel.managerEnabled, let id = entry.controlLayout, !ControlPresetStore.isBuiltIn(id),
+           let layout = ControlPresetsModel.shared.store.preset(id) {
+            // (layout-manager) A game on a custom layout starts with the layout as it is now, so an
+            // edit made in another game or on the Touch Layouts page reaches this one too.
+            controls.controls = ControlPresetStore.layout(of: layout, screen: ControlPresetsModel.currentScreen())
+            zones.selected = nil
+            zones.zones = ControlPresetStore.zones(of: layout)
+            controls.layoutID = layout.id
+            fputs("[controls-layout] game follows custom layout controls=\(controls.controls.count)\n", stderr)
+        } else if let profile = entry.controls {
             controls.controls = profile
             // A game saved before zones existed takes its layout's zones, if any.
             zones.selected = nil
@@ -3492,7 +3597,7 @@ struct LibraryDetail: View {
         case .launch: return entry.usesLaunchOptions ? (entry.runsInDesktop ? L("Wine desktop") : L("Directly")) : nil
         case .steam: return entry.startsSteamGameDirectly ? "The game" : "Madeira Dock"
         case .advanced: return Self.pageA ? nil : Self.configSummary(bcd.configText)   // madeira-bcd: the game's own config file
-        case .compatibility: return Self.pageA ? fixesOnSummary : nil   // (game-page-a) "2 on"
+        case .compatibility: return Self.pageA ? (newFixesSummary ?? fixesOnSummary) : nil   // (game-page-a) "2 on"; (fix-toggles) "2 new"
         case .iniFiles:
             let count = GameIniFiles.files(entry.windowsPath).count
             return count == 0 ? nil : count == 1 ? "1 file" : "\(count) files"
@@ -3904,6 +4009,7 @@ struct LibraryDetail: View {
     /// Under Play: what auto-fix changed by itself, with Undo, and whether Madeira has a setup of its own for this game.
     @ViewBuilder var gamePageACard: some View {
         let _ = fixBump
+        newFixesCard
         if entry.desktop != true, let rule = AutoTune.selfNote(entry.windowsPath) {
             VStack(alignment: .leading, spacing: 8) {
                 Label(L("Madeira fixed something"), systemImage: "wand.and.stars").font(.headline)
@@ -3924,6 +4030,71 @@ struct LibraryDetail: View {
                 .font(.footnote.weight(.semibold)).foregroundColor(.green)
         }
     }
+    // MARK: (fix-toggles) Cameron, Dec 19 2026: new per-game fixes as plain-words switches (GameFixToggles.swift)
+
+    /// The fixes written for this game that this build has. env.MADEIRA_FIX_TOGGLES = 0: none.
+    private var newFixes: [GameFixToggles.Fix] {
+        guard GameFixToggles.enabled, entry.desktop != true else { return [] }
+        return GameFixToggles.fixes(title: entry.title, exe: entry.launchRelativePath, steamAppID: entry.steamAppID)
+    }
+    /// Fixes' row value while some are new: "2 new".
+    private var newFixesSummary: String? {
+        let n = GameFixToggles.unseen(newFixes, windowsPath: entry.windowsPath).count
+        return n == 0 ? nil : String(format: L("%d new"), n)
+    }
+    /// Under Play: the game has fixes the player hasn't looked at yet. Opening Fixes hides it.
+    @ViewBuilder private var newFixesCard: some View {
+        let fresh = GameFixToggles.unseen(newFixes, windowsPath: entry.windowsPath)
+        if !fresh.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(fresh.count == 1 ? L("1 new fix for this game") : String(format: L("%d new fixes for this game"), fresh.count),
+                      systemImage: "sparkles").font(.headline)
+                Text(String(format: L("Made for problems players had with %@. Try one if the game doesn't start or crashes."), entry.title))
+                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button { open(.compatibility) } label: { Text(L("See fixes")).frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .padItem("gp-newfix-see", cornerRadius: 12, inset: -4) { open(.compatibility) }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).newLookCard()
+        }
+    }
+    /// One new fix's switch: the problem, what it does, the build it came in, and "Testing" until it is proven.
+    private func newFixLabel(_ fix: GameFixToggles.Fix) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(L(fix.title))
+            Text(L(fix.note)).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text(String(format: L("Added in build %d"), fix.build)).foregroundStyle(Color.accentColor)
+                if !fix.proven { Text(L("Testing")).foregroundStyle(.orange) }
+            }
+            .font(.caption2.weight(.semibold))
+        }
+    }
+    private func setNewFix(_ on: Bool, _ fix: GameFixToggles.Fix) {
+        GameFixToggles.set(on, fix, windowsPath: entry.windowsPath, title: entry.title)
+        reloadBCD()
+        fixBump += 1
+    }
+    /// Fixes' first section. Shown only when this build has a fix written for this game.
+    @ViewBuilder private var newFixesSection: some View {
+        let fixes = newFixes
+        if !fixes.isEmpty {
+            Section {
+                ForEach(fixes) { fix in
+                    let on = GameFixToggles.isOn(fix, in: GameProfile(windowsPath: entry.windowsPath).text)
+                    Toggle(isOn: Binding(get: { on }, set: { setNewFix($0, fix) })) { newFixLabel(fix) }
+                        .padItem("gx-newfix-\(fix.id)", cornerRadius: 12, inset: -6) { setNewFix(!on, fix) }
+                }
+            } header: { Text(L("New fixes for this game")) } footer: {
+                Text(L("Turn on one at a time, then press Play. Turn it off to undo. If it doesn't help, tap Get Help after the next start."))
+            }
+            .onAppear {
+                GameFixToggles.markSeen(fixes, windowsPath: entry.windowsPath)
+                fixBump += 1
+            }
+        }
+    }
+
     private func undoSelfFix() {
         AutoTune.undoAutoFix(windowsPath: entry.windowsPath, title: entry.title)
         reloadBCD()
@@ -3950,6 +4121,7 @@ struct LibraryDetail: View {
     /// performance and hardware choices, then Reset. Same storage and bindings as compatibilityPage.
     @ViewBuilder private var fixesPage: some View {
         let _ = fixBump
+        newFixesSection
         if AutoTune.enabled, AutoTune.selfOn, entry.desktop != true {
             Section {
                 Toggle(isOn: Binding(get: { AutoTune.selfEnabled(entry.windowsPath) },
@@ -6621,6 +6793,11 @@ struct LibraryMetrics: View {
     /// swap file, MB served from the donor pool, the pool's registered size, and the
     /// takes its free-RAM guard refused.
     @State private var swapFileMB = 0
+    /// swap-disk-overlay: MB the swap file really occupies on storage (madeira_swap_disk_mb).
+    /// Shown as "SWAP"; swapFileMB (address space backed by the file) as "SWAP A/S".
+    /// Off line env.MADEIRA_SWAP_DISK_OVERLAY = 0 shows the old single "SWAP" figure.
+    @State private var swapDiskMB = 0
+    private static let swapDiskOverlay = MadeiraConfig.flag("MADEIRA_SWAP_DISK_OVERLAY")
     @State private var donatedMB = 0
     @State private var donorPoolMB = 0
     @State private var donorGuarded = 0
@@ -6672,7 +6849,12 @@ struct LibraryMetrics: View {
         if model.overlayFields.contains("RAM") { result.append(Cell(id: "ram", label: "MB", value: "\(memory)", width: 54)) }
         if model.overlayFields.contains("Swap & donor") && !ObeliskLinuxSession.shared.isGameSession {
             if donorPoolMB > 0 { result.append(Cell(id: "donor", label: "DONOR", value: "\(donatedMB)", width: 54)) }
-            result.append(Cell(id: "swap", label: "SWAP", value: "\(swapFileMB)", width: 54))
+            if Self.swapDiskOverlay {
+                result.append(Cell(id: "swap", label: "SWAP", value: "\(swapDiskMB)", width: 54))
+                result.append(Cell(id: "swapas", label: "SWAP A/S", value: "\(swapFileMB)", width: 62))
+            } else {
+                result.append(Cell(id: "swap", label: "SWAP", value: "\(swapFileMB)", width: 54))
+            }
         }
         if model.overlayFields.contains("Battery"), battery >= 0 { result.append(Cell(id: "bat", label: "BAT", value: "\(battery)%", width: 50)) }
         if model.overlayFields.contains("Thermal") {
@@ -6782,7 +6964,7 @@ struct LibraryMetrics: View {
                 lastCount = ObeliskLinuxSession.sessionShownFrames(); lastTime = Date(); UIDevice.current.isBatteryMonitoringEnabled = true
                 applyGPUMeter()
             }
-            .onDisappear { UIDevice.current.isBatteryMonitoringEnabled = false; madeira_gpu_meter_enable(0) }
+            .onDisappear { UIDevice.current.isBatteryMonitoringEnabled = false; madeira_gpu_meter_enable(SessionSummary.gpuMeterWanted ? 1 : 0) }   // (summary-speed) the session summary may still read it
             .onChange(of: model.overlayFields) { _ in applyGPUMeter() }
             .onReceive(ticks) { now in
                 tick += 1
@@ -6809,6 +6991,7 @@ struct LibraryMetrics: View {
                     var file: UInt64 = 0, donated: UInt64 = 0, pool: UInt64 = 0, guarded: UInt64 = 0
                     madeira_swap_overlay_stats(&file, &donated, &pool, &guarded)
                     swapFileMB = Int(file); donatedMB = Int(donated); donorPoolMB = Int(pool); donorGuarded = Int(guarded)
+                    if Self.swapDiskOverlay { swapDiskMB = Int(madeira_swap_disk_mb()) }
                 }
                 if model.overlayFields.contains("GPU") && !ObeliskLinuxSession.shared.isGameSession {
                     let busy = madeira_gpu_meter_busy_seconds(), buffers = madeira_gpu_meter_cmdbufs()
@@ -6821,7 +7004,8 @@ struct LibraryMetrics: View {
     }
     /// ml1174: command buffers get a GPU-time handler only while GPU is shown.
     private func applyGPUMeter() {
-        madeira_gpu_meter_enable(model.overlayFields.contains("GPU") && !ObeliskLinuxSession.shared.isGameSession ? 1 : 0)
+        // (summary-speed) on as well while the session summary reads it
+        madeira_gpu_meter_enable((model.overlayFields.contains("GPU") && !ObeliskLinuxSession.shared.isGameSession) || SessionSummary.gpuMeterWanted ? 1 : 0)
         lastGPUBusy = madeira_gpu_meter_busy_seconds(); lastGPUBuffers = madeira_gpu_meter_cmdbufs(); gpu = -1
     }
     private var parts: [String] {
@@ -6850,7 +7034,7 @@ struct LibraryMetrics: View {
                 result.append(donorGuarded > 0 ? "Donated \(donatedMB)/\(donorPoolMB) MB (\(donorGuarded) guarded)"
                                                : "Donated \(donatedMB)/\(donorPoolMB) MB")
             }
-            result.append("Swap \(swapFileMB) MB")
+            result.append(Self.swapDiskOverlay ? "Swap \(swapDiskMB) MB (A/S \(swapFileMB) MB)" : "Swap \(swapFileMB) MB")
         }
         if model.overlayFields.contains("Battery"), battery >= 0 { result.append("\(battery)%") }
         if model.overlayFields.contains("Thermal") {
@@ -8073,6 +8257,10 @@ extension LibraryDetail {
                 }
             }
             .padItem("gp-touch", cornerRadius: 12, inset: -6, adjust: StockApple.on ? { by in if entry.touchControls != (by > 0) { entry.touchControls = by > 0 } } : nil) { entry.touchControls.toggle() }
+            // (layout-manager) env.MADEIRA_LAYOUT_MANAGER = 1: pick and manage touch layouts here, outside the game.
+            if ControlPresetsModel.managerEnabled {
+                GameTouchLayoutRow(entry: $entry) { model.save(entry) }
+            }
         } header: { Text(L("While playing")) }
         ForEach(Array(pageGroups.enumerated()), id: \.offset) { _, group in
             Section {
