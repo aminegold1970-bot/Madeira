@@ -53,6 +53,7 @@ jobs:
           python3 tests/host/check-clean-bootstrap.py
           python3 tests/host/check-app-link-inputs.py
           python3 tests/host/check-dxmt-metal-api-compat.py
+          python3 tests/host/check-jit-detach.py
           python3 tests/host/check-runtime-components.py
           python3 tests/host/check-ntdll-tls-sync.py
           python3 tests/host/check-wow-routes.py

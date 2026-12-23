@@ -4304,8 +4304,9 @@ struct ContentView: View {
             }
             Thread.sleep(forTimeInterval: 2.0)
 
-            // Step 6: Detach debugger — main thread should have zero accumulated hang time
-            logStore.log("Detaching debugger...")
+            // Step 6: Detach debugger — main thread should have zero accumulated hang time.
+            // detachDebugger() is idempotent: the early Step 1b detach already ran
+            // (and TrollStore JIT never has a debugger attached).
             StikJITHelper.detachDebugger()
 
             DispatchQueue.main.async {

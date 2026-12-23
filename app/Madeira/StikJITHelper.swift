@@ -2353,7 +2353,25 @@ enum StikJITHelper {
     }
 
     /// Detach the debugger. Call this after Wine is done loading PE DLLs.
+    ///
+    /// Idempotent: the early launch detach (ContentView Step 1b) and the
+    /// post-Wine Step 6 both call this, and ObeliskLinux calls it after its own
+    /// pool request. Only a live debugger (P_TRACED) can service jit26_detach's
+    /// BRK #0xf00d; issuing it without one raises EXC_BREAKPOINT (logged as
+    /// [task-exc] BREAKPOINT / [mach_exc] UNHANDLED once Wine's task exception
+    /// handler is installed) before trap_handler skips the instruction.
     static func detachDebugger() {
+        guard isDebuggerAttached() else {
+            if getenv("MADEIRA_DETACHED") != nil {
+                LogStore.shared.log("[detach] debugger already detached — skipping repeated jit26_detach")
+            } else {
+                LogStore.shared.log("[detach] no debugger attached — skipping jit26_detach")
+            }
+            // task #34: signal in-process waiters (share-probe poller). CS_DEBUGGED
+            // is sticky post-detach, so an env flag is the reliable signal.
+            setenv("MADEIRA_DETACHED", "1", 1)
+            return
+        }
         LogStore.shared.log("Detaching debugger...")
         // [pool-addr-probe] test only, default off, log only (R-J2): pool-addr-probe = 1 (plain region) or 2 (remap)
         if let pm = Int(MadeiraConfig.gameValue("pool-addr-probe") ?? MadeiraConfig.get("pool-addr-probe") ?? "0"), pm == 1 || pm == 2 {
