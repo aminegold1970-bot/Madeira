@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Keep DXMT's iOS 16.4 startup path free of a strong newer-than-16.4 Metal import."""
 
+import ast
+import re
 from pathlib import Path
 
 
@@ -79,4 +81,39 @@ for needle in [
     assert needle in added_airconv, needle
 assert "air64-apple-macosx" not in added_airconv
 assert "-  M.setTargetTriple(\"air64-apple-macosx14.0.0\");" in airconv_patch
+
+# The iOS 16.5 runtime Metal 2.4 fallback source must declare every custom
+# namespace it imports. Build 21 moved the command constants into the
+# namespace-less fallback string but kept `using namespace dxmt;`, so the
+# device compiler rejected the whole command library with
+# "program_source:17:17: error: expected namespace name" and every D3D game
+# aborted before its first frame.
+fallback_patch = (ROOT / "build/dxmt-patches-ios/0004-ios16-command-library-source-fallback.patch").read_text()
+in_source = False
+source_parts = []
+for line in fallback_patch.splitlines():
+    if line.startswith("+static const char dxmt_command_source_ios[]"):
+        in_source = True
+        continue
+    if in_source and not line.startswith("+"):
+        break
+    if not in_source or line == "+":
+        continue
+    literal = re.match(r'^\+  (".*")\s*;?$', line)
+    assert literal, f"unexpected fallback source line: {line!r}"
+    source_parts.append(ast.literal_eval(literal.group(1)))
+fallback_source = "".join(source_parts)
+ns_open = fallback_source.index("namespace dxmt {")
+ns_close = fallback_source.index("} // namespace dxmt", ns_open)
+ns_use = fallback_source.index("using namespace dxmt;", ns_close)
+for constant in (
+    "kCustomBufferArgumentIndex0",
+    "kCustomBufferArgumentIndex1",
+    "kPresentFCIndex_BackbufferSizeMatched",
+    "kPresentFCIndex_GammaEnabled",
+):
+    pos = fallback_source.index(constant)
+    assert ns_open < pos < ns_close, f"{constant} must be inside namespace dxmt"
+assert ns_close < ns_use, "using namespace dxmt must follow its namespace declaration"
+assert fallback_source.count("using namespace dxmt;") == 1
 print("DXMT Metal API compatibility patch keeps the iOS 16.4 path launch-safe")

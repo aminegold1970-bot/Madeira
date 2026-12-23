@@ -2,7 +2,7 @@ diff --git a/src/winemetal/unix/winemetal_unix.c b/src/winemetal/unix/winemetal_
 index b01e7ec..b42e70b 100644
 --- a/src/winemetal/unix/winemetal_unix.c
 +++ b/src/winemetal/unix/winemetal_unix.c
-@@ -1671,6 +1671,742 @@ _MTLDevice_minimumLinearTextureAlignmentForPixelFormat(void *obj) {
+@@ -1671,6 +1671,745 @@ _MTLDevice_minimumLinearTextureAlignmentForPixelFormat(void *obj) {
    return STATUS_SUCCESS;
  }
  
@@ -16,6 +16,8 @@ index b01e7ec..b42e70b 100644
 +  "#include <metal_texture>\n"
 +  "#include <metal_math>\n"
 +  "\n"
++  "namespace dxmt {\n"
++  "\n"
 +  "constexpr constant auto kCustomBufferArgumentIndex0 = 30;\n"
 +  "constexpr constant auto kCustomBufferArgumentIndex1 = 29;\n"
 +  "\n"
@@ -26,6 +28,7 @@ index b01e7ec..b42e70b 100644
 +  "constexpr constant auto kPresentFCIndex_BackbufferIsMS = 0x104;\n"
 +  "constexpr constant auto kPresentFCIndex_GammaEnabled = 0x105;\n"
 +  "\n"
++  "} // namespace dxmt\n"
 +  "\n"
 +  "using namespace metal;\n"
 +  "using namespace dxmt;\n"
