@@ -25,6 +25,23 @@ if [ -f "$R/patches/wine-opengl-winios.patch" ]; then
 fi
 # Nothing to do without patches (and bash 3.2 under set -u rejects "${patches[@]}" when empty).
 [ ${#patches[@]} -gt 0 ] || exit 0
+# The patches are a stack: a later patch can change a line an earlier one adds
+# (0004 rewrites the [cpu-count-random] block 0003 adds), so one patch's own
+# reverse-check fails once the whole stack is applied even though nothing is
+# missing. Every build script calls this file, and the i386 job calls build.sh
+# twice (Wine farm, then DXMT), so the second call must recognize the full
+# stack. The stamp lives in the Wine git dir and names the exact patches and
+# pin that were applied; --revert removes it.
+STAMP="$(git -C "$S" rev-parse --absolute-git-dir)/madeira-wine-patches.stamp"
+patch_signature() {
+    {
+        git -C "$S" rev-parse HEAD
+        for p in "${patches[@]}"; do
+            printf '%s %s\n' "$(basename "$p")" "$(git hash-object "$p")"
+        done
+    } | git hash-object --stdin
+}
+signature="$(patch_signature)"
 if [ "${1:-}" = --revert ]; then
     for ((i = ${#patches[@]} - 1; i >= 0; i--)); do
         p="${patches[$i]}"
@@ -32,6 +49,13 @@ if [ "${1:-}" = --revert ]; then
             git -C "$S" apply --reverse "$p"
             echo "wine-patches: reverted $(basename "$p")"
         fi
+    done
+    rm -f "$STAMP"
+    exit 0
+fi
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP" 2>/dev/null || true)" = "$signature" ]; then
+    for p in "${patches[@]}"; do
+        echo "wine-patches: already applied $(basename "$p")"
     done
     exit 0
 fi
@@ -46,3 +70,4 @@ for p in "${patches[@]}"; do
         git -C "$S" apply --check "$p"
     fi
 done
+printf '%s\n' "$signature" > "$STAMP"
